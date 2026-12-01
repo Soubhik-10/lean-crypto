@@ -1,4 +1,4 @@
-# lean-sphincs
+# lean-crypto
 
 A Rust workspace for post-quantum signatures and aggregation, with Alloy types.
 All three crates support `no_std`; aggregation claims and the independent
