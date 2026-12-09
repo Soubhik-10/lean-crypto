@@ -114,14 +114,23 @@ class TranslationGuards(unittest.TestCase):
     def complete_inventory(self):
         (self.run / "translation.json").write_text(json.dumps({"crate": "lean_sphincs", "functions": [
             {"rust_name": name, "is_local": True, "is_opaque": False}
-            for name in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")]}))
+            for name in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")] + [
+            {"rust_name": name, "lean_name": name, "is_local": True, "is_opaque": False}
+            for name in translation.REQUIRED_SIGNING_BINDINGS]}))
         (self.run / "Funs.lean").write_text("module\n")
 
-    def test_empty_translation_cannot_count_as_whole_crate(self):
+    def test_empty_or_missing_signing_body_cannot_count_as_complete(self):
         (self.run / "translation.json").write_text(json.dumps({"crate": "lean_sphincs", "functions": []}))
         (self.run / "Funs.lean").write_text("module\n")
         result = subprocess.CompletedProcess([], 0, stdout="")
         self.assertFalse(translation.summarize(result, self.run)[0])
+        self.complete_inventory()
+        path = self.run / "translation.json"
+        data = json.loads(path.read_text())
+        data["functions"].pop()
+        path.write_text(json.dumps(data))
+        self.assertIn("missing signing source body: " + translation.REQUIRED_SIGNING_BINDINGS[-1],
+                      translation.inspect_bindings(self.run)[0])
 
     def test_opaque_local_body_rejected(self):
         self.complete_inventory()
@@ -160,7 +169,9 @@ class TranslationGuards(unittest.TestCase):
             (folder / "Funs.lean").write_text("module\ndef function := 0\n")
             inventory = {"crate": "lean_sphincs", "functions": [
                 {"rust_name": n, "is_local": True, "is_opaque": False}
-                for n in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")]}
+                for n in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")] + [
+                {"rust_name": name, "lean_name": name, "is_local": True, "is_opaque": False}
+                for name in translation.REQUIRED_SIGNING_BINDINGS]}
             (folder / "translation.json").write_text(json.dumps(inventory))
             results.append({"variant": name, "translated": True,
                             "generated_sha256": translation.binding_hashes(folder)})

@@ -17,16 +17,26 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "parallel")]
+extern crate std;
+
+mod cached;
 mod fors;
 mod hash;
+#[cfg(feature = "parallel")]
+mod parallel;
 mod params;
 mod signature;
 mod signing;
+mod signing_tasks;
 mod tree;
 mod verifier;
 mod wots;
 
 pub use alloy_primitives::B256;
+pub use cached::SigningKey;
+#[cfg(feature = "parallel")]
+pub use parallel::{ThreadPool, ThreadPoolBuilder, key_gen_parallel, sign_parallel};
 pub use signing::{SignError, key_gen, sign};
 
 /// Size of a public key, encoded as `PK.seed || PK.root`.

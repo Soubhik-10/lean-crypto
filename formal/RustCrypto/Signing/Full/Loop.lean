@@ -34,10 +34,10 @@ def loopInvariant (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index l
     (hindex : sourceIndex.val = index) (hbound : index < 67108864)
     (hframe : TreePrimitives.frame address seed oldLayer oldTree)
     (hvalid : TopCache.validThrough cache.nodes seed secret 10) :
-    lean_sphincs.signing.sign_with_limit_loop secret limit address cache sourceIndex serialized node 4240#usize 0#usize ⦃ result =>
+    lean_sphincs.signing.sign_prepared_loop secret cache limit address sourceIndex serialized node 4240#usize 0#usize ⦃ result =>
       nativeResult result = runStages seed secret index limit.val stages (nativeNode node) ((nativeBytes serialized.val).take 4240) ⦄ := by
   let expected := runStages seed secret index limit.val stages (nativeNode node) ((nativeBytes serialized.val).take 4240)
-  unfold lean_sphincs.signing.sign_with_limit_loop
+  unfold lean_sphincs.signing.sign_prepared_loop
   apply loop.spec_decr_nat
     (fun state : Address × U64 × Aeneas.Std.Array U8 7740#usize × Node × Usize × Usize => 3-state.2.2.2.2.2.val)
     (loopInvariant seed secret index limit.val expected)
@@ -84,7 +84,7 @@ def loopInvariant (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index l
             rw [hnextStage,hnextOffset,hnextMessage,hnextPrefix]
             exact hmodel
     · have hc : currentStage.val = 3 := by omega
-      unfold lean_sphincs.signing.sign_with_limit_loop.body
+      unfold lean_sphincs.signing.sign_prepared_loop.body
       simp only [lift,bind_ok]
       have hstop : ¬currentStage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
         simp [Slice.len,Aeneas.Std.Array.to_slice,Slice.from_val,RustIndex.layer_heights_eq]

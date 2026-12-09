@@ -2,7 +2,7 @@
 
 mod common;
 
-use lean_sphincs::{B256, key_gen, sign, verify};
+use lean_sphincs::{B256, SigningKey, key_gen, sign, verify};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -49,9 +49,13 @@ fn signature_operations_allocate_nothing() {
     let valid = verify(&public_key, &message, &signature);
     let generated_key = key_gen(&seed);
     let generated_signature = sign(&seed, &message);
+    let prepared = SigningKey::new(&seed);
+    let cached_signature = prepared.sign(&message);
     COUNTING.store(false, Ordering::SeqCst);
     assert!(valid);
     assert_eq!(generated_key, public_key);
     assert_eq!(generated_signature.unwrap().as_slice(), signature);
+    assert_eq!(prepared.public_key(), public_key);
+    assert_eq!(cached_signature.unwrap().as_slice(), signature);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 }

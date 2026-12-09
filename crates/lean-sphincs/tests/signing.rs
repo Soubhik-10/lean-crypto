@@ -1,7 +1,9 @@
 //! Pinned signing/key-generation vectors and deterministic round trips.
 
 use alloy_primitives::{B256, b256, hex};
-use lean_sphincs::{SignError, key_gen, sign, verify};
+use lean_sphincs::{SignError, SigningKey, key_gen, sign, verify};
+#[cfg(feature = "parallel")]
+use lean_sphincs::{ThreadPoolBuilder, key_gen_parallel, sign_parallel};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -38,6 +40,16 @@ fn key_generation_matches_pinned_vectors() {
 fn signing_matches_every_pinned_byte() {
     let cases: Vec<SignVector> = serde_json::from_str(include_str!("vectors/sign.json")).unwrap();
     assert_eq!(cases.len(), 5);
+    #[cfg(feature = "parallel")]
+    let pools: Vec<_> = [1, 2, 4]
+        .into_iter()
+        .map(|threads| {
+            ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+        })
+        .collect();
     for case in cases {
         if let (Ok(seed), Ok(message)) = (case.seed.parse::<B256>(), case.message.parse::<B256>()) {
             let expected = hex::decode(case.expected.expect("valid typed inputs")).unwrap();
@@ -52,8 +64,31 @@ fn signing_matches_every_pinned_byte() {
                 "{}: first mismatched signature byte",
                 case.name
             );
+            let prepared = SigningKey::new(&seed);
+            let public_key = key_gen(&seed);
+            assert_eq!(prepared.public_key(), public_key, "{}", case.name);
+            assert_eq!(prepared.sign(&message).unwrap(), signature, "{}", case.name);
+            #[cfg(feature = "parallel")]
+            for pool in &pools {
+                let parallel = SigningKey::new_parallel(&seed, pool);
+                assert_eq!(parallel.public_key(), public_key, "{}", case.name);
+                assert_eq!(key_gen_parallel(&seed, pool), public_key, "{}", case.name);
+                assert_eq!(
+                    sign_parallel(&seed, &message, pool).unwrap(),
+                    signature,
+                    "{}",
+                    case.name
+                );
+                assert_eq!(
+                    prepared.sign_parallel(&message, pool).unwrap(),
+                    signature,
+                    "{}",
+                    case.name
+                );
+                assert_eq!(parallel.sign(&message).unwrap(), signature, "{}", case.name);
+            }
             assert!(
-                verify(&key_gen(&seed), &message, signature.as_slice()),
+                verify(&public_key, &message, signature.as_slice()),
                 "{}",
                 case.name
             );
@@ -74,6 +109,12 @@ fn signing_is_deterministic_and_binds_seed_and_message() {
     let mut other_message = message;
     other_message[0] ^= 1;
     assert!(!verify(&public_key, &other_message, signature.as_slice()));
+    let prepared = SigningKey::new(&seed);
+    for message in [&message, &other_message, &message] {
+        let actual = prepared.sign(message).unwrap();
+        assert_eq!(actual, sign(&seed, message).unwrap());
+        assert!(verify(&public_key, message, actual.as_slice()));
+    }
     let mut other_seed = seed;
     other_seed[31] ^= 1;
     let other_key = key_gen(&other_seed);

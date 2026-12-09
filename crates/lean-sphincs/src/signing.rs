@@ -10,7 +10,7 @@ use crate::{
 use alloy_primitives::{B128, B256, keccak256_uncached};
 use core::fmt;
 
-const COUNTER_LIMIT: u64 = 1 << 32;
+pub(crate) const COUNTER_LIMIT: u64 = 1 << 32;
 
 /// A signing operation could not find an admissible WOTS+C encoding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,7 +72,7 @@ pub fn sign(secret_seed: &B256, message: &B256) -> Result<Signature, SignError> 
     sign_with_limit(secret_seed, message, COUNTER_LIMIT)
 }
 
-fn expand_key(seed: &B256) -> (B128, B256) {
+pub(crate) fn expand_key(seed: &B256) -> (B128, B256) {
     let mut input = [0; SEED_TAG.len() + 32 + 1];
     input[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     input[SEED_TAG.len()..SEED_TAG.len() + 32].copy_from_slice(seed.as_slice());
@@ -82,7 +82,7 @@ fn expand_key(seed: &B256) -> (B128, B256) {
     (pk_seed, keccak256_uncached(input))
 }
 
-fn randomizer(sk_prf: &B256, pk_seed: &B128, message: &B256) -> B128 {
+pub(crate) fn randomizer(sk_prf: &B256, pk_seed: &B128, message: &B256) -> B128 {
     let mut input = [0; 32 + NODE_BYTES + 2 + SEED_TAG.len() + 32];
     input[..32].copy_from_slice(sk_prf.as_slice());
     input[32..48].copy_from_slice(pk_seed.as_slice());
@@ -104,8 +104,29 @@ fn sign_with_limit(
     let top = TopTree::new(&mut address, seed);
     public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
 
-    let rho = randomizer(&sk_prf, &pk_seed, message);
-    let digest = message_digest(&public_key, message, &rho.0);
+    sign_prepared(
+        seed,
+        message,
+        &pk_seed,
+        &sk_prf,
+        &public_key,
+        &top,
+        counter_limit,
+    )
+}
+
+pub(crate) fn sign_prepared(
+    seed: &B256,
+    message: &B256,
+    pk_seed: &B128,
+    sk_prf: &B256,
+    public_key: &B256,
+    top: &TopTree,
+    counter_limit: u64,
+) -> Result<Signature, SignError> {
+    let mut address = HashContext::new(public_key);
+    let rho = randomizer(sk_prf, pk_seed, message);
+    let digest = message_digest(public_key, message, &rho.0);
     let tree_index = u32::from_be_bytes([0, digest[30], digest[31], digest[32]]) & ((1 << 18) - 1);
     let mut index = u64::from((tree_index << 8) | u32::from(digest[33]));
     let mut serialized = Signature::ZERO;
@@ -160,9 +181,13 @@ mod tests {
 
     #[test]
     fn exhausted_counter_budget_returns_an_error() {
+        let seed = B256::ZERO;
+        let message = B256::ZERO;
+        let expected = Err(SignError::CounterExhausted { layer: 0 });
+        assert_eq!(sign_with_limit(&seed, &message, 0), expected);
         assert_eq!(
-            sign_with_limit(&B256::ZERO, &B256::ZERO, 0),
-            Err(SignError::CounterExhausted { layer: 0 })
+            crate::SigningKey::new(&seed).sign_with_limit(&message, 0),
+            expected
         );
     }
 }

@@ -7,7 +7,7 @@ reference proof generation and verification.
 
 | Crate | Description |
 | --- | --- |
-| [lean-sphincs](crates/lean-sphincs) | leanSPHINCS key generation, deterministic signing and verification without heap allocation |
+| [lean-sphincs](crates/lean-sphincs) | Allocation-free sequential leanSPHINCS, cached signing and optional internal parallelism |
 | [lean-aggregation](crates/lean-aggregation) | leanSPHINCS proof aggregation and verification through the pinned leanVM backend |
 | [lean-verifier](crates/lean-verifier) | Independent, reference-derived `no_std` verification of the pinned leanVM aggregate protocol |
 
@@ -33,6 +33,15 @@ and in [hosted CI](https://github.com/Soubhik-10/lean-crypto/actions/runs/459501
 That run checks scalar, SSE2, AVX2, SSE2 with assembly hashing, and AVX2 with
 assembly hashing. Scalar is extracted for `aarch64-unknown-linux-gnu`; this is not
 a claim about every possible compiler target or dependency configuration.
+
+The optional `parallel` feature is a separate executor configuration. Its
+deterministic task kernels and ordered scheduling contracts have their own
+proof scope. The five source configurations do not extract `parallel.rs`:
+the adapter's argument routing and ordered execution contract remain explicit
+assumptions, together with Rayon's scheduler, thread runtime and unsafe
+internals. Consult the
+[verification guide](formal/docs/verification.md) for the checked entry points
+and the exact boundary of the current source evidence.
 
 ### What formal verification means here
 
@@ -116,9 +125,10 @@ The main theorem entry points and exact tool pins are in the
 [reproduction instructions](formal/docs/verification.md#reproducing-the-source-gate)
 include the complete Linux/WSL command sequence, and its
 [evidence instructions](formal/docs/verification.md#reading-and-checking-the-evidence)
-show how to check a certificate against the intended Git commit. The
-`full_crate_formally_verified` report field summarizes this documented functional
-scope; it does not expand it to the whole workspace or every security property.
+show how to check a certificate against the intended Git commit. Current reports
+record `source_functional_refinement_complete`, `verified_source_scope` and
+`parallel_runtime_scope` separately. The legacy `full_crate_formally_verified`
+flag is false because the optional dispatch adapter is outside source extraction.
 
 The [source workflow](.github/workflows/sphincs-source.yml) repeats the gate on
 relevant pull requests, relevant pushes to `main`, weekly and on manual dispatch.

@@ -140,7 +140,7 @@ fn recover_group(
     }
 }
 
-fn codeword(code: &B128) -> Option<[u8; WOTS_CHAINS]> {
+pub(crate) fn codeword(code: &B128) -> Option<[u8; WOTS_CHAINS]> {
     let digits = core::array::from_fn(|i| (code[i / 4] >> (6 - 2 * (i % 4))) & 3);
     let mut sum = 0u16;
     let mut i = 0;
@@ -155,7 +155,13 @@ fn codeword(code: &B128) -> Option<[u8; WOTS_CHAINS]> {
     }
 }
 
-fn walk_chain(address: &mut HashContext, chain: u32, start: u8, end: u8, mut node: B128) -> B128 {
+pub(crate) fn walk_chain(
+    address: &mut HashContext,
+    chain: u32,
+    start: u8,
+    end: u8,
+    mut node: B128,
+) -> B128 {
     let mut step = start;
     while step < end {
         address.set_position(chain, u32::from(step));
@@ -180,7 +186,12 @@ fn find_encoding(
     None
 }
 
-fn chain_start(address: &mut HashContext, seed: &B256, key_pair: u32, chain: u32) -> B128 {
+pub(crate) fn chain_start(
+    address: &mut HashContext,
+    seed: &B256,
+    key_pair: u32,
+    chain: u32,
+) -> B128 {
     address.set_domain(WOTS_PRF, key_pair);
     address.set_position(chain, 0);
     let secret = address.derive_secret(seed);
