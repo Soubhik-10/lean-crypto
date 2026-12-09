@@ -130,15 +130,37 @@ fn find_encoding(
     message: &B128,
     counter_limit: u64,
 ) -> Option<(u32, [u8; WOTS_CHAINS])> {
+    let workers = rayon::current_num_threads();
     let mut start = 0;
     while start < counter_limit {
-        let (end, chunk_count) =
-            tasks::counter_window(start, counter_limit, rayon::current_num_threads());
-        let first = (0..chunk_count).into_par_iter().find_map_first(|chunk| {
-            let (first, last) = tasks::counter_chunk(start, end, chunk);
-            tasks::find_encoding_range(&mut address.clone(), message, first, last)
+        let (end, _) = tasks::counter_window(start, counter_limit, workers);
+        // Claims advance contiguously. Join every claimed chunk before using the
+        // least result, including chunks still running below a later winner.
+        let search = std::sync::Mutex::new((start, (end, [0; WOTS_CHAINS])));
+        (0..workers).into_par_iter().for_each(|_| {
+            loop {
+                let (first, last) = {
+                    let mut state = search.lock().unwrap();
+                    if state.0 >= state.1.0 {
+                        break;
+                    }
+                    let range = tasks::counter_chunk(state.0, end, 0);
+                    state.0 = range.1;
+                    range
+                };
+                if let Some(found) =
+                    tasks::find_encoding_range(&mut address.clone(), message, first, last)
+                {
+                    let mut state = search.lock().unwrap();
+                    if found.0 < state.1.0 {
+                        state.1 = found;
+                    }
+                    break;
+                }
+            }
         });
-        if let Some((counter, digits)) = first {
+        let (counter, digits) = search.into_inner().unwrap().1;
+        if counter < end {
             return Some((counter as u32, digits));
         }
         start = end;

@@ -160,8 +160,15 @@ indices, planned WOTS messages, paths and encoding addresses between the verifie
 kernels. Its dispatching counter-window loop also remains in that adapter. These
 Rust bodies are outside the five source extractions. The indexed-execution model permits tasks to finish
 in any order but requires each result to occupy its original index before use.
+The adapter claims adjacent 64-counter chunks from a window-local shared cursor,
+records the least full ordinal under a mutex, and joins every claimed chunk before
+using that result. Work beyond a known winner is stopped. The mutable cursor,
+mutex updates, and this dispatch loop remain outside source extraction.
+`ParallelPartition.source_prefix_success` proves the functional prefix result under
+contiguous completion and ordered worker-result selection; it does not verify
+those Rust state updates or synchronization.
 Counter search additionally requires the first successful indexed chunk and
-complete adjacent coverage, rather than whichever worker finishes first. The
+complete adjacent coverage through the accepted prefix (or exhausted bound), rather than whichever worker finishes first. The
 Lean schedule and composition theorems establish deterministic equivalence under
 that explicit execution and correct-routing contract. They do not prove the
 adapter's Rust argument routing, Rayon synchronization, its

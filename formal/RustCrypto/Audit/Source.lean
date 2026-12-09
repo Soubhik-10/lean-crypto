@@ -197,6 +197,7 @@ run_cmd do
     `RustCrypto.ParallelPartition.windowGroups_cover,
     `RustCrypto.ParallelPartition.bounded_windows_search,
     `RustCrypto.ParallelPartition.source_groups_search,
+    `RustCrypto.ParallelPartition.source_prefix_success,
     `RustCrypto.ParallelFors.fors_tree_ethlib_spec,
     `RustCrypto.ParallelForest.fors_finish_ethlib_spec,
     `RustCrypto.ParallelPlan.layer_keys_ethlib_spec,

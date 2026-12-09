@@ -251,4 +251,23 @@ theorem bounded_windows_search (header : List U8) (message : RustCrypto.CounterS
   simpa only [Nat.sub_zero] using contiguous_groups_search header message 0 limit
     (windowGroups 0 limit workers) (windowGroups_cover 0 limit workers (Nat.zero_le limit))
 
+/-- An accepted result from a completed, contiguous prefix is already the full bounded result.
+Later unclaimed chunks cannot precede that result. Ordered worker selection and completion
+remain the explicit executor boundary. -/
+theorem source_prefix_success (header : List U8) (message : RustCrypto.CounterSearch.Node)
+    (first middle last : Nat) (windows : List (List Interval))
+    (actual : Interval → Option (U64 × RustCrypto.CounterSearch.Digits))
+    (found : U64 × RustCrypto.CounterSearch.Digits)
+    (covers : Contiguous first middle windows.flatten) (within : middle ≤ last)
+    (sourceCalls : ∀ interval ∈ windows.flatten, ParallelCounter.ordinalResult (actual interval) =
+      ParallelCounter.search header message interval.1 (interval.2-interval.1))
+    (selected : foldGroups actual windows = some found) :
+    ParallelCounter.ordinalResult (some found) =
+      ParallelCounter.search header message first (last-first) := by
+  have firstBound := contiguous_le first middle windows.flatten covers
+  have searched := source_groups_search header message first middle windows actual covers sourceCalls
+  rw [selected] at searched
+  have length : middle-first+(last-middle) = last-first := by omega
+  rw [←length,ParallelCounter.search_append,←searched]
+  rfl
 end RustCrypto.ParallelPartition
