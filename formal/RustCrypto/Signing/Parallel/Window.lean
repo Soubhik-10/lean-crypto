@@ -32,7 +32,7 @@ set_option maxRecDepth 8192
   rw [←UScalar.rMax_eq_max,UScalar.rMax_eq_pow_numBits]
   omega
 
-def capacity (workers : Nat) : Nat := max (workers*4) 1
+def capacity (workers : Nat) : Nat := max (workers*256) 1
 def windowEnd (start limit workers : Nat) : Nat := min (start+capacity workers*64) limit
 
 theorem capacity_positive (workers : Nat) : 0 < capacity workers := by
@@ -47,15 +47,15 @@ theorem capacity_positive (workers : Nat) : 0 < capacity workers := by
       out.2.val = (out.1.val-start.val) ⌈/⌉ 64 ⦄ := by
   unfold lean_sphincs.signing_tasks.counter_window
   simp only [lean_sphincs.signing_tasks.COUNTERS_PER_TASK]
-  step with usize_saturating_mul_spec workers 4#usize as ⟨scaled,hscaled⟩
-  have hproduct : workers.val*4 ≤ UScalar.max .Usize := by scalar_tac
-  have hscaledVal : scaled.val = workers.val*4 := by
+  step with usize_saturating_mul_spec workers 256#usize as ⟨scaled,hscaled⟩
+  have hproduct : workers.val*256 ≤ UScalar.max .Usize := by scalar_tac
+  have hscaledVal : scaled.val = workers.val*256 := by
     simpa only [Nat.min_eq_right hproduct] using hscaled
   step as ⟨chunks,hchunks⟩
   have hcapacity : chunks.val = capacity workers.val := by
     unfold capacity
     scalar_tac
-  have hcapacityBound : capacity workers.val ≤ 262140 := by unfold capacity; omega
+  have hcapacityBound : capacity workers.val ≤ 16776960 := by unfold capacity; omega
   step as ⟨chunkWord,hchunkWord⟩
   have hchunkVal : chunkWord.val = capacity workers.val := by scalar_tac
   step with u64_saturating_mul_spec chunkWord 64#u64 as ⟨window,hwindow⟩
@@ -76,7 +76,7 @@ theorem capacity_positive (workers : Nat) : 0 < capacity workers := by
     omega
   step as ⟨length,hlength⟩
   step with core.num.U64.div_ceil.spec length 64#u64 (by decide) as ⟨countWord,hcountWord⟩
-  have hcountBound : countWord.val ≤ 262140 := by
+  have hcountBound : countWord.val ≤ 16776960 := by
     rw [hcountWord,Nat.ceilDiv_eq_add_pred_div]
     have hlen : length.val = last.val-start.val := by scalar_tac
     rw [hlen]

@@ -207,12 +207,24 @@ mod tests {
             .expect("fixed message has an admissible counter");
         let seed = B256::repeat_byte(19);
         let key = SigningKey::new(&seed);
-        for workers in [1, 2, 4] {
+        for workers in [1, 2, 4, 16] {
             let pool = ThreadPoolBuilder::new()
                 .num_threads(workers)
                 .build()
                 .unwrap();
-            for limit in [0, 1, expected.0, expected.0 + 1, 1 << 32] {
+            for limit in [
+                0,
+                1,
+                63,
+                64,
+                65,
+                16383,
+                16384,
+                16385,
+                expected.0,
+                expected.0 + 1,
+                1 << 32,
+            ] {
                 let actual = pool.install(|| find_encoding(&address, &message, limit));
                 let serial = tasks::find_encoding_range(&mut address.clone(), &message, 0, limit)
                     .map(|(counter, digits)| (counter as u32, digits));
@@ -241,5 +253,50 @@ mod tests {
             });
             assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn parallel_signing_preserves_each_first_exhausted_layer() {
+        let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
+        let key = SigningKey::new(&seed);
+        let pools = [1, 4, 16].map(|workers| {
+            ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap()
+        });
+        let mut covered = [false; 3];
+        for message_index in 0..16 {
+            let message = B256::new(core::array::from_fn(|i| (7 * i + 3 + message_index) as u8));
+            let signature = key.sign(&message).unwrap();
+            let counters: [u64; 3] = [4240, 5396, 6552].map(|offset| {
+                u64::from(u32::from_be_bytes(
+                    signature[offset..offset + 4].try_into().unwrap(),
+                ))
+            });
+            for layer in 0..3 {
+                if covered[layer]
+                    || counters[..layer]
+                        .iter()
+                        .any(|&counter| counter >= counters[layer])
+                {
+                    continue;
+                }
+                let limit = counters[layer];
+                let expected = Err(SignError::CounterExhausted { layer: layer as u8 });
+                assert_eq!(key.sign_with_limit(&message, limit), expected);
+                for pool in &pools {
+                    assert_eq!(
+                        key.sign_parallel_with_limit(&message, limit, pool),
+                        expected
+                    );
+                }
+                covered[layer] = true;
+            }
+            if covered.into_iter().all(|layer| layer) {
+                break;
+            }
+        }
+        assert_eq!(covered, [true; 3]);
     }
 }

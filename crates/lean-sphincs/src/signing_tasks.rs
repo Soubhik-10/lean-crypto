@@ -52,7 +52,8 @@ pub(crate) fn plan(seed: &B256, message: &B256, public_key: &B256) -> SigningPla
 }
 
 pub(crate) fn counter_window(start: u64, limit: u64, workers: usize) -> (u64, usize) {
-    let chunks = workers.saturating_mul(4).max(1);
+    // Amortize ordered-search synchronization while retaining small stealable chunks.
+    let chunks = workers.saturating_mul(256).max(1);
     let window = (chunks as u64).saturating_mul(COUNTERS_PER_TASK);
     let end = start.saturating_add(window).min(limit);
     let count = (end - start).div_ceil(COUNTERS_PER_TASK) as usize;

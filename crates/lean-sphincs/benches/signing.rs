@@ -1,11 +1,12 @@
 //! Compare serial, cached and internally parallel signing on the same fixture.
+//! Set SIGNING_SIGNATURES_OUT to export all 16 signatures after the final timed round.
 
 use alloy_primitives::Keccak256;
 use lean_sphincs::{
     B256, Signature, SigningKey, ThreadPoolBuilder, key_gen, key_gen_parallel, sign, sign_parallel,
     verify,
 };
-use std::{hint::black_box, time::Instant};
+use std::{hint::black_box, io::Write, time::Instant};
 
 fn measure(name: &str, iterations: usize, mut operation: impl FnMut(usize)) {
     let started = Instant::now();
@@ -34,6 +35,12 @@ fn main() {
     let seed = B256::new(std::array::from_fn(|i| (37 * i + 11) as u8));
     let messages: [B256; 16] =
         std::array::from_fn(|k| B256::new(std::array::from_fn(|i| (7 * i + 3 + k) as u8)));
+    let warm = SigningKey::new_parallel(&seed, &pool);
+    for message in &messages {
+        let signature = warm.sign(message).unwrap();
+        assert_eq!(warm.sign_parallel(message, &pool).unwrap(), signature);
+        assert!(verify(&warm.public_key(), message, signature.as_slice()));
+    }
     println!("workers,{threads}");
     println!("operation,microseconds_per_operation");
     for round in 1..=3 {
@@ -97,5 +104,13 @@ fn main() {
         });
         assert_eq!(actual, signatures);
         println!("checked,all cached and parallel outputs match serial signatures");
+        if round == 3
+            && let Ok(path) = std::env::var("SIGNING_SIGNATURES_OUT")
+        {
+            let mut output = std::fs::File::create(path).unwrap();
+            for signature in &signatures {
+                output.write_all(signature.as_slice()).unwrap();
+            }
+        }
     }
 }

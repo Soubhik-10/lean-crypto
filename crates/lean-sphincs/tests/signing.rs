@@ -41,7 +41,7 @@ fn signing_matches_every_pinned_byte() {
     let cases: Vec<SignVector> = serde_json::from_str(include_str!("vectors/sign.json")).unwrap();
     assert_eq!(cases.len(), 5);
     #[cfg(feature = "parallel")]
-    let pools: Vec<_> = [1, 2, 4]
+    let pools: Vec<_> = [1, 2, 4, 16]
         .into_iter()
         .map(|threads| {
             ThreadPoolBuilder::new()
