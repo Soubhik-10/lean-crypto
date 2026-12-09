@@ -18,6 +18,18 @@ spec = importlib.util.spec_from_file_location("extract_sphincs", ROOT / "scripts
 extraction = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(extraction)
 
+REQUIRED_SIGNING_BINDINGS = (
+    "lean_sphincs.signing.sign_prepared",
+    "lean_sphincs.cached.SigningKey.new",
+    "lean_sphincs.cached.SigningKey.impl.public_key",
+    "lean_sphincs.cached.SigningKey.sign_with_limit",
+    "lean_sphincs.cached.SigningKey.sign",
+    "lean_sphincs.cached.SigningKey.from_top",
+    *("lean_sphincs.signing_tasks." + name for name in (
+        "layer_keys", "plan", "counter_window", "counter_chunk", "top_leaf", "top_from_leaves",
+        "xmss_subtree", "xmss_finish", "fors_tree", "fors_finish", "finish_signature", "find_encoding_range", "wots_chains")),
+)
+
 
 def load_extraction(source_run):
     manifest = json.loads((source_run / "manifest.json").read_text(encoding="utf-8"))
@@ -61,6 +73,10 @@ def inspect_bindings(destination):
         for name in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign"):
             if name not in local:
                 problems.append("missing public entry point: " + name)
+        lean_bindings = {f.get("lean_name") for f in functions if f.get("is_local")}
+        for name in REQUIRED_SIGNING_BINDINGS:
+            if name not in lean_bindings:
+                problems.append("missing signing source body: " + name)
         for name, function in local.items():
             if function.get("is_opaque"):
                 problems.append("opaque local function: " + name)

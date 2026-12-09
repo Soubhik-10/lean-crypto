@@ -1,7 +1,9 @@
 # SPHINCS source verification
 
 This guide explains the correctness claim for `crates/lean-sphincs`, how it is
-proved, and how to check the evidence. The scope is the SPHINCS crate. The
+proved, and how to check the evidence. The source scope includes the scalar and
+cached APIs and the deterministic kernels used by optional parallel signing. The
+Rayon adapter has an explicit functional execution contract, described below. The
 aggregation and independent VM-verifier crates have separate proof and
 conformance gates described in the [formal overview](../README.md).
 
@@ -60,17 +62,20 @@ array accesses and arithmetic. This is a proof-side helper. The theorem
 helper. The array, round, full 24-round loop and public-API proofs then compose
 that result, so an unrelated helper proof alone cannot establish source correctness.
 
-## Is the crate fully verified and correct?
+## Which entry points and execution paths are verified?
 
-**The completed source proof covers the whole deterministic functional behavior
-of the SPHINCS crate within its documented models, across all five production
-configurations.** “Correct” here means that behavior matches those specifications;
-it is not a claim of unconditional security or absence of every possible bug.
+**The source contracts cover the scalar and cached APIs and all always-compiled
+parallel signing kernels within their documented models.** The optional Rayon
+dispatch adapter and its thread runtime are not extracted Rust-source proofs.
+Functional scheduling theorems describe the exact indexed-result and first-counter
+requirements that this adapter must satisfy. “Correct” here means agreement with
+those specifications and execution contracts.
 
-The complete source gate passed in all five configurations after the
-module-directory reorganization, including the audits, corruption controls and
-closing input-identity guards. The theorem bodies and Rust implementation are
-unchanged; the fresh run checks the new imports and verification-tool paths.
+Every successful source gate checks all five configurations, the required theorem
+inventory, corruption controls and closing input-identity guards. Adding cached
+signing or deterministic parallel kernels changes the checked Rust bodies and
+requires fresh extraction, translation and proof evidence. Earlier certificates
+remain evidence about their recorded source revision.
 
 The preceding performance-fix baseline was certified and commit-bound at
 [`b82f2a78c6bb1c71ecc14f5ce247aeb7c1982c0a`](https://github.com/Soubhik-10/lean-crypto/commit/b82f2a78c6bb1c71ecc14f5ce247aeb7c1982c0a).
@@ -92,6 +97,9 @@ a universal claim about every possible Rust compiler target or dependency build.
 | Public `sign` and private bounded signer | Exact output or failure for every seed/message and every `u64` helper limit; default `2^32` trials, first successful counter, precise first exhausted layer, and retained counter-serialization semantics. |
 | Public `verify` and decoding | Reference-equivalent verdict for every typed key/message and arbitrary signature bytes, including malformed lengths/encodings and root mismatches. |
 | Serialization | Exact 7,740-byte signature layout, counter/chain/FORS/path order, reader/writer updates and lossless typed encoding/decoding. |
+| `SigningKey` | Preparation binds the borrowed seed to its canonical public key and cached top tree. Repeated bounded/default signing returns the same bytes or exhausted-layer error as scalar signing. No owned copy of the seed or derived secret is retained in the cache. |
+| Parallel workers | Canonical top leaves and merged top tree, lower-tree subtrees and root/path merging, FORS tree openings, ordered forest compression, supplied-counter WOTS bytes, counter intervals, message/index planning and exact final signature assembly. |
+| Parallel schedule | Indexed task completion order cannot change results. Exact bounded windows of up to 256 chunks per worker, with 64 counters per chunk, cover every requested ordinal, including the final short chunk, and ordered worker results preserve the least admissible counter and exhaustion. The earliest exhausted layer determines the error even when layers execute concurrently. |
 | Complete internal paths | FORS signing and all openings, WOTS+C chains/search/recovery, Merkle construction/climbing, every hypertree layer and cached top-tree path. |
 | SIMD batching | Per-lane word arithmetic, all 24 Keccak rounds, 64/80-byte hashing, lane ordering, gathers/scatters, queues, windows and scalar tails. |
 | Error methods | Extracted Display, Debug, Clone, equality and Error supertrait behavior under the observable formatting model. |
@@ -117,6 +125,8 @@ The result depends on the following components and models:
 | Lean kernel and standard foundations | Check the proofs. The dependency audit allows only `propext`, `Classical.choice` and `Quot.sound`. |
 | Pinned Charon/Aeneas translation | Connect the extracted Rust bodies to the Lean functions being proved. The translator itself and Rust's compiler are not verified by these proofs. |
 | Rust standard-library interface | Models operations used by the extracted crate, including arrays, slices, scalar arithmetic and the explicit formatting replacements. |
+| Saturating multiplication interface | The explicit `u64` and `usize` models compute `min(MAX, x*y)`. They describe the standard-library operations used to size bounded counter windows; the standard-library implementation is not re-proved here. |
+| Parallel runtime interface | Correct adapter routing of the verified plan, task indices, messages, paths and addresses; complete indexed writes; join-before-use; ordered first-success results. The pinned pool's maximum count is 65,535 on 64-bit targets and 255 on 32-bit targets, matching the worker bound used by the counter-window source contract. |
 | Alloy Keccak interface | Models streaming hashing as hashing the accumulated byte stream with the pinned EthLib Keccak definition. This does not verify the dependency's Rust or assembly machine code. |
 | `wide` interface | Models ordered lanes of 64-bit words and their operations. The source batching schedule and permutation are proved on top of this model. |
 | Pinned EthLib specification | Defines the intended deterministic cryptographic operations and serialization; choosing the right specification remains a review obligation. |
@@ -128,6 +138,51 @@ compiler correctness, external dependency machine-code correctness, or CPU
 correctness. In particular, functional output equality does not transfer the
 older reference's random-permutation security theorem or query accounting to
 Rust's different execution order.
+
+### Cached and parallel signing
+
+`SigningKey::new`, `public_key`, bounded/default cached signing, `from_top`, and
+the shared `sign_prepared` body are extracted and proved against the same
+canonical signer as public `sign`. The invariant records the public-seed bytes,
+canonical public root, top-tree node values and the seed to which they belong.
+Rust's private fields and borrow rules prevent callers from swapping that seed
+or modifying the prepared tree through the public API.
+
+The always-compiled `signing_tasks` module contains the deterministic crypto and
+integer/serialization work. Its actual bodies are required in every translation
+inventory, including configurations where the optional `parallel` feature is
+disabled. Source contracts prove their canonical outputs and all indexed access
+bounds. The final assembly proof retains both exact 7,740-byte output and the
+lowest exhausted layer, rather than assuming all counter searches succeed.
+
+`parallel.rs` supplies Rayon dispatch, chunk iteration and joins, and routes task
+indices, planned WOTS messages, paths and encoding addresses between the verified
+kernels. Its dispatching counter-window loop also remains in that adapter. These
+Rust bodies are outside the five source extractions. The indexed-execution model permits tasks to finish
+in any order but requires each result to occupy its original index before use.
+The adapter claims adjacent 64-counter chunks from a window-local shared cursor,
+records the least full ordinal under a mutex, and joins every claimed chunk before
+using that result. Work beyond a known winner is stopped. The mutable cursor,
+mutex updates, and this dispatch loop remain outside source extraction.
+`ParallelPartition.source_prefix_success` proves the functional prefix result under
+contiguous completion and ordered worker-result selection; it does not verify
+those Rust state updates or synchronization.
+Counter search additionally requires the first successful indexed chunk and
+complete adjacent coverage through the accepted prefix (or exhausted bound), rather than whichever worker finishes first. The
+Lean schedule and composition theorems establish deterministic equivalence under
+that explicit execution and correct-routing contract. They do not prove the
+adapter's Rust argument routing, Rayon synchronization, its
+unsafe internals, OS scheduling or freedom from runtime deadlock. Differential
+tests exercise the actual adapter across worker counts and failure budgets.
+
+The [preparation trace](../RustCrypto/Signing/Parallel/Preparation.lean) records
+the actual seed expansion, 1,024 leaf calls, indexed leaf placement, tree merge
+and cached-key constructor. Its conclusion is the same immutable cache invariant
+used by scalar cached signing. The [signing trace](../RustCrypto/Signing/Parallel/Composition.lean)
+records the source worker calls and explicit message, path, address and result
+routing. `prepared_adapter_trace_sign` composes these traces into exact equality
+with the bounded native signer, including exhausted-layer errors. The trace
+premises state the adapter's execution and routing obligations.
 
 The caller still supplies the seed and message digest and follows the scheme's
 operational requirements. A functional proof does not generate entropy, enforce
@@ -195,6 +250,8 @@ Useful entry points are:
 | --- | --- |
 | [Keygen/KeyGen.lean](../RustCrypto/Keygen/KeyGen.lean) | `RustCrypto.KeyGen.key_gen_ethlib_spec` |
 | [Signing/Full/Core.lean](../RustCrypto/Signing/Full/Core.lean) | `RustCrypto.FullSign.sign_with_limit_ethlib_spec`, `sign_ethlib_spec` |
+| [Signing/Cached](../RustCrypto/Signing/Cached) | `RustCrypto.Cached` preparation and repeated-signing contracts |
+| [Signing/Parallel](../RustCrypto/Signing/Parallel) | Source worker contracts, `ParallelPartition.bounded_windows_search`, and functional scheduling/composition |
 | [Verification/Api.lean](../RustCrypto/Verification/Api.lean) and [Root](../RustCrypto/Verification/Root) | `RustCrypto.WholeVerifier.verify_*_ethlib_spec` and concrete backend contracts |
 | [Serialization/Layout/Signature.lean](../RustCrypto/Serialization/Layout/Signature.lean) | `RustCrypto.Layout` byte-layout contracts |
 | [Correctness/Signing](../RustCrypto/Correctness/Signing) | `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_*`, `sign_roundtrip_*` |
@@ -276,8 +333,10 @@ fields are:
 | `translation_report_sha256` | Identity of the translation report used by the proof run. |
 | `scope`, `trust_boundary`, `not_proved` | The claim and its explicit limits. |
 
-The `full_crate_formally_verified` flag is the pipeline's summary of this
-functional claim. Reading that Boolean is not a replacement for verifying the
+The legacy `full_crate_formally_verified` flag is false because the optional
+dispatch adapter is outside source extraction. `source_functional_refinement_complete`
+summarizes the listed `verified_source_scope`, and `parallel_runtime_scope`
+records the separate runtime boundary. Reading these fields is not a replacement for verifying the
 run, its complete configuration set and input identities. Hashes bind content;
 they do not authenticate an arbitrary JSON file or themselves prove a theorem.
 Use evidence from the trusted CI run or a locally reproduced gate.
@@ -295,8 +354,10 @@ import hashlib, json, re, subprocess, sys
 report = json.load(open(sys.argv[1], encoding="utf-8"))
 commit = sys.argv[2]
 assert re.fullmatch(r"[0-9a-f]{40}", commit)
-assert report["full_crate_formally_verified"]
+assert report["full_crate_formally_verified"] is False
 assert report["source_functional_refinement_complete"]
+assert report["verified_source_scope"]
+assert report["parallel_runtime_scope"]
 variants = report["variants"]
 assert len(variants) == 5
 assert {v["variant"] for v in variants} == {

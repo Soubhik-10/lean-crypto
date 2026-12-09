@@ -14,6 +14,12 @@ uses the explicit standard-library model documented in formal/Runtime. -/
 def core.bool.Bool.then_some {T : Type _} (b : Bool) (x : T) : Result (Option T) :=
   .ok (if b then some x else none)
 
+def core.num.U64.saturating_mul (x y : U64) : Result U64 :=
+  .ok ⟨BitVec.ofNat _ (min (UScalar.max .U64) (x.val*y.val))⟩
+
+def core.num.Usize.saturating_mul (x y : Usize) : Result Usize :=
+  .ok ⟨BitVec.ofNat _ (min (UScalar.max .Usize) (x.val*y.val))⟩
+
 def Shared0T.Insts.CoreConvertAsRef.as_ref {T U : Type _}
     (inst : core.convert.AsRef T U) (x : T) : Result U := inst.as_ref x
 

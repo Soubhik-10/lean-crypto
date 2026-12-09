@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check complete SPHINCS source functional refinement against the pinned interface models."""
+"""Check SPHINCS source contracts and conditional parallel composition against pinned models."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -229,6 +229,11 @@ def main():
                    "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Keygen/Material", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short", "RustCrypto/Serialization/Layout/Read", "RustCrypto/Serialization/Layout/Node", "RustCrypto/Serialization/Layout/Counter", "RustCrypto/Serialization/Layout/Digests", "RustCrypto/Serialization/Layout/Layer", "RustCrypto/Serialization/Layout/Opening", "RustCrypto/Serialization/Layout/Fors", "RustCrypto/Serialization/Layout/Signature",
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
                    "RustCrypto/Signing/Full/Wots", "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Full/Native", "RustCrypto/Signing/Full/Index", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/PublicKey", "RustCrypto/Correctness/Signing/Serialization", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
+                   "RustCrypto/Signing/Cached/Model", "RustCrypto/Signing/Cached/New", "RustCrypto/Signing/Cached/FromTop", "RustCrypto/Signing/Cached/Core",
+                   "RustCrypto/Signing/Parallel/Schedule", "RustCrypto/Signing/Parallel/Tree", "RustCrypto/Signing/Parallel/Xmss", "RustCrypto/Signing/Parallel/Workers", "RustCrypto/Signing/Parallel/Preparation",
+                   "RustCrypto/Signing/Parallel/Wots", "RustCrypto/Signing/Parallel/Counter", "RustCrypto/Signing/Parallel/Window", "RustCrypto/Signing/Parallel/Partition", "RustCrypto/Signing/Parallel/Fors",
+                   "RustCrypto/Signing/Parallel/Forest/Model", "RustCrypto/Signing/Parallel/Forest/Body", "RustCrypto/Signing/Parallel/Forest/Loop", "RustCrypto/Signing/Parallel/Forest/Core",
+                   "RustCrypto/Signing/Parallel/Plan", "RustCrypto/Signing/Parallel/Finish", "RustCrypto/Signing/Parallel/Composition/Model", "RustCrypto/Signing/Parallel/Composition",
                    *variant_proofs, "RustCrypto/Audit/Source"]
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
         for module in modules:
@@ -380,12 +385,14 @@ def main():
                      *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
     if snapshot != extraction.source_snapshot() or before != {p.relative_to(ROOT).as_posix(): digest(p) for p in current_files}:
         raise RuntimeError("source or proof files changed during checking")
-    result = {"scope": "complete deterministic source functional refinement: key generation, bounded/default signing, decoding/public verification, successful-signature roundtrip, all production scalar/SIMD paths, and observable SignError methods under the documented standard-library/external models", "full_crate_formally_verified": True,
+    result = {"scope": "source functional refinement for scalar/cached APIs, verification, serialization, scalar/SIMD paths and always-compiled parallel signing kernels; functional parallel preparation/signing composition under documented routing and executor contracts", "full_crate_formally_verified": False,
               "source_functional_refinement_complete": True,
+              "verified_source_scope": ["key_gen, sign and SigningKey preparation/public key/bounded and default signing", "all always-compiled signing_tasks kernels and pure planning, forest compression, counter partition and signature assembly", "existing verification, serialization, scalar/SIMD and error contracts"],
+              "parallel_runtime_scope": "parallel.rs source is outside extraction, including task-index/argument routing, WOTS message/path/address selection and the dispatching window loop; functional composition requires correct routing of the verified plan and kernel outputs, complete indexed results, ordered first-success search and join-before-use; Rayon and OS-thread internals are not verified",
               "sources": snapshot, "proof_sources": before, "toolchain": pin,
               "stdlib_model": stdlib_model, "pipeline_sources": pipeline_before,
-              "trust_boundary": ["Lean kernel and standard foundations", "pinned Charon/Aeneas translation", "documented Rust standard-library, Alloy Keccak and wide word interface models"],
-              "not_proved": ["cryptographic hardness", "hash-query trace equivalence", "constant time or side channels", "Rust compiler, external dependency machine code or CPU correctness"],
+              "trust_boundary": ["Lean kernel and standard foundations", "pinned Charon/Aeneas translation", "documented Rust standard-library, Alloy Keccak and wide word interface models", "explicit u64/usize saturating multiplication interface semantics", "functional indexed fork/join, correct adapter argument routing and ordered first-success executor contract, including the pinned Rayon worker-count bound"],
+              "not_proved": ["cryptographic hardness", "hash-query trace equivalence", "constant time or side channels", "Rayon scheduling, synchronization, unsafe internals or OS threads", "parallel.rs dispatch adapter source refinement", "Rust compiler, external dependency machine code or CPU correctness"],
               "translation_report_sha256": report_sha256, "variants": evidence, "controls": controls}
     (output / "evidence.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(output / "evidence.json", flush=True)

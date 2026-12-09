@@ -5,10 +5,11 @@ pinned mathematical specification, under explicit translation and library models
 Start with [what is proved and how verification works](docs/verification.md).
 It explains the all-input claims, examples, trust boundary, evidence, and reproduction.
 
-The complete source audit passed in all five configurations after this directory
-reorganization. The Rust implementation and every theorem body are unchanged;
-imports and verification-tool paths follow the organized modules. The preceding
-performance-fix baseline was also certified at
+The source gate checks all five configurations, including cached signing and the
+always-compiled deterministic parallel kernels. The optional Rayon adapter has an
+explicit functional indexed-executor contract; its source and runtime internals
+are outside those extractions. See the guide for the exact separate boundaries.
+The preceding performance-fix baseline was certified at
 [`b82f2a78`](https://github.com/Soubhik-10/lean-crypto/commit/b82f2a78c6bb1c71ecc14f5ce247aeb7c1982c0a).
 See the guide for checking a run's exact inputs against the intended commit.
 
@@ -18,6 +19,8 @@ See the guide for checking a run's exact inputs against the intended commit.
 | --- | --- |
 | [RustCrypto/Keygen](RustCrypto/Keygen) | Secret expansion and public-key generation. |
 | [RustCrypto/Signing](RustCrypto/Signing) | Complete bounded/default signing and exact output/error behavior. |
+| [RustCrypto/Signing/Cached](RustCrypto/Signing/Cached) | Canonical cached-key preparation, public-key access and repeated bounded/default signing. |
+| [RustCrypto/Signing/Parallel](RustCrypto/Signing/Parallel) | Actual deterministic worker/planning/serialization source contracts and explicit functional scheduling proofs. |
 | [RustCrypto/Verification](RustCrypto/Verification) | Message/index processing, layers, complete root recovery and public verification. |
 | [RustCrypto/Serialization](RustCrypto/Serialization) | Readers, writers, index arithmetic and typed byte layouts. |
 | [RustCrypto/Hash](RustCrypto/Hash) | Hash/address bridges, batched operations and the complete Keccak permutation. |
@@ -193,9 +196,9 @@ Update `upstream.json` deliberately, review the statement, equivalences, securit
 
 ## Production SPHINCS source verification
 
-This gate proves deterministic functional refinement of the production
-`lean-sphincs` crate against EthLib, using Charon/Aeneas translations of the actual
-Rust bodies. It covers scalar, SSE2, AVX2, SSE2 with assembly hashing, and AVX2
+This gate proves deterministic functional refinement of the scalar/cached APIs
+and always-compiled parallel kernels against EthLib, using Charon/Aeneas
+translations of the actual Rust bodies. It covers scalar, SSE2, AVX2, SSE2 with assembly hashing, and AVX2
 with assembly hashing. Scalar is extracted for `aarch64-unknown-linux-gnu`;
 the four x86 configurations use their production compiler feature selections.
 
@@ -210,6 +213,9 @@ this establishes and the status of the evidence.
 | --- | --- |
 | `KeyGen.key_gen_ethlib_spec` | Every 32-byte secret produces the encoded public seed and canonical top-tree root. |
 | `FullSign.sign_with_limit_ethlib_spec`, `sign_ethlib_spec` | The internal bounded signer for every `u64` attempt limit, including zero, exact signature bytes on success, and the precise first exhausted layer on failure; public `sign` uses `2^32` trials. |
+| `Cached.*_ethlib_spec` | Actual cached-key preparation, public-key access and bounded/default signing preserve the seed/tree invariant and canonical result. |
+| `ParallelWorkers`, `ParallelTree`, `ParallelXmss`, `ParallelFors`, `ParallelForest`, `ParallelWots`, `ParallelPlan`, `ParallelWindow`, `ParallelFinish` | Actual deterministic task bodies, index and counter arithmetic, canonical roots/openings/paths, supplied-counter WOTS bytes and exact final output/error assembly. |
+| `ParallelPreparation.prepare_cache`, `ParallelComposition.prepared_adapter_trace_sign` | Concrete source-call traces compose to the canonical cache and complete bounded signer under explicit adapter routing and executor contracts. `ParallelPartition` proves exact bounded-window/chunk coverage and ordered search. |
 | `WholeVerifier.verify_*_ethlib_spec` | Actual public verification equals EthLib `decodePublicKey`, `decodeSignature` and `verifyWith` for every signature byte string, including all invalid lengths and layer-encoding rejections. Concrete scalar/SSE2/AVX2 contracts discharge the backend premises. |
 | `CanonicalCorrectness.sign_with_limit_roundtrip_*`, `sign_roundtrip_*` | Actual key generation, signing and verification compose: every successfully generated signature is accepted; counter exhaustion remains an error. The internal bounded helper and public default API are covered in all five configurations. |
 | `Layout.*`, `CanonicalCorrectness.signature_roundtrip` | Exact public-key and 7,740-byte signature layouts, all counters/FORS/chain/path fields, malformed-length behavior, and lossless typed signature serialization. |
@@ -225,6 +231,12 @@ lanes. The dependency implementations and their machine code are outside this
 proof boundary. The [formatting model](Runtime/README.md) makes output observable;
 Rust's default `Error::source` body is not extracted and remains a standard-library
 boundary.
+
+The optional `parallel.rs` source, including dispatch and argument routing, is
+outside extraction. Its functional composition contract states the required
+indexed writes, joins, ordered search and routing of planned inputs and worker
+outputs. See the [guide](docs/verification.md#cached-and-parallel-signing) for the
+source, adapter and runtime boundaries.
 
 No claim is made about cryptographic hardness, constant time or side channels,
 hash-query trace equivalence, compiler correctness, or CPU correctness. In

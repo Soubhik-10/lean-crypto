@@ -30,7 +30,7 @@ def layerSuccess (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (layer : 
     (hprefix : (nativeBytes serialized.val).take (offset layer) = written)
     (hchoice : EthLib.Cryptography.Sphincs.Internal.findCounter EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
       (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index) (nativeNode node) 0 limit.val = some choice) :
-    lean_sphincs.signing.sign_with_limit_loop.body secret limit cache address sourceIndex serialized node sourceOffset stage ⦃ out =>
+    lean_sphincs.signing.sign_prepared_loop.body secret cache limit address sourceIndex serialized node sourceOffset stage ⦃ out =>
       match out with
       | .cont state => layerSuccess seed secret layer index (nativeNode node) written choice state
       | .done _ => False ⦄ := by
@@ -41,7 +41,7 @@ def layerSuccess (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (layer : 
   have hrun : stage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
     simp [Slice.len,Aeneas.Std.Array.to_slice,Slice.from_val,RustIndex.layer_heights_eq]
     scalar_tac
-  unfold lean_sphincs.signing.sign_with_limit_loop.body
+  unfold lean_sphincs.signing.sign_prepared_loop.body
   simp only [lift,bind_ok]
   simp only [ite_eq_left hrun]
   step as ⟨height,hheight⟩

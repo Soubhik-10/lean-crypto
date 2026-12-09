@@ -18,29 +18,27 @@ set_option maxRecDepth 8192
       (nativeNode rho) (nativeNode seed) (KeyGen.publicKey (nativeSeed secret)).root (nativeSeed message) ∧
     nativeResult out = signFromDigest seed secret digest rho limit.val
 
-@[step] theorem sign_with_limit_refinement (secret message : Aeneas.Std.Array U8 32#usize) (limit : U64) :
-    lean_sphincs.signing.sign_with_limit secret message limit ⦃ out => publicRefinement secret message limit out ⦄ := by
-  unfold lean_sphincs.signing.sign_with_limit
-  step with KeyMaterial.expand_key_ethlib_spec secret as ⟨seed,skPrf,hseed,hskPrf⟩
+@[step] theorem sign_prepared_refinement (secret message : Aeneas.Std.Array U8 32#usize)
+    (seed : Node) (skPrf publicKey : Aeneas.Std.Array U8 32#usize)
+    (cache : lean_sphincs.tree.TopTree) (root : Node) (limit : U64)
+    (hseed : nativeNode seed = KeyMaterial.publicSeed (nativeSeed secret))
+    (hskPrf : nativeSeed skPrf = KeyMaterial.secretPrf (nativeSeed secret))
+    (hkey : publicKey.val = seed.val ++ root.val)
+    (hroot : nativeNode root = (KeyGen.publicKey (nativeSeed secret)).root)
+    (hcache : TopCache.validThrough cache.nodes seed secret 10) :
+    lean_sphincs.signing.sign_prepared secret message seed skPrf publicKey cache limit
+      ⦃ out => publicRefinement secret message limit out ⦄ := by
+  unfold lean_sphincs.signing.sign_prepared
   simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO,
     alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
     alloy_primitives.bits.fixed.FixedBytes.as_slice,lean_sphincs.params.NODE_BYTES,
     lean_sphincs.core.ops.index.IndexMutArray,Aeneas.Std.core.ops.index.IndexMutArray]
-  step as ⟨head,restoreHead,hhead,hlen,hrestoreHead⟩
-  step as ⟨copiedSeed,hcopiedSeed⟩
-  have hseedPrefix : (restoreHead copiedSeed).val.take 16 = seed.val := by
-    rw [hrestoreHead,hcopiedSeed]
-    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
-  step with ContextFrame.context_frame_spec (restoreHead copiedSeed) seed hseedPrefix as ⟨address,haddress⟩
-  step with TopCache.new_ethlib_spec address seed secret .bottom 0 haddress as ⟨cache,topAddress,hcache,htopFrame⟩
-  step as ⟨tail,restoreTail,htail,htailLen,hrestoreTail⟩
-  step with TopCache.root_ethlib_spec cache seed secret hcache as ⟨root,hroot⟩
-  step as ⟨copiedRoot,hcopiedRoot⟩
+  have hseedPrefix : publicKey.val.take 16 = seed.val := by
+    rw [hkey]
+    simp
+  step with ContextFrame.context_frame_spec publicKey seed hseedPrefix as ⟨address,haddress⟩
   step with MessageHashBridge.randomizer_ethlib_spec skPrf message seed as ⟨rho,hrho⟩
-  have hkey : (restoreTail copiedRoot).val = seed.val ++ root.val := by
-    rw [hrestoreTail,hcopiedRoot,hrestoreHead,hcopiedSeed]
-    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
-  step with MessageHashBridge.message_digest_ethlib_spec (restoreTail copiedRoot) message rho seed root hkey as ⟨digest,hdigest⟩
+  step with MessageHashBridge.message_digest_ethlib_spec publicKey message rho seed root hkey as ⟨digest,hdigest⟩
   step as ⟨d30,hd30⟩
   step as ⟨d31,hd31⟩
   step as ⟨d32,hd32⟩
@@ -102,8 +100,8 @@ set_option maxRecDepth 8192
     omega
   rw [htreeWord]
   have hbottomWord : stepWord EthLib.Cryptography.Sphincs.Layer.bottom.toNat = 0#u32 := rfl
-  have hscoped := ContextFrame.set_tree_frame_spec topAddress seed .top .bottom 0
-    (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree htopFrame
+  have hscoped := ContextFrame.set_tree_frame_spec address seed .bottom .bottom 0
+    (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree haddress
   rw [hbottomWord] at hscoped
   step with hscoped as ⟨forsAddress,hforsFrame⟩
   step with fors_size_spec as ⟨forsSize,hforsSize⟩
@@ -165,14 +163,39 @@ set_option maxRecDepth 8192
   unfold publicRefinement
   refine ⟨seed,rho,digest,hseed,?_,?_,?_⟩
   · simpa only [hskPrf,hseed] using hrho
-  · have hr : nativeNode root = (KeyGen.publicKey (nativeSeed secret)).root := by
-      unfold KeyGen.publicKey
-      rw [←hseed]
-      exact hroot
-    simpa only [hr] using hdigest
+  · simpa only [hroot] using hdigest
   · rw [hprefix,hforsRoot] at hresult
     unfold signFromDigest
     rw [hidxDef]
     exact hresult
+
+@[step] theorem sign_with_limit_refinement (secret message : Aeneas.Std.Array U8 32#usize) (limit : U64) :
+    lean_sphincs.signing.sign_with_limit secret message limit ⦃ out => publicRefinement secret message limit out ⦄ := by
+  unfold lean_sphincs.signing.sign_with_limit
+  step with KeyMaterial.expand_key_ethlib_spec secret as ⟨seed,skPrf,hseed,hskPrf⟩
+  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO,
+    alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
+    alloy_primitives.bits.fixed.FixedBytes.as_slice,lean_sphincs.params.NODE_BYTES,
+    lean_sphincs.core.ops.index.IndexMutArray,Aeneas.Std.core.ops.index.IndexMutArray]
+  step as ⟨head,restoreHead,hhead,hlen,hrestoreHead⟩
+  step as ⟨copiedSeed,hcopiedSeed⟩
+  have hseedPrefix : (restoreHead copiedSeed).val.take 16 = seed.val := by
+    rw [hrestoreHead,hcopiedSeed]
+    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
+  step with ContextFrame.context_frame_spec (restoreHead copiedSeed) seed hseedPrefix as ⟨address,haddress⟩
+  step with TopCache.new_ethlib_spec address seed secret .bottom 0 haddress as ⟨cache,topAddress,hcache,htopFrame⟩
+  step as ⟨tail,restoreTail,htail,htailLen,hrestoreTail⟩
+  step with TopCache.root_ethlib_spec cache seed secret hcache as ⟨root,hroot⟩
+  step as ⟨copiedRoot,hcopiedRoot⟩
+  have hkey : (restoreTail copiedRoot).val = seed.val ++ root.val := by
+    rw [hrestoreTail,hcopiedRoot,hrestoreHead,hcopiedSeed]
+    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
+  have hrootCanonical : nativeNode root = (KeyGen.publicKey (nativeSeed secret)).root := by
+    unfold KeyGen.publicKey
+    rw [←hseed]
+    exact hroot
+  step with sign_prepared_refinement secret message seed skPrf (restoreTail copiedRoot) cache root limit
+    hseed hskPrf hkey hrootCanonical hcache as ⟨out,hout⟩
+  exact hout
 
 end RustCrypto.FullSign

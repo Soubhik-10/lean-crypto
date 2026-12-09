@@ -53,7 +53,7 @@ fn tree_leaf(address: &mut HashContext, seed: &B256, kind: TreeKind, index: u32)
     }
 }
 
-fn tree_parent(
+pub(crate) fn tree_parent(
     address: &mut HashContext,
     kind: TreeKind,
     height: u32,
@@ -82,7 +82,7 @@ fn tree_parent(
 
 // Visit both children before their parent, with recursion bounded by the
 // production tree heights (at most MAX_TREE_HEIGHT).
-fn build_subtree(
+pub(crate) fn build_subtree(
     address: &mut HashContext,
     seed: &B256,
     kind: TreeKind,
@@ -147,7 +147,7 @@ pub(crate) fn build_xmss(
 // Public nodes only. Retaining every level lets signing select a path after H_msg
 // derives the leaf index from the public root.
 pub(crate) struct TopTree {
-    nodes: [B128; 2 * TOP_LEAVES],
+    pub(crate) nodes: [B128; 2 * TOP_LEAVES],
 }
 
 impl TopTree {

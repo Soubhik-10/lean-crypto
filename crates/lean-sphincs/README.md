@@ -4,9 +4,10 @@ A native Rust implementation of the experimental
 leanSPHINCS configuration specified by
 [EthLib at `03547dd83f298a63e6dcceff0a0b75f6142490aa`](https://github.com/ethereum/EthLib/tree/03547dd83f298a63e6dcceff0a0b75f6142490aa/EthLib/Cryptography/Sphincs).
 
-The library supports key generation, deterministic signing and verification in
-`no_std` environments. Its API uses Alloy types and performs no heap allocation.
-The optional `asm-keccak` feature enables assembly-accelerated Keccak hashing.
+The default API supports key generation, deterministic signing, reusable signing
+keys and verification in `no_std` environments without heap allocation. The
+optional `parallel` feature adds internal multithreading with a reusable Rayon
+pool and requires `std`. `asm-keccak` enables assembly-accelerated Keccak hashing.
 
 The [beginner guide](../../docs/guide.md) explains the scheme, implementation and benchmarks.
 
@@ -20,6 +21,48 @@ fn round_trip(secret_seed: &B256, message: &B256) -> Result<(), SignError> {
     Ok(())
 }
 ```
+
+Prepare a top tree once when signing several messages with the same seed:
+
+```rust
+use lean_sphincs::{B256, SignError, SigningKey};
+
+fn sign_messages(seed: &B256, messages: &[B256]) -> Result<(), SignError> {
+    let key = SigningKey::new(seed);
+    for message in messages {
+        let signature = key.sign(message)?;
+        assert!(lean_sphincs::verify(&key.public_key(), message, signature.as_slice()));
+    }
+    Ok(())
+}
+```
+
+With `parallel`, create the pool once and reuse it for preparation and signing:
+
+```rust
+# #[cfg(feature = "parallel")]
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use lean_sphincs::{B256, SigningKey, ThreadPoolBuilder};
+
+let pool = ThreadPoolBuilder::new().num_threads(4).build()?;
+let seed = B256::repeat_byte(7); // Example only; use a uniformly random secret seed.
+let key = SigningKey::new_parallel(&seed, &pool);
+let signature = key.sign_parallel(&B256::repeat_byte(42), &pool)?;
+assert!(lean_sphincs::verify(
+    &key.public_key(), &B256::repeat_byte(42), signature.as_slice(),
+));
+# Ok(())
+# }
+# #[cfg(not(feature = "parallel"))]
+# fn main() {}
+```
+
+`key_gen_parallel` and `sign_parallel` provide the corresponding one-shot APIs.
+Parallelism is inside each operation: tree leaves, independent FORS and lower
+trees, and ordered counter-search chunks run across the supplied pool. Every
+mode produces the same deterministic signature bytes and errors. The cached key
+borrows its seed and retains public tree nodes; it stores no additional owned
+secret seed or derived secret. It can be shared by callers while the seed lives.
 
 The caller supplies a secret seed containing 32 uniformly random bytes and keeps
 it secret. Messages are exact 32-byte digests; the caller computes the transaction
@@ -54,8 +97,11 @@ order. Other targets use the selected Alloy backend.
 
 Signing builds each tree once. A roughly 32 KiB stack cache retains the public
 nodes of the top tree so its root and selected authentication path share the
-same computation. Key generation uses a streaming tree builder with a small
-stack instead of retaining the full tree.
+same computation. `SigningKey` retains that cache across signing calls. Sequential
+key generation uses a streaming tree builder with a small stack instead of
+retaining the full tree. Optional parallel preparation fills indexed leaves and
+combines them in canonical order; search windows retain the smallest admissible
+counter regardless of worker completion order.
 
 Conformance fixtures are derived from EthLib's CC0-1.0 test data, with source
 revision and raw-file hashes retained in [tests/vectors](tests/vectors/README.md).
@@ -74,15 +120,20 @@ Run the commands below from the workspace root.
 ```sh
 cargo test -p lean-sphincs --release
 cargo test -p lean-sphincs --release --features asm-keccak
+cargo test -p lean-sphincs --release --all-features
 cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 cargo doc -p lean-sphincs --no-deps --all-features
+RUSTFLAGS='-C target-cpu=native' cargo bench -p lean-sphincs --bench signing --features parallel,asm-keccak -- 16
 ```
 
 Tests cover all 35 pinned key-generation, signing and verification vectors,
 byte-for-byte deterministic signatures, round trips, counter-exhaustion errors,
 every-byte mutation checks, malformed encodings, and zero allocations across
-all three operations. The [differential test runner](../../testing/README.md) and
+the sequential APIs, cached-key reuse, and byte equality across one-, two- and
+four-worker pools. The benchmark measures serial, cached and internal-parallel
+latency on the same fixed inputs and checks their output equality. The
+[differential test runner](../../testing/README.md) and
 [coverage-guided fuzzers](../../fuzz/README.md) compare this crate with leanVM.
 
 ## Formal verification
@@ -98,6 +149,13 @@ serialization, malformed-input rejection, SIMD/scalar tails, observable error
 methods and successful signing-to-verification roundtrips. Public `sign` retains
 its `2^32` attempt limit and may return `CounterExhausted`; success for every
 seed/message is not assumed.
+
+Cached APIs and the pure planning, tree, search and serialization kernels used
+by `parallel` have source contracts. The parallel composition theorem assumes
+the indexed executor and its argument routing satisfy the documented adapter
+contract. The five source configurations do not extract `parallel.rs` or prove
+Rayon's runtime and unsafe internals; consult the verification guide for this
+separate boundary.
 
 [What “fully verified” means, examples, the certified revision, model assumptions,
 and reproduction](../../formal/docs/verification.md) explains this functional

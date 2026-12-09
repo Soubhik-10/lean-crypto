@@ -12,6 +12,7 @@ categories = ["cryptography", "no-std"]
 
 [dependencies]
 alloy-primitives.workspace = true
+rayon = { version = "1.11", optional = true }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 wide.workspace = true
@@ -23,6 +24,12 @@ serde_json.workspace = true
 [features]
 default = []
 asm-keccak = ["alloy-primitives/asm-keccak"]
+parallel = ["dep:rayon"]
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "signing"
+harness = false
+required-features = ["parallel"]

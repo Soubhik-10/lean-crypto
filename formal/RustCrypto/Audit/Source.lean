@@ -136,6 +136,28 @@ import all RustCrypto.Signing.Full.Native
 import all RustCrypto.Signing.Full.Index
 import all RustCrypto.Signing.Full.Public
 import all RustCrypto.Signing.Full.Core
+import all RustCrypto.Signing.Cached.Model
+import all RustCrypto.Signing.Cached.New
+import all RustCrypto.Signing.Cached.FromTop
+import all RustCrypto.Signing.Cached.Core
+import all RustCrypto.Signing.Parallel.Schedule
+import all RustCrypto.Signing.Parallel.Tree
+import all RustCrypto.Signing.Parallel.Xmss
+import all RustCrypto.Signing.Parallel.Workers
+import all RustCrypto.Signing.Parallel.Preparation
+import all RustCrypto.Signing.Parallel.Wots
+import all RustCrypto.Signing.Parallel.Counter
+import all RustCrypto.Signing.Parallel.Window
+import all RustCrypto.Signing.Parallel.Partition
+import all RustCrypto.Signing.Parallel.Fors
+import all RustCrypto.Signing.Parallel.Forest.Model
+import all RustCrypto.Signing.Parallel.Forest.Body
+import all RustCrypto.Signing.Parallel.Forest.Loop
+import all RustCrypto.Signing.Parallel.Forest.Core
+import all RustCrypto.Signing.Parallel.Plan
+import all RustCrypto.Signing.Parallel.Finish
+import all RustCrypto.Signing.Parallel.Composition.Model
+import all RustCrypto.Signing.Parallel.Composition
 import all RustCrypto.Correctness.Wots
 import all RustCrypto.Correctness.PublicKey
 import all RustCrypto.Correctness.Signing.Serialization
@@ -151,6 +173,48 @@ run_cmd do
   let required : List Name := [
     `RustCrypto.FullSign.sign_with_limit_ethlib_spec,
     `RustCrypto.FullSign.sign_ethlib_spec,
+    `RustCrypto.FullSign.sign_prepared_refinement,
+    `RustCrypto.Cached.new_ethlib_spec,
+    `RustCrypto.Cached.from_top_ethlib_spec,
+    `RustCrypto.Cached.public_key_ethlib_spec,
+    `RustCrypto.Cached.sign_with_limit_ethlib_spec,
+    `RustCrypto.Cached.sign_ethlib_spec,
+    `RustCrypto.ParallelTree.top_from_leaves_ethlib_spec,
+    `RustCrypto.ParallelXmss.xmss_finish_ethlib_spec,
+    `RustCrypto.ParallelWorkers.top_leaf_ethlib_spec,
+    `RustCrypto.ParallelWorkers.xmss_subtree_ethlib_spec,
+    `RustCrypto.ParallelWorkers.selected_xmss_subtree_ethlib_spec,
+    `RustCrypto.ParallelPreparation.prepare_cache,
+    `RustCrypto.ParallelWots.wots_chains_spec,
+    `RustCrypto.ParallelWots.wots_chains_ethlib_spec,
+    `RustCrypto.ParallelCounter.find_encoding_range_spec,
+    `RustCrypto.ParallelCounter.find_encoding_range_scalar_spec,
+    `RustCrypto.ParallelCounter.search_append,
+    `RustCrypto.ParallelWindow.counter_window_spec,
+    `RustCrypto.ParallelWindow.counter_chunk_spec,
+    `RustCrypto.ParallelWindow.window_progress,
+    `RustCrypto.ParallelPartition.chunkIntervals_cover,
+    `RustCrypto.ParallelPartition.windowGroups_cover,
+    `RustCrypto.ParallelPartition.bounded_windows_search,
+    `RustCrypto.ParallelPartition.source_groups_search,
+    `RustCrypto.ParallelPartition.source_prefix_success,
+    `RustCrypto.ParallelFors.fors_tree_ethlib_spec,
+    `RustCrypto.ParallelForest.fors_finish_ethlib_spec,
+    `RustCrypto.ParallelPlan.layer_keys_ethlib_spec,
+    `RustCrypto.ParallelPlan.plan_ethlib_spec,
+    `RustCrypto.ParallelFinish.finish_signature_spec,
+    `RustCrypto.ParallelComposition.assembly_sign_from_digest,
+    `RustCrypto.ParallelComposition.lower_trace_spec,
+    `RustCrypto.ParallelComposition.forest_trace_spec,
+    `RustCrypto.ParallelComposition.search_trace_spec,
+    `RustCrypto.ParallelComposition.wots_trace_spec,
+    `RustCrypto.ParallelComposition.adapter_plan_routing,
+    `RustCrypto.ParallelComposition.adapter_trace_refinement,
+    `RustCrypto.ParallelComposition.adapter_trace_sign,
+    `RustCrypto.ParallelComposition.prepared_adapter_trace_sign,
+    `RustCrypto.ParallelSchedule.runIndexed_order_independent,
+    `RustCrypto.ParallelSchedule.orderedWindows_search,
+    `RustCrypto.ParallelSchedule.scheduledWindows_search,
     `RustCrypto.FullSign.layer_signature_bytes,
     `RustCrypto.FullSign.loop_spec,
     `RustCrypto.CanonicalCorrectness.public_key_decode_encode,
