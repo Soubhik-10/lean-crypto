@@ -2,7 +2,7 @@
 
 The benchmark kernels are Rust. Bash orchestrates planning, compilation, CPU
 allocation and execution; `jq` validates JSON; `awk` computes statistics.
-Linux and WSL are supported.
+Run the suite on Linux.
 
 ## Requirements
 
@@ -20,22 +20,24 @@ For the current same-scheme comparison against pinned leanVM beta.3
 `c61a17c4349fc810cb3715cf6d7ae71a871da365`, use:
 
 ```sh
-bash benchmarks/compare.sh sphincs plan
-bash benchmarks/compare.sh sphincs build
-bash benchmarks/compare.sh sphincs --session benchmarks/results/sphincs-beta3
+bash benchmarks/compare.sh sphincs-full plan --passes 2
+bash benchmarks/compare.sh sphincs-full build --passes 2
+bash benchmarks/compare.sh sphincs-full --passes 2 --session benchmarks/results/sphincs-beta3-full
 ```
 
 This selects SSE2 and AVX2 with RustCrypto and assembly hashing, 11 shared
-fixtures, three processes per configuration and 44 samples per operation per
-process. It uses 100 ms warmup and a 20 ms adaptive batch target. Both wire
-verification and the reference's parsed-input control are retained, alongside
-signing, key generation, rejection cases and the ecrecover baseline. It starts
-no aggregation or proof workload. The [10 December 2026 results](README.md)
-include all four configurations and their observed process variation.
+fixtures, two processes per configuration and 44 samples per case per process.
+It uses 100 ms warmup and a 20 ms adaptive batch target. Each configuration has
+93 cases: six direct APIs, 29 wire/parsed API and recovery cases, 16 rejection
+cases and 42 hash cases. Wire APIs cover the mixed corpus and three individual
+fixtures. It starts no aggregation or proof workload. The shorter `sphincs`
+preset selects mixed wire APIs and rejection cases only. Presets default to
+three passes unless overridden. The [current results](README.md) retain all
+32,736 sample batches and the observed process variation.
 
 Run these from the existing repository. The focused entrypoint builds, measures
-and reports automatically. Linux/WSL native results form a new campaign; the
-published Windows measurements retain their original setup.
+and reports automatically. Published historical measurements retain their
+original setup and are kept separate from the current campaign.
 
 ```sh
 # Inspect jobs without building or measuring.
@@ -168,7 +170,7 @@ pairs when selecting `direct,ecrecover`.
 | `publication` | 500 | 3 | Longer encoded-API campaign |
 | `comprehensive` | 500 | 3 | Per-fixture APIs, rejection and hashing |
 | `hashes` | 500 | 3 | Isolated hashing |
-| `comparison` | 44 | 3 | Historical local batching experiment, explicitly selected |
+| `comparison` | 44 | 3 | Same-scheme comparison; the full preset selects direct/wire APIs, fixtures, rejection and hashing |
 
 Override `--samples`, `--passes`, `--sample-ms`, `--groups` and
 `--cooldown-seconds` explicitly. Direct/batched sample counts must be a multiple
@@ -182,8 +184,8 @@ bash benchmarks/run.sh build --profile raw --targets native --hashing portable,a
 bash benchmarks/run.sh run --profile raw --targets native --hashing portable,assembly --recovery libsecp256k1 --groups direct,ecrecover --session benchmarks/results/my-run
 ```
 
-Builds are stored under ignored `benchmarks/build/linux`, separately from older
-Windows artifacts. Each configuration preserves its own executable and hash.
+Builds are stored under ignored `benchmarks/build/linux`.
+Each configuration preserves its own executable and hash.
 The index records exact Rust flags, compiler, resolved Cargo features, dependency
 sources and the C build environment. Source hashes and binary hashes must match
 before execution. Process-global Keccak caching is rejected.
@@ -289,10 +291,8 @@ Only `run --execute` generates signatures or proofs, including cache preparation
 adapter experiments and upstream proving campaigns. The [data index](data/INDEX.md)
 lists current evidence without mixing campaigns.
 
-Published native results used Windows MSVC; proving used Linux GNU under WSL2.
-The shell runner changes orchestration, not those measurements. New Linux
-native runs form a separate campaign. Historical source hashes and recorded
-build paths remain unchanged inside the raw files.
+Historical source hashes, build paths and sampling settings remain unchanged
+inside the retained raw files. Current reports do not pool those campaigns.
 
 ## Setup validation
 

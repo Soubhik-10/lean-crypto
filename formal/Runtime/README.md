@@ -23,9 +23,10 @@ importers. A model manifest records both original and replacement source hashes.
 The source gate validates that manifest and both source trees, then recompiles
 all generated SPHINCS bodies unchanged against the observable model. See the
 [complete source-verification workflow](../README.md#production-sphincs-source-verification).
-The completed `b82f2a78` source audit passed in all five configurations. See the
-[detailed guide](../docs/verification.md#formatting-and-errors) for the current
-verification status and the observable-model boundary.
+The [current beta.3 source audit](../Current/README.md#current-source-certificate)
+passed in all five configurations at `1619000`. The
+[formatting walkthrough](../docs/verification.md#formatting-and-errors) explains
+the observable-model boundary using the historical certificate.
 
 The modules in [`RustCrypto/Formatting`](../RustCrypto/Formatting), in the
 unchanged namespace `RustCrypto.ErrorFormatting`, prove the extracted

@@ -2,6 +2,26 @@
 
 The normative scheme is [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean). The [pins](../upstream.json) identify its revision and the matching leanVM beta.3 bindings. CI compares the scheme, SHAKE, Keccak and signature-model sources after accounting for the Lean import prefix. The standard signer keeps 1,024 top-tree leaves. Signatures contain 5,646 bytes and use 16 FORS trees and 36 WOTS chains with target sum 340.
 
+## Current source certificate
+
+The production sources at
+[`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5)
+passed the [complete source-verification gate](https://github.com/Soubhik-10/lean-crypto/actions/runs/48570014460)
+on 10 December 2026. Its `sphincs-source-evidence` artifact records complete
+source functional refinement and kernel checks for scalar (the AArch64
+extraction), SSE2, AVX2, SSE2 with assembly hashing and AVX2 with assembly
+hashing. All 14 production-source hashes match this checkout. The negative
+controls reject skipped source work, injected assumptions, missing required
+contracts and incorrect SIMD operations.
+
+This certifies functional behavior under the documented translation and
+library models. Cryptographic hardness, hash-query trace equivalence, side
+channels, compiler/dependency machine code and CPU correctness remain outside
+the certificate. The AVX2 alignment change does not make hardware alignment or
+performance part of the Lean proof.
+
+## Functional contracts and comparisons
+
 The translated Rust key generator returns the specified public key for every 32-byte seed. The signing contracts cover key expansion, the big-endian 18-byte randomizer and its bounded search, the 16 FORS openings, and all three WOTS signatures and Merkle paths. The bounded signer returns the exact signature bytes or the corresponding randomizer or layer counter error. The default signer uses the release limit of 2^32 attempts.
 
 The public verification contract covers every input slice, including malformed lengths and truncated authentication paths. Its component contracts cover both the scalar recovery loop and the grouped SSE2 and AVX2 Keccak schedules. These functional claims use the translated source and explicit library models.

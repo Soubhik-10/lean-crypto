@@ -19,7 +19,7 @@ use std::{
 };
 
 const HASH_SIZES: [usize; 14] = [
-    0, 32, 44, 64, 68, 80, 84, 93, 135, 136, 137, 432, 1072, 4096,
+    0, 32, 58, 62, 72, 76, 128, 132, 135, 136, 137, 328, 688, 4096,
 ];
 type VerifyFn = fn(&lean_sphincs::PublicKey, &lean_sphincs::Message, &[u8]) -> bool;
 type SignFn = fn(&B256, &lean_sphincs::Message) -> lean_sphincs::Signature;

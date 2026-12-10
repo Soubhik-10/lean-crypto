@@ -32,8 +32,7 @@ existing 32-byte digest is not an agreed protocol mapping.
 | Hypertree | Heights 5, 5, 18, bottom first. The key keeps 1,024 top-tree leaves |
 | Valid verification | 812 Keccak-256 calls, 829 permutations |
 
-The old 128-bit keys, messages and signatures are replaced outright. This crate
-implements an experimental SLH-DSA variant, rather than a standard FIPS 205
+This is an experimental SLH-DSA variant, rather than a standard FIPS 205
 parameter set.
 
 Verification streams signature fields and batches independent hashes on SSE2
@@ -55,34 +54,30 @@ cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 ```
 
-The [canonical Lean specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
-defines the scheme. The [verification guide](../../formal/Current/README.md)
-tracks the beta.3 comparisons and the pending all-input source certificate.
+The [current source certificate](../../formal/Current/README.md) covers
+deterministic functional refinement for scalar, SSE2, AVX2 and the two x86
+assembly-hashing configurations. Its production-source hashes match
+[`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5).
+The guide documents the translation/library models and excludes cryptographic
+hardness, side channels, machine-code correctness and performance claims.
 
 ## Benchmarks — 10 December 2026
 
-The AVX2-only context-alignment follow-up reduced reference-controlled
-verification time by 5.9% with RustCrypto and 7.8% with assembly in nine
-process pairs on this host. SSE2 binaries and ARM layout are unchanged.
-The [paired results](../../benchmarks/README.md#avx2-alignment-follow-up)
-include variation and the additional AVX2 stack-space cost. The table below
-retains the full campaign's measurements before this optimization.
-
 Compared with the unmodified beta.3 reference pinned above on an AMD Ryzen 9
 8940HX, Rust 1.97.1, Thin LTO, one codegen unit and logical CPU 0. Each cell
-is **this crate / beta.3**, using the same 11 fixtures. Medians retain all 132
-batch samples per operation across three processes.
+is **this crate / beta.3**, using the same 11 fixtures. Medians retain all 88
+batch samples per case across two fresh processes. The production source
+includes the AVX2 context alignment.
 
 | Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
 | --- | ---: | ---: | ---: |
-| SSE2, RustCrypto | 125.62 / 209.74 | 96.76 / 145.47 | 80.39 / 127.21 |
-| SSE2, assembly | 122.24 / 209.06 | 94.21 / 145.02 | 80.05 / 127.43 |
-| AVX2, RustCrypto | 72.95 / 176.97 | 54.58 / 52.11 | 41.57 / 44.87 |
-| AVX2, assembly | 76.39 / 177.67 | 53.13 / 51.92 | 41.53 / 44.91 |
+| SSE2, RustCrypto | 126.00 / 212.33 | 96.95 / 145.11 | 80.66 / 127.20 |
+| SSE2, assembly | 121.90 / 207.52 | 94.05 / 144.54 | 80.09 / 127.15 |
+| AVX2, RustCrypto | 71.14 / 176.60 | 53.81 / 51.80 | 41.16 / 44.73 |
+| AVX2, assembly | 68.87 / 178.80 | 52.68 / 52.19 | 41.37 / 45.06 |
 
-Verification is faster in all four pooled comparisons; AVX2 signing is slightly
-slower at the pooled median. Our AVX2 process medians vary substantially, so
-small signing/key-generation margins are not stable cross-process guarantees.
-The [full report](../../benchmarks/README.md) retains process ranges, all samples
-and build metadata. Aggregation, aggregate verification and proving were not
-rerun; their published results remain explicitly historical.
+Verification and key generation are faster in all four pooled comparisons;
+AVX2 signing is slightly slower. The [full report](../../benchmarks/README.md)
+covers 93 cases per configuration and retains all 32,736 sample batches,
+process ranges and exact build metadata. Aggregation, aggregate verification
+and proving were not rerun; their published results remain historical.
