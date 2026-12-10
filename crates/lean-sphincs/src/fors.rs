@@ -130,14 +130,14 @@ pub(crate) fn sign(
         let mut path = [Node::ZERO; FORS_HEIGHT as usize];
         address.set_domain(6, key_pair);
         address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
-        let mut secrets = address.secrets(seed);
+        let secrets = address.secrets(seed);
         let (root, secret) = crate::tree::build_tree(
             address,
             seed,
             crate::tree::TreeKind::Fors {
                 tree_index: tree_index as u32,
                 key_pair,
-                secrets: &mut secrets,
+                secrets,
             },
             FORS_HEIGHT,
             selected,

@@ -30,12 +30,16 @@ const HYPERTREE: u32 = 2;
 const FORS_TREE: u32 = 3;
 const TOP_LEAVES: usize = 1 << MAX_TREE_HEIGHT;
 
-pub(crate) enum TreeKind<'a> {
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one stack-owned SHAKE reader per FORS tree, borrowed throughout recursion"
+)]
+pub(crate) enum TreeKind {
     Xmss,
     Fors {
         tree_index: u32,
         key_pair: u32,
-        secrets: &'a mut SecretReader,
+        secrets: SecretReader,
     },
 }
 

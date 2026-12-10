@@ -14,7 +14,17 @@ SPHINCS specification describes the older 128-bit scheme.
 This package kernel-checks the selected algorithm equalities in
 `Implementation/Algorithms.lean` against that statement: layer indices,
 step-major chain scheduling, least-counter search, bounded exhaustion and the
-complete WOTS signer description. `Implementation/Axioms.lean` requires every
+complete WOTS signer description. `Implementation/Shake256.lean` models SHAKE
+updates as byte concatenation and finalization as a reader at offset zero. It
+proves arbitrary reads fill the requested slice of the pinned SHAKE256 output,
+including across 136-byte rate boundaries. The 18-byte and 32-byte reads agree
+with `expandKey`, and each 18-byte WOTS or FORS read agrees with the corresponding
+entry of `secrets`. These equalities assume the specified input bytes and library
+interface. The pinned `sha3` 0.11.0 implementation absorbs with suffix `0x1f`
+and emits each 136-byte block in little-endian lane order. Its `digest` 0.11.3
+reader retains unused bytes between calls through `block-buffer` 0.12.1.
+
+`Implementation/Axioms.lean` requires every
 named theorem and checks transitive dependencies against Lean's standard
 foundations. No `sorry`, new axioms or kernel bypass is used.
 
@@ -26,8 +36,8 @@ fail both comparison executables. These comparisons are finite tests, not a
 universal source-refinement proof.
 
 The existing `RustCrypto` source proofs and their EthLib pin certify the old source
-only. Their port to the current scheme remains required, including SHAKE's external
-interface model, 18-byte nodes, compressed addresses and the final AVX2 window.
+only. Their port to the current scheme remains required, including the translated SHAKE
+calls, 18-byte nodes, compressed addresses and the final AVX2 window.
 The old source gate must not be reported as certifying the new source. The pinned
 upstream release also explicitly omits updated leanSPHINCS verifier machine-code
 checks; the mathematical statement is a separate artifact.
@@ -37,7 +47,7 @@ With the exact upstream source available at `formal/.cache/leanVM`:
 ```sh
 cd formal/Current
 lake build
-lake env lean ../Implementation/Axioms.lean
+lake env lean --run ../Implementation/Axioms.lean
 cd ../..
 export FORMAL_CASES_DIR="$PWD/formal/.cache/current-cases"
 cargo test -p lean-sphincs --release --test formal_conformance -- --ignored

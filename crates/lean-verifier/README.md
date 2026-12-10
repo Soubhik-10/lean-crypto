@@ -44,3 +44,8 @@ both schemes, DA binding, malformed proofs and wrong claims with the pinned
 reference. Historical wire theorems for the replaced transport do not certify
 this encoding; the current mathematical model and kernel checks are separate
 from a source-refinement proof of this port.
+
+The VM proof job uses the upstream proof port at
+`eb5b5e0769f98e7a8f5523c9d238cf7096fe333a`. It checks that the mathematical
+statement, guest source, guest compiler and native verifier match the release
+before generating the guest with the release's Rust code.

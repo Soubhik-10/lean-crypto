@@ -1,12 +1,12 @@
-import Implementation.Algorithms
+import Implementation
 import Lean.Util.CollectAxioms
-import Lean.Elab.Command
+import Lean.CoreM
 
-open Lean Elab Command
+open Lean
 
 -- Require the documented public theorems individually: generated helper lemmas
 -- cannot stand in for a missing proof. Kernel checking remains enabled separately.
-run_cmd do
+private def audit : CoreM Unit := do
   let env ← getEnv
   let required : Array Name := #[
     `Implementation.indexBefore_eq,
@@ -16,7 +16,12 @@ run_cmd do
     `Implementation.search_none_iff,
     `Implementation.search_some_spec,
     `Implementation.search_counter_no_wrap,
-    `Implementation.search_eq_otsSignFrom]
+    `Implementation.search_eq_otsSignFrom,
+    `Implementation.Shake256.take_shake256,
+    `Implementation.Shake256.read_eq_slice,
+    `Implementation.Shake256.read_length,
+    `Implementation.Shake256.read_expandKey,
+    `Implementation.Shake256.read_secret]
   for name in required do
     let some info := env.find? name
       | throwError "missing required implementation theorem {name}"
@@ -29,4 +34,9 @@ run_cmd do
       for dependency in dependencies do
         unless #[`propext, `Classical.choice, `Quot.sound].contains dependency do
           throwError "unexpected dependency {dependency} in {name}"
-      logInfo m!"checked {name}: {dependencies}"
+      IO.println s!"checked {name}: {dependencies}"
+
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  let env ← importModules #[{ module := `Implementation }] {}
+  audit.toIO' { fileName := "Implementation/Axioms.lean", fileMap := default } { env }

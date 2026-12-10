@@ -1,6 +1,7 @@
 {
   "repository": "https://github.com/leanEthereum/leanVM",
   "revision": "f0e952ad405402a2b092b39ba744c1efa8481ded",
+  "proof_revision": "eb5b5e0769f98e7a8f5523c9d238cf7096fe333a",
   "files": {
     "crates/verifier/src/bus.rs": "167c091bb12e595c76df61cb4500369de59fd8f543a376aedf287d4dc39e419a",
     "crates/verifier/src/bytecode.rs": "6815878a8de18f5607777c39dcc1bdb4e8fddbb7a13816bf1415c098dceb5110",
