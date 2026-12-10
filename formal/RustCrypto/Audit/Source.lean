@@ -1,130 +1,5 @@
 module
-import all LeanSphincs.Funs
-import all RustCrypto.Hash.Statement
-import all RustCrypto.Fors.Signing.Secrets
-import all RustCrypto.Fors.Signing.Opening
-import all RustCrypto.Hash.ContextFrame
-import all RustCrypto.Keygen.KeyGen
-import all RustCrypto.Tree.Cache.Model
-import all RustCrypto.Tree.Cache.Leaf
-import all RustCrypto.Tree.Cache.LeafLoop
-import all RustCrypto.Tree.Cache.ParentBody
-import all RustCrypto.Tree.Cache.Update
-import all RustCrypto.Tree.Cache.ParentLoop
-import all RustCrypto.Tree.Cache.LevelsBody
-import all RustCrypto.Tree.Cache.LevelsLoop
-import all RustCrypto.Tree.Cache.Surrogates
-import all RustCrypto.Tree.Cache.New
-import all RustCrypto.Tree.Cache.PathIndex
-import all RustCrypto.Tree.Cache.Path
-import all RustCrypto.Verification.Message.Bridge
-import all RustCrypto.Verification.Message.Full
-import all RustCrypto.Verification.Message.IndexBridge
-import all RustCrypto.Verification.Message.IndexMachine
-import all RustCrypto.Verification.Layer.Input
-import all RustCrypto.Verification.Layer.Index
-import all RustCrypto.Verification.Layer.Model
-import all RustCrypto.Verification.Layer.Short
-import all LeanSphincs.Types
-import all LeanSphincs.TypesExternal
-import all LeanSphincs.FunsExternal
-import all RustCrypto.Common.Chunks
-import all RustCrypto.Models.Simd
-import all RustCrypto.Models.Compat
-import all RustCrypto.Models.Parser
-import all RustCrypto.Hash.Core
-import all RustCrypto.Hash.Secrets
-import all RustCrypto.Hash.Primitives
-import all RustCrypto.Verification.Core
-import all RustCrypto.Serialization.Writer
-import all RustCrypto.Wots.Encoding.Codeword
-import all RustCrypto.Wots.Encoding.CodewordBridge
-import all RustCrypto.Wots.Chain
-import all RustCrypto.Wots.Encoding.CounterSearch
-import all RustCrypto.Common.ByteBridge
-import all RustCrypto.Serialization.ReadBytes
-import all RustCrypto.Serialization.WriteBytes
-import all RustCrypto.Common.ByteRelations
-import all RustCrypto.Signing.Bytes
-import all RustCrypto.Tree.Climb
-import all RustCrypto.Wots.Source
-import all RustCrypto.Hash.AddressBridge
-import all RustCrypto.Serialization.Parser
-import all RustCrypto.Serialization.SignatureFields
-import all RustCrypto.Serialization.Index
-import all RustCrypto.Hash.TweakableBridge
-import all RustCrypto.Wots.ChainOrder
-import all RustCrypto.Wots.Ethlib
-import all RustCrypto.Hash.DomainFrame
-import all RustCrypto.Wots.Prf
-import all RustCrypto.Wots.PublicLeafBridge
-import all RustCrypto.Wots.Signing.Source
-import all RustCrypto.Wots.Signing.Bridge
-import all RustCrypto.Wots.Encoding.EncodingBridge
-import all RustCrypto.Wots.Encoding.CounterBridge
-import all RustCrypto.Wots.Encoding.SearchBridge
-import all RustCrypto.Wots.Signing.Full
-import all RustCrypto.Tree.ParentBridge
-import all RustCrypto.Tree.Primitives
-import all RustCrypto.Fors.Positions
-import all RustCrypto.Fors.Primitives
-import all RustCrypto.Tree.ClimbBridge
-import all RustCrypto.Fors.Climb
-import all RustCrypto.Fors.Window
-import all RustCrypto.Fors.Digest
-import all RustCrypto.Fors.DigestBridge
-import all RustCrypto.Tree.Build.Finish
-import all RustCrypto.Tree.Build.Root
-import all RustCrypto.Tree.Build.RootBridge
-import all RustCrypto.Tree.Build.FinishPath
-import all RustCrypto.Tree.Build.Coverage
-import all RustCrypto.Tree.Build.PathPatch
-import all RustCrypto.Tree.Build.Path
-import all RustCrypto.Tree.Build.RootCoverage
-import all RustCrypto.Common.OrderedPrefix
-import all RustCrypto.Fors.Signing.Core
-import all RustCrypto.Fors.Signing.Loop
-import all RustCrypto.Fors.Signing.Full
-import all RustCrypto.Fors.Scalar.Bytes
-import all RustCrypto.Fors.Scalar.Layout
-import all RustCrypto.Tree.ClimbShort
-import all RustCrypto.Wots.Recovery.Model
-import all RustCrypto.Wots.Recovery.Layout
-import all RustCrypto.Wots.Recovery.Canonical
-import all RustCrypto.Wots.Encoding.CounterBytes
-import all RustCrypto.Wots.Encoding.Read
-import all RustCrypto.Wots.Backend
-import all RustCrypto.Wots.Entry
-import all RustCrypto.Formatting.Numeric
-import all RustCrypto.Formatting.Laws
-import all RustCrypto.Formatting.Template
-import all RustCrypto.Formatting.Source
-import all RustCrypto.Formatting.Output
-import all RustCrypto.Correctness.Merkle
-import all RustCrypto.Correctness.Trees
-import all RustCrypto.Verification.Model
-import all RustCrypto.Verification.Index
-import all RustCrypto.Verification.Compare
-import all RustCrypto.Verification.Api
-import all RustCrypto.Verification.Decoded
-import all RustCrypto.Verification.Root.Model
-import all RustCrypto.Signing.Full.Path
-import all RustCrypto.Signing.Full.Constants
-import all RustCrypto.Signing.Full.Model
-import all RustCrypto.Signing.Full.Buffer
-import all RustCrypto.Signing.Full.Failure
-import all RustCrypto.Signing.Full.SelectPath
-import all RustCrypto.Signing.Full.Success
-import all RustCrypto.Signing.Full.Loop
-import all RustCrypto.Signing.Randomizer
-import all RustCrypto.Signing.Full.Public
-import all RustCrypto.Signing.Full.Core
-import all RustCrypto.Correctness.Wots
 import all Statement.LeanSphincs
-import all RustCrypto.Correctness.Signing.Inputs
-import all RustCrypto.Correctness.Signing.Core
-import all RustCrypto.Correctness.Signing.Success
-import all RustCrypto.Correctness.Signing.Api
 public meta import Lean.Util.CollectAxioms
 public meta import Lean.Elab.Command
 open Lean Elab Command
@@ -251,7 +126,7 @@ run_cmd do
     `RustCrypto.BuildRoot.build_xmss_with_path,
     `RustCrypto.ForsSigning.open_recursive,
     `RustCrypto.BuildRoot.positioned_xmss_parent,
-    `RustCrypto.ForsDigest.window_field_eq,
+    `RustCrypto.ForsDigest.selected_eq,
     `RustCrypto.ForsDigest.leaf_position_spec,
     `RustCrypto.ForsDigest.leaf_position_statement_spec,
     `RustCrypto.BuildRoot.finish_spec,
@@ -276,8 +151,8 @@ run_cmd do
     `RustParser.successful_read_conserves_bytes,
     `RustParser.successful_read_length,
     `RustParser.take_zero,
-    `RustIndex.take_layer8_spec,
-    `RustIndex.take_layer10_spec,
+    `RustIndex.take_layer5_spec,
+    `RustIndex.take_layer18_spec,
     `RustIndex.layer_heights_eq,
     `RustIndex.take_layer_production_spec,
     `RustCrypto.context_new_spec,

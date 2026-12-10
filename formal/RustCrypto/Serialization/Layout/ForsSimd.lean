@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std
 namespace RustCrypto.Layout
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.ForsForest RustCrypto.TweakableBridge
 
-/-- Both verification backends decode the same 198 bytes for each of the 28 FORS trees. -/
+/-- Both verification backends decode the same 198 bytes for each of the 16 FORS trees. -/
 theorem canonical_recover_bytes (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize)
     (seed : Node) (idx : Nat) (signature : Sphincs.Signature)
     (hreader : ForsForest.nativeBytes bytes = signature.bytes.toList.drop 18) :

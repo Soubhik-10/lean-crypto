@@ -18,7 +18,7 @@ exporters call production code and save outputs; `run_formal.py` requires every
 manifest case to match. Both comparison executables must reject a wrong expectation in a CRLF fixture and a fixture with missing data. These comparisons are finite tests, not a
 universal source-refinement proof.
 
-The [source verification workflow](../../.github/workflows/sphincs-source.yml) checks the public contracts, the successful-signature roundtrip, their transitive assumptions, and deliberate source and proof mutations across five configurations. The full beta.3 certificate is pending. The formal VM workflow builds the proof at the pinned beta.3 revision.
+The [source verification workflow](../../.github/workflows/sphincs-source.yml) checks the public contracts, the successful-signature roundtrip, their transitive assumptions, and deliberate source and proof mutations across five configurations. The workflow writes the beta.3 certificate after all five configurations pass. The formal VM workflow builds the proof at the pinned beta.3 revision.
 
 With the exact upstream source available at `formal/.cache/leanVM`:
 

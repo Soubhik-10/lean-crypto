@@ -238,11 +238,6 @@ def main():
             variant_proofs += ["RustCrypto/Verification/Fors/Simd", "RustCrypto/Verification/Root/Avx2", "RustCrypto/Correctness/Signing/Avx2"]
         else:
             variant_proofs += ["RustCrypto/Verification/Fors/Simd", "RustCrypto/Verification/Root/Sse2", "RustCrypto/Correctness/Signing/Sse2"]
-        audit_file = folder / "RustCrypto/Audit/Source.lean"
-        audit = audit_file.read_text(encoding="utf-8")
-        audit = audit.replace("import all LeanSphincs.Funs\n", "import all LeanSphincs.Funs\n" +
-            "".join("import all " + module.replace("/", ".") + "\n" for module in variant_proofs), 1)
-        audit_file.write_text(audit, encoding="utf-8")
         env["LEAN_PATH"] = os.pathsep.join([str(folder), *reference_paths])
         modules = ["Implementation/Algorithms", "Implementation/Shake256", "Batching/Keccak", "RustCrypto/Hash/Statement", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
                    "LeanSphincs/TypesExternal", "LeanSphincs/Types", "LeanSphincs/FunsExternal",
@@ -252,7 +247,7 @@ def main():
                    "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Ethlib", "RustCrypto/Wots/Prf", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
-                   "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes",
+                   "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes",
                    "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Primitives", "RustCrypto/Serialization/Layout/ForsSimd", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Fors/Signing/Nodes", "RustCrypto/Fors/Signing/Opening", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage",
                    "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",
@@ -261,6 +256,12 @@ def main():
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
                    "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Randomizer", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/Signing/Inputs", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
                    *variant_proofs, "RustCrypto/Audit/Source"]
+        # Lean hides transitive theorem bodies. Import the selected modules directly for the axiom audit.
+        audit_file = folder / "RustCrypto/Audit/Source.lean"
+        imports = "".join("import all " + module.replace("/", ".") + "\n"
+                          for module in modules if module != "RustCrypto/Audit/Source")
+        audit = audit_file.read_text(encoding="utf-8").replace("module\n", "module\n" + imports, 1)
+        audit_file.write_text(audit, encoding="utf-8")
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
         # Order the selected proofs after applying each backend's source substitutions.
         selected = set(modules)
