@@ -7,24 +7,18 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.WholeVerifier
 open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.AddressBridge
 
-theorem digest_bytes_inverse (d : Aeneas.Std.Array U8 39#usize) : ForsDigest.digestBytes (asBits d) = d := by
-  apply Aeneas.Std.Array.ext
-  have h : HashSig.littleEndianBytes 39 (asBits d) = (native d).toList := asBits_bytes d
-  simp only [ForsDigest.digestBytes, Aeneas.Std.Array.from_val, h, native_list, List.map_map]
-  simp only [Function.comp_def, List.map_id']
-
-theorem digest_bottom_tree (d : Sphincs.MessageDigest) :
-    (Sphincs.treeOfIndex 0 (Sphincs.digestIndex d)).val = MessageHashBridge.rawTree (ForsDigest.digestBytes d) := by
-  change (Sphincs.digestIndex d).val / 256 = _
-  rw [MessageHashBridge.digest_index_native]
-  have h := MessageHashBridge.raw_leaf_bound (ForsDigest.digestBytes d)
+theorem digest_bottom_tree (d : Aeneas.Std.Array U8 32#usize) :
+    (Sphincs.position (Implementation.digestFields (native d).toList).1 0).1 = MessageHashBridge.rawTree d := by
+  change (Implementation.digestFields (native d).toList).1 / 1 / 32 = _
+  rw [Nat.div_one,MessageHashBridge.digest_index_native]
+  have := MessageHashBridge.raw_leaf_bound d
   omega
 
-theorem digest_bottom_leaf (d : Sphincs.MessageDigest) :
-    (Sphincs.leafOfIndex 0 (Sphincs.digestIndex d)).val = MessageHashBridge.rawLeaf (ForsDigest.digestBytes d) := by
-  change ((Sphincs.digestIndex d).val / 1) % 256 = _
+theorem digest_bottom_leaf (d : Aeneas.Std.Array U8 32#usize) :
+    (Sphincs.position (Implementation.digestFields (native d).toList).1 0).2 = MessageHashBridge.rawLeaf d := by
+  change ((Implementation.digestFields (native d).toList).1 / 1) % 32 = _
   rw [Nat.div_one,MessageHashBridge.digest_index_native]
-  have h := MessageHashBridge.raw_leaf_bound (ForsDigest.digestBytes d)
+  have := MessageHashBridge.raw_leaf_bound d
   omega
 
 theorem read_array_eq {α : Type} [Inhabited α] {n : Usize} (values : Aeneas.Std.Array α n) (index : Usize)
@@ -35,31 +29,28 @@ theorem read_array_eq {α : Type} [Inhabited α] {n : Usize} (values : Aeneas.St
   rw [Aeneas.Std.Array.getElem!_Nat_eq,getElem!_pos values.val index.val (by scalar_tac)]
 
 theorem bottom_height_eq : lean_sphincs.params.LAYER_HEIGHTS.index_usize 0#usize =
-    .ok (stepWord (Sphincs.layerHeight 0)) := by
+    .ok (stepWord (Sphincs.layerHeights.getD 0 0)) := by
   rw [read_array_eq _ _ (by scalar_tac)]
   simp only [Aeneas.Std.Array.getElem!_Nat_eq, RustIndex.layer_heights_eq]
   rfl
 
 theorem middle_height_eq : lean_sphincs.params.LAYER_HEIGHTS.index_usize 1#usize =
-    .ok (stepWord (Sphincs.layerHeight 1)) := by
+    .ok (stepWord (Sphincs.layerHeights.getD 1 0)) := by
   rw [read_array_eq _ _ (by scalar_tac)]
   simp only [Aeneas.Std.Array.getElem!_Nat_eq, RustIndex.layer_heights_eq]
   rfl
 
 theorem top_height_eq : lean_sphincs.params.LAYER_HEIGHTS.index_usize 2#usize =
-    .ok (stepWord (Sphincs.layerHeight 2)) := by
+    .ok (stepWord (Sphincs.layerHeights.getD 2 0)) := by
   rw [read_array_eq _ _ (by scalar_tac)]
   simp only [Aeneas.Std.Array.getElem!_Nat_eq, RustIndex.layer_heights_eq]
   rfl
 
-theorem fors_digest_size : lean_sphincs.params.FORS_DIGEST_BYTES ⦃ out => out = 35#usize ⦄ := by
+theorem fors_digest_size : lean_sphincs.params.FORS_DIGEST_BYTES ⦃ out => out = 20#usize ⦄ := by
   unfold lean_sphincs.params.FORS_DIGEST_BYTES
   simp only [lean_sphincs.params.FORS_TREES, lean_sphincs.params.FORS_HEIGHT]
   step*
   apply UScalar.eq_of_val_eq
   simp_all [Nat.ceilDiv_eq_add_pred_div]
-
-theorem mask_shift : ((1#u32 <<< 18#i32) : Result U32) = .ok 262144#u32 := by rfl
-theorem mask_sub : ((262144#u32 - 1#u32) : Result U32) = .ok 262143#u32 := by rfl
 
 end RustCrypto.WholeVerifier

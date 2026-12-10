@@ -6,12 +6,11 @@ namespace RustCrypto.WotsRecover
 open RustCrypto.WotsChain RustCrypto.WotsEthlib
 
 @[step] theorem scalar_chains_total_spec (address : Address) (reader : Slice U8) (ends : List U8) (digits : Digits)
-    (word : Sphincs.Encoding) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
-    (leaf : Sphincs.TreeLeafIndex) (hdigits : digitRelation digits word)
+    (word : List Nat) (seed : Node) (layer tree leaf : Nat) (hdigits : digitRelation digits word)
     (hhead : address.val.take 32 = chainHead seed layer tree leaf) :
-    let count := min 72 (reader.val.length / 18)
+    let count := min 36 (reader.val.length / 18)
     lean_sphincs.wots.recover_chains address reader digits ends ⦃ out =>
-      out.1 = (if count = 72 then some () else none) ∧ out.2.1.val.take 32 = address.val.take 32 ∧
+      out.1 = (if count = 36 then some () else none) ∧ out.2.1.val.take 32 = address.val.take 32 ∧
       out.2.2.1.val = reader.val.drop (18*count) ∧
       out.2.2.2.map (fun b => UInt8.ofBitVec b.bv) = ends.map (fun b => UInt8.ofBitVec b.bv) ++
         endsBefore (endVector reader.val word seed layer tree leaf) count ⦄ := by

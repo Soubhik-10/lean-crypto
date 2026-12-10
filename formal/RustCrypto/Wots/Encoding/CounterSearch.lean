@@ -1,14 +1,14 @@
 module
 public import RustCrypto.Hash.Primitives
 public import RustCrypto.Wots.Encoding.Codeword
-public import EthLib.Cryptography.Wots
+public import Implementation.Algorithms
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.CounterSearch
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
 abbrev Node := Aeneas.Std.Array U8 18#usize
-abbrev Digits := Aeneas.Std.Array U8 72#usize
+abbrev Digits := Aeneas.Std.Array U8 36#usize
 abbrev Address := lean_sphincs.hash.HashContext
 
 @[irreducible] def encoded (headBytes : List U8) (message : Node) (counter : Aeneas.Std.Array U8 4#usize) : Node :=
@@ -18,7 +18,7 @@ def counterWord (counter : Nat) : U32 := ⟨BitVec.ofNat 32 counter⟩
 
 @[irreducible] def accept (headBytes : List U8) (message : Node) (counter : U32) : Option Digits :=
   let code := encoded headBytes message (core.num.U32.to_be_bytes counter)
-  if Codeword.sumPrefix (Codeword.expectedDigits code) 72 = 142
+  if Codeword.sumPrefix (Codeword.expectedDigits code) 36 = 340
   then some (Codeword.expectedDigits code) else none
 
 @[step] theorem counter_cast_spec (counter : U64) :
@@ -88,8 +88,8 @@ theorem encode_input_eq (address : Address) (message : Node) (counter : Aeneas.S
 
 
 def search (headBytes : List U8) (message : Node) (start fuel : Nat) : Option (U32 × Digits) :=
-  EthLib.Cryptography.Wots.findFirst (m := Id) counterWord
-    (fun counter => accept headBytes message counter) start fuel
+  (Implementation.search (fun n => accept headBytes message (counterWord n)) fuel start).map
+    (fun (n, ds) => (counterWord n, ds))
 
 theorem search_zero (headBytes : List U8) (message : Node) (start : Nat) :
     search headBytes message start 0 = none := by rfl
@@ -100,7 +100,7 @@ theorem search_succ (headBytes : List U8) (message : Node) (start fuel : Nat) :
       | some digits => some (counterWord start, digits)
       | none => search headBytes message (start+1) fuel := by
   unfold search
-  rw [EthLib.Cryptography.Wots.findFirst]
+  rw [Implementation.search]
   cases accept headBytes message (counterWord start) <;> rfl
 
 /-- The actual bounded search is total, including exhaustion and narrowing-cast wraparound. -/
@@ -147,7 +147,7 @@ theorem search_succ (headBytes : List U8) (message : Node) (start fuel : Nat) :
       simpa only [hz, search_zero] using hmodel.symm
   · exact ⟨rfl, rfl⟩
 
-/-- Source counter search refines EthLib's first-success search with the exact source encoding. -/
+/-- The bounded source search returns the first accepted candidate and preserves the address prefix. -/
 @[step] theorem find_encoding_spec (address : Address) (message : Node) (limit : U64) :
     lean_sphincs.wots.find_encoding address message limit ⦃ out =>
       out.1 = search (address.val.take 40) message 0 limit.val ∧

@@ -7,13 +7,13 @@ namespace RustCrypto.WotsSignSource
 open RustCrypto.WotsChain
 open Implementation.Shake256 (Reader)
 set_option maxHeartbeats 125000
-abbrev Digits := Aeneas.Std.Array U8 72#usize
+abbrev Digits := Aeneas.Std.Array U8 36#usize
 
 def signStep (address : Address) (reader : Reader) (digits : Digits) (chain : Nat) : Node × Address :=
   walk (digits[chain]!).val 0 (stepWord chain) address (WotsSource.streamNode reader)
 
 @[step] theorem body_spec (address : Address) (reader : Reader) (digits : Digits)
-    (output : Slice U8) (chain : Usize) (hrun : chain.val < 72) (hout : 1300 ≤ output.val.length) :
+    (output : Slice U8) (chain : Usize) (hrun : chain.val < 36) (hout : 652 ≤ output.val.length) :
     lean_sphincs.wots.sign_loop.body digits address output reader chain ⦃ out =>
       match out with
       | .cont (nextAddress, nextOutput, nextReader, nextChain) =>
@@ -24,7 +24,7 @@ def signStep (address : Address) (reader : Reader) (digits : Digits) (chain : Na
   unfold lean_sphincs.wots.sign_loop.body
   simp only [lean_sphincs.params.WOTS_CHAINS, lean_sphincs.params.NODE_BYTES,
     alloy_primitives.bits.fixed.FixedBytes.as_slice, alloy_primitives.bits.fixed.FixedBytes.new]
-  have hbranch : chain < 72#usize := by scalar_tac
+  have hbranch : chain < 36#usize := by scalar_tac
   simp only [ite_eq_left hbranch]
   step*
   · scalar_tac
@@ -55,19 +55,19 @@ def signStep (address : Address) (reader : Reader) (digits : Digits) (chain : Na
 
 /-- The source signs each digit with the next 18-byte secret and writes its chain result at the wire offset. -/
 @[step] theorem loop_spec (address : Address) (reader : Reader) (digits : Digits)
-    (output : Slice U8) (chain : Usize) (hout : 1300 ≤ output.val.length) :
+    (output : Slice U8) (chain : Usize) (hout : 652 ≤ output.val.length) :
     lean_sphincs.wots.sign_loop address output digits reader chain ⦃ out =>
-      (out.1, out.2.val) = signCollect digits (72-chain.val) chain.val address output.val reader ⦄ := by
-  let expected := signCollect digits (72-chain.val) chain.val address output.val reader
+      (out.1, out.2.val) = signCollect digits (36-chain.val) chain.val address output.val reader ⦄ := by
+  let expected := signCollect digits (36-chain.val) chain.val address output.val reader
   unfold lean_sphincs.wots.sign_loop
   apply loop.spec_decr_nat
-    (fun state : Address × Slice U8 × Reader × Usize => 72-state.2.2.2.val)
+    (fun state : Address × Slice U8 × Reader × Usize => 36-state.2.2.2.val)
     (fun state : Address × Slice U8 × Reader × Usize =>
-      1300 ≤ state.2.1.val.length ∧ expected =
-        signCollect digits (72-state.2.2.2.val) state.2.2.2.val state.1 state.2.1.val state.2.2.1)
+      652 ≤ state.2.1.val.length ∧ expected =
+        signCollect digits (36-state.2.2.2.val) state.2.2.2.val state.1 state.2.1.val state.2.2.1)
   · rintro ⟨currentAddress, currentOutput, currentReader, currentChain⟩ ⟨hlen, hmodel⟩
     dsimp only at hlen hmodel ⊢
-    by_cases hrun : currentChain.val < 72
+    by_cases hrun : currentChain.val < 36
     · apply WP.spec_mono (body_spec currentAddress currentReader digits currentOutput currentChain hrun hlen)
       intro result hresult
       cases result with
@@ -78,27 +78,27 @@ def signStep (address : Address) (reader : Reader) (digits : Digits) (chain : Na
         refine ⟨⟨?_, ?_⟩, by scalar_tac⟩
         · simpa only [ho, List.length_setSlice!] using hlen
         · rw [hmodel]
-          have hf : 72-currentChain.val = (72-(currentChain.val+1))+1 := by omega
+          have hf : 36-currentChain.val = (36-(currentChain.val+1))+1 := by omega
           rw [hf, signCollect]
           simp only [hc, ha, ho, hr]
     · have hstop : ¬ currentChain < lean_sphincs.params.WOTS_CHAINS := by
         simp only [lean_sphincs.params.WOTS_CHAINS]
         scalar_tac
-      have hz : 72-currentChain.val = 0 := by omega
+      have hz : 36-currentChain.val = 0 := by omega
       simp only [lean_sphincs.wots.sign_loop.body, ite_eq_right hstop, WP.spec_ok]
       simpa only [hz, signCollect] using hmodel.symm
   · exact ⟨hout,rfl⟩
 
-/-- The translated signer returns the first accepted counter and all 72 chain outputs, or exhausts the limit. -/
+/-- The translated signer returns the first accepted counter and all 36 chain outputs, or exhausts the limit. -/
 @[step] theorem sign_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair : U32) (message : Node) (output : Slice U8) (limit : U64) (hout : 1300 ≤ output.val.length) :
+    (pair : U32) (message : Node) (output : Slice U8) (limit : U64) (hout : 652 ≤ output.val.length) :
     lean_sphincs.wots.sign address seed pair message output limit ⦃ out =>
       let initial := WotsSource.domain address 7#u32 pair
       match CounterSearch.search (initial.val.take 40) message 0 limit.val with
       | none => out.1 = none ∧ out.2.2 = output ∧ out.2.1.val.take 40 = initial.val.take 40
       | some (counter, digits) => out.1 = some () ∧ ∃ searched : Address,
           searched.val.take 40 = initial.val.take 40 ∧ (out.2.1, out.2.2.val) =
-            signCollect digits 72 0 (WotsSource.domain (WotsSource.prfAddress searched pair) 0#u32 pair)
+            signCollect digits 36 0 (WotsSource.domain (WotsSource.prfAddress searched pair) 0#u32 pair)
               (output.val.setSlice! 0 (core.num.U32.to_be_bytes counter).val) (WotsSource.chainReader searched seed pair) ⦄ := by
   unfold lean_sphincs.wots.sign
   simp only [lean_sphincs.wots.WOTS_ENCODING]

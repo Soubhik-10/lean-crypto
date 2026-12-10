@@ -4,12 +4,12 @@ public import RustCrypto.Hash.TweakableBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.BuildRoot
-open RustCrypto.WotsChain RustCrypto.AddressBridge
+open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge
 open lean_sphincs.tree (TreeKind)
 
 /-- Result and authentication-path writes of the streaming tree traversal. At each
 subtree boundary the tree kind carries the reader for the first unconsumed leaf. -/
-theorem subtree_path (value : Nat → Nat → Sphincs.Digest) (frame : Address → Prop) (kind : Nat → TreeKind)
+theorem subtree_path (value : Nat → Nat → Sphincs.Bytes) (frame : Address → Prop) (kind : Nat → TreeKind)
     (seed : Aeneas.Std.Array U8 32#usize)
     (hleaf : ∀ (address : Address) (i : U32), i.val < 1024 → frame address →
       lean_sphincs.tree.tree_leaf address seed (kind i.val) i ⦃ out =>

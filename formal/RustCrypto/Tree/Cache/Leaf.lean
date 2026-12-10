@@ -1,5 +1,6 @@
 module
 public import RustCrypto.Tree.Cache.Model
+public import RustCrypto.Wots.PublicLeafBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.TopCache
@@ -8,8 +9,8 @@ set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem leaf_body_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
-    (hpk : RustCrypto.AddressBridge.asBits seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList)
+    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.SigningKey)
+    (hpk : nativeNode seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.seed)
     (index : Usize) (hindex : index.val < 1024)
     (hframe : topFrame address seed) :
     lean_sphincs.tree.TopTree.new_loop0.body secret address nodes index ⦃ out =>
@@ -27,22 +28,19 @@ set_option maxRecDepth 8192
   simp only [ite_eq_left hrun]
   step as ⟨leafIndex,hleafIndex⟩
   have hi : leafIndex.val = index.val := by scalar_tac
-  let leaf := Sphincs.leafOfNat index.val
-  have hleaf : leaf.val = index.val := Nat.mod_eq_of_lt hindex
-  have word : stepWord leaf.val = leafIndex := by
+  have word : stepWord index.val = leafIndex := by
     apply UScalar.eq_of_val_eq
-    change leaf.val % 4294967296 = leafIndex.val
-    rw [hleaf, hi, Nat.mod_eq_of_lt (by omega)]
+    change index.val % 4294967296 = leafIndex.val
+    rw [hi, Nat.mod_eq_of_lt (by omega)]
   rw [← word]
-  step with public_leaf_statement key Sphincs.topLayer 0 leaf address seed secret hpk hsk hframe
+  step with public_leaf_statement 2 0 index.val address seed secret hframe
     as ⟨outLeaf,nextAddress,hout,hnextFrame⟩
   step as ⟨slot,hslot⟩
-  case hmax => change 1024+index.val ≤ Usize.max; omega
-  step as ⟨nextNodes,hnextNodes⟩ <;> try (solve | scalar_tac)
-  step as ⟨nextIndex,hnextIndex⟩ <;> try (solve | scalar_tac)
+  step as ⟨nextNodes,hnextNodes⟩
+  step as ⟨nextIndex,hnextIndex⟩
   refine ⟨hnextIndex,hnextFrame.trans hframe,outLeaf,slot,?_,hnextNodes,?_⟩
   · scalar_tac
   · rw [value_zero]
-    exact hout
+    simpa only [hpk, RustCrypto.AddressBridge.native_list, hsk] using hout
 
 end RustCrypto.TopCache

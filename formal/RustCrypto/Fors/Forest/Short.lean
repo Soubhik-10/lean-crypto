@@ -8,9 +8,9 @@ set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
 @[step] theorem body_short_spec (reader : Slice U8) (roots : List U8)
-    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Sphincs.MessageDigest) (start : Usize)
-    (hstart : start.val < 28) (hreader : reader.val.length < 396) :
-    lean_sphincs.fors.recover_trees_loop.body (ForsDigest.digestBytes digest) reader roots addresses start ⦃ out =>
+    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Aeneas.Std.Array U8 32#usize) (start : Usize)
+    (hstart : start.val < 16) (hreader : reader.val.length < 396) :
+    lean_sphincs.fors.recover_trees_loop.body digest reader roots addresses start ⦃ out =>
       out = .done (none,reader,roots) ⦄ := by
   unfold lean_sphincs.fors.recover_trees_loop.body
   have hrun : start < lean_sphincs.params.FORS_TREES := by
@@ -21,28 +21,28 @@ set_option maxRecDepth 8192
   simp only [Aeneas.Std.uncurry,bind_ok,core.option.Option.Insts.CoreOpsTry_traitTry.branch,
     core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual,WP.spec_ok]
 
-def shortInvariant (reader : Slice U8) (seed : Node) (idx : Sphincs.Index)
+def shortInvariant (reader : Slice U8) (seed : Node) (idx : Nat)
     (state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize) : Prop :=
-  state.2.2.2.val ≤ 28 ∧ state.2.2.2.val % width = 0 ∧ 198*state.2.2.2.val ≤ reader.val.length ∧
+  state.2.2.2.val ≤ 16 ∧ state.2.2.2.val % width = 0 ∧ 198*state.2.2.2.val ≤ reader.val.length ∧
   state.1.val = reader.val.drop (198*state.2.2.2.val) ∧
   (∀ j : Fin width, ForsBatch.forsFrame (state.2.2.1[j.val]!) seed idx)
 
 /-- Every short FORS reader is rejected, after consuming exactly its complete batches. -/
 @[step] theorem short_loop_spec (reader : Slice U8) (roots : List U8)
-    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index)
-    (hreader : reader.val.length < 5544)
+    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
+    (hreader : reader.val.length < 3168)
     (hframes : ∀ j : Fin width, ForsBatch.forsFrame (addresses[j.val]!) seed idx) :
-    lean_sphincs.fors.recover_trees_loop reader (ForsDigest.digestBytes digest) roots addresses 0#usize ⦃ out =>
+    lean_sphincs.fors.recover_trees_loop reader digest roots addresses 0#usize ⦃ out =>
       out.1 = none ∧ out.2.1.val = reader.val.drop (396*(reader.val.length/396)) ⦄ := by
   unfold lean_sphincs.fors.recover_trees_loop
   apply loop.spec_decr_nat
-    (fun state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize => 28-state.2.2.2.val)
+    (fun state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize => 16-state.2.2.2.val)
     (shortInvariant reader seed idx)
   · rintro ⟨currentReader,currentRoots,currentAddresses,currentIndex⟩ hinv
     rcases hinv with ⟨hcount,hmod,hconsumed,hread,hcurrentFrames⟩
     dsimp only at hcount hmod hconsumed hread hcurrentFrames
     dsimp only
-    have hrun : currentIndex.val < 28 := by omega
+    have hrun : currentIndex.val < 16 := by omega
     have hremaining : currentReader.val.length = reader.val.length - 198*currentIndex.val := by
       rw [hread,List.length_drop]
     by_cases hsmall : currentReader.val.length < 396
@@ -55,7 +55,7 @@ def shortInvariant (reader : Slice U8) (seed : Node) (idx : Sphincs.Index)
         simp only [width] at hmod
         omega
       rw [hread,hc]
-    · have hstart : currentIndex.val+width ≤ 28 := by
+    · have hstart : currentIndex.val+width ≤ 16 := by
         simp only [width] at hmod ⊢
         omega
       apply WP.spec_mono (forest_body_spec currentReader currentRoots currentAddresses digest seed idx currentIndex hstart (by omega) hcurrentFrames)

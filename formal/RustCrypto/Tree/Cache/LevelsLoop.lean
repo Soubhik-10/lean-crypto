@@ -8,7 +8,7 @@ set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem levels_loop_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (key : Sphincs.KeyGenerationAndSigning.ExpandedKey) (hpk : nativeNode seed = key.publicSeed) (limit : Usize) (hlimit : limit.val = 512)
+    (key : Sphincs.SigningKey) (hpk : nativeNode seed = key.publicSeed) (limit : Usize) (hlimit : limit.val = 512)
     (hframe : topFrame address seed) (hleaves : levelValid nodes key 0) :
     lean_sphincs.tree.TopTree.new_loop1 address nodes limit 0#usize ⦃ out =>
       topFrame out.1 seed ∧ validThrough out.2 key 10 ⦄ := by
@@ -34,8 +34,7 @@ set_option maxRecDepth 8192
         exact ⟨⟨by omega,hnextFrame,hnextValid,hnextWidth⟩,by omega⟩
     · have hc : currentHeight.val = 10 := by omega
       unfold lean_sphincs.tree.TopTree.new_loop1.body
-      step with KeyGen.max_tree_height_spec as ⟨maxHeight,hmaxHeight⟩
-      rw [hmaxHeight]
+      simp only [lean_sphincs.params.KEPT_HEIGHT]
       have hstop : ¬currentHeight < 10#usize := by scalar_tac
       simp only [ite_eq_right hstop,WP.spec_ok]
       exact ⟨hcurrentFrame,by simpa only [hc] using hcurrentValid⟩

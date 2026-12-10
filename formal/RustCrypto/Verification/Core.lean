@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.Verifier
 
 theorem wrong_length_rejected (public_key message : Aeneas.Std.Array U8 36#usize)
-    (bytes : Slice U8) (h : bytes.val.length ≠ 9930) :
+    (bytes : Slice U8) (h : bytes.val.length ≠ 5646) :
     lean_sphincs.verify public_key message bytes = .ok false := by
   have hsize : Slice.len bytes ≠ lean_sphincs.SIGNATURE_BYTES := by
     intro heq

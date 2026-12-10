@@ -114,15 +114,14 @@ def main():
     shutil.copytree(model_lib / "EthLib", deps / "EthLib")
     reference_paths = [str(deps), *lake_paths, str(statement / ".lake/build/lib/lean"), str(model_lib)]
     reference_env = base_env | {"LEAN_PATH": os.pathsep.join(reference_paths)}
-    for module in ("Common/MessageValue", "Common/Codec", "Sphincs/Codec", "PolyFun/Control/Monad/Hom",
+    for module in ("Common/MessageValue", "Common/Codec", "PolyFun/Control/Monad/Hom",
                    "EthLib/Cryptography/Hash/Keccak/State", "EthLib/Base/Proofs/Bytes",
                    "EthLib/Cryptography/Proofs/Hash/Keccak/Basic"):
         target = deps / (module + ".lean")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if module.startswith(("Common/", "Sphincs/")):
-            package = "common" if module.startswith("Common/") else "lean_sphincs"
+        if module.startswith("Common/"):
             target.write_bytes(subprocess.check_output(
-                ["git", "show", f"{revision}:formal/{package}/{module}.lean"], cwd=statement))
+                ["git", "show", f"{revision}:formal/common/{module}.lean"], cwd=statement))
         else:
             shutil.copyfile(ROOT / "formal/.cache/ethlib-proofs" / (module + ".lean"), target)
         checked(["lean", "-R", deps, "-DwarningAsError=true", target, "-o", target.with_suffix(".olean")],
@@ -218,9 +217,20 @@ def main():
                         proof_text = re.sub(r"(?<![0-9])2#usize", "4#usize", proof_text)
                         proof_text = re.sub(r"(?<![0-9])396(?![0-9])", "792", proof_text)
                     proof_path.write_text(proof_text, encoding="utf-8")
-        if label.startswith("avx2"):
+        public_leaf = folder / "RustCrypto/Wots/PublicLeafBridge.lean"
+        if label == "scalar":
+            variant_proofs.append("RustCrypto/Wots/Scalar/PublicLeaf")
+        else:
+            variant_proofs += ["RustCrypto/Wots/Batch/PublicLeafLanes", "RustCrypto/Wots/Batch/PublicLeafRounds",
+                               "RustCrypto/Wots/Batch/PublicLeaf"]
+            selector = public_leaf.read_text(encoding="utf-8")
+            if selector.count("public import RustCrypto.Wots.Scalar.PublicLeaf") != 1:
+                raise RuntimeError("unexpected public-leaf backend selector")
+            public_leaf.write_text(selector.replace("RustCrypto.Wots.Scalar.PublicLeaf",
+                                                    "RustCrypto.Wots.Batch.PublicLeaf"), encoding="utf-8")
+        if label != "scalar":
             variant_proofs += ['RustCrypto/Wots/Avx2/Step', 'RustCrypto/Wots/Avx2/Read', 'RustCrypto/Wots/Avx2/ReadFull', 'RustCrypto/Wots/Avx2/Scatter', 'RustCrypto/Wots/Avx2/ScatterNative', 'RustCrypto/Wots/Avx2/Positions', 'RustCrypto/Wots/Avx2/Gather', 'RustCrypto/Wots/Avx2/Group', 'RustCrypto/Wots/Avx2/Queue', 'RustCrypto/Wots/Avx2/QueueFacts', 'RustCrypto/Wots/Avx2/ScanValue', 'RustCrypto/Wots/Avx2/ScanBody', 'RustCrypto/Wots/Avx2/ScanInvariant', 'RustCrypto/Wots/Avx2/ScanLoop', 'RustCrypto/Wots/Avx2/TailBody', 'RustCrypto/Wots/Avx2/TailLoop', 'RustCrypto/Wots/Avx2/RoundValue', 'RustCrypto/Wots/Avx2/RoundBody', 'RustCrypto/Wots/Avx2/Window', 'RustCrypto/Wots/Avx2/Prefix', 'RustCrypto/Wots/Avx2/ChainsBody', 'RustCrypto/Wots/Avx2/ChainsLoop', 'RustCrypto/Wots/Avx2/ChainsShort', 'RustCrypto/Wots/Avx2/ChainsTotal', 'RustCrypto/Wots/Avx2/Entry', 'RustCrypto/Verification/Layer/Avx2']
-        if not label.startswith("avx2"):
+        if label == "scalar":
             variant_proofs += ['RustCrypto/Wots/Scalar/Body', 'RustCrypto/Wots/Scalar/Loop', 'RustCrypto/Wots/Scalar/Short', 'RustCrypto/Wots/Scalar/Chains', 'RustCrypto/Wots/Scalar/Entry', 'RustCrypto/Verification/Layer/Scalar']
         if label == "scalar":
             variant_proofs += ["RustCrypto/Verification/Fors/Scalar", "RustCrypto/Verification/Root/Scalar", "RustCrypto/Correctness/Signing/Scalar"]
@@ -236,9 +246,9 @@ def main():
         env["LEAN_PATH"] = os.pathsep.join([str(folder), *reference_paths])
         modules = ["Implementation/Algorithms", "Implementation/Shake256", "Batching/Keccak", "RustCrypto/Hash/Statement", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
                    "LeanSphincs/TypesExternal", "LeanSphincs/Types", "LeanSphincs/FunsExternal",
-                   "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Tree/Build/Finish", "RustCrypto/Fors/Signing/Secrets", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
+                   "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Common/BigEndian", "RustCrypto/Tree/Build/Levels", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Tree/Build/Finish", "RustCrypto/Fors/Signing/Secrets", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
                    "RustCrypto/Common/ByteRelations", "RustCrypto/Signing/Bytes", "RustCrypto/Tree/Climb",
-                   "RustCrypto/Wots/Source", "RustCrypto/Common/BigEndian", "RustCrypto/Hash/AddressBridge",
+                   "RustCrypto/Wots/Source", "RustCrypto/Hash/AddressBridge",
                    "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Ethlib", "RustCrypto/Wots/Prf", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
@@ -247,7 +257,7 @@ def main():
                    "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",
                    "RustCrypto/Wots/Recovery/Model", "RustCrypto/Wots/Recovery/Layout", "RustCrypto/Wots/Recovery/Canonical",
-                   "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
+                   "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Surrogates", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
                    "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Full/Native", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
                    *variant_proofs, "RustCrypto/Audit/Source"]

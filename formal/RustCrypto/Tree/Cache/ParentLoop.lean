@@ -9,7 +9,7 @@ set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem parent_loop_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (key : Sphincs.KeyGenerationAndSigning.ExpandedKey) (hpk : nativeNode seed = key.publicSeed) (height limit : Usize)
+    (key : Sphincs.SigningKey) (hpk : nativeNode seed = key.publicSeed) (height limit : Usize)
     (hpos : 0 < height.val) (hheight : height.val ≤ 10) (hwidth : limit.val = width height.val)
     (hframe : topFrame address seed)
     (hlower : ∀ level < height.val, levelValid nodes key level) :
@@ -34,7 +34,7 @@ set_option maxRecDepth 8192
         rcases state with ⟨nextAddress,nextNodes,nextIndex⟩
         rcases hresult with ⟨hnext,hnextFrame,root,slot,hslot,hnodes,hroot⟩
         rw [hwidth] at hslot hroot
-        rw [show RustCrypto.AddressBridge.asBits seed = key.publicSeed from hpk] at hroot
+        rw [show nativeNode seed = key.publicSeed from hpk] at hroot
         have hindex : currentIndex.val < width height.val := by simpa only [hwidth] using hrun
         have hcanonical : nativeNode root = value key height.val currentIndex.val :=
           hroot.trans (cached_parent_value currentNodes key height.val currentIndex.val hpos hheight hindex hcurrentLevels)

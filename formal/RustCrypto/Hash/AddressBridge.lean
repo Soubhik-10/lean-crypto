@@ -1,5 +1,5 @@
 module
-public import RustCrypto.Hash.Core
+public import Aeneas
 public import Statement.LeanSphincs
 public import Common.Codec
 @[expose] public section
@@ -20,21 +20,25 @@ def asBits {n : Usize} (value : Aeneas.Std.Array U8 n) : BitVec (8*n.val) :=
   HashSig.littleEndianBytes_ofLittleEndianBytes (by simp)
 
 theorem be32 (x : U32) :
-    (native (core.num.U32.to_be_bytes x)).toList = HashSig.bigEndianBytes 4 x.bv := by
-  simp [native, core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, HashSig.bigEndianBytes, List.ofFn_succ]
+    (native (core.num.U32.to_be_bytes x)).toList = Sphincs.bigEndian 4 x.val := by
+  have bound : x.bv.toNat < 4294967296 := x.bv.isLt
+  simp [native, core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, Sphincs.bigEndian, List.range_succ]
   repeat' constructor
-  all_goals apply BitVec.eq_of_toNat_eq
-  all_goals simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+  all_goals apply UInt8.toNat_inj.1
+  all_goals simp only [UInt8.toNat_ofBitVec, UInt8.toNat_ofNat', BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, UScalar.val]
   all_goals norm_num1
+  all_goals simp only [U32.bv] at *
   all_goals omega
 
-private theorem be64 (x : U64) :
-    (native (core.num.U64.to_be_bytes x)).toList = HashSig.bigEndianBytes 8 x.bv := by
-  simp [native, core.num.U64.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, HashSig.bigEndianBytes, List.ofFn_succ]
+theorem be64 (x : U64) :
+    (native (core.num.U64.to_be_bytes x)).toList = Sphincs.bigEndian 8 x.val := by
+  have bound : x.bv.toNat < 18446744073709551616 := x.bv.isLt
+  simp [native, core.num.U64.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, Sphincs.bigEndian, List.range_succ]
   repeat' constructor
-  all_goals apply BitVec.eq_of_toNat_eq
-  all_goals simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+  all_goals apply UInt8.toNat_inj.1
+  all_goals simp only [UInt8.toNat_ofBitVec, UInt8.toNat_ofNat', BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, UScalar.val]
   all_goals norm_num1
+  all_goals simp only [U64.bv] at *
   all_goals omega
 
 def headBytes (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
@@ -48,17 +52,27 @@ def headBytes (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
   simp [headBytes]
 
 theorem canonical_prefix (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
-    (tag : Sphincs.AddressType) (pair word2 word3 : U32) :
-    (headBytes seed layer tree (⟨BitVec.ofNat 32 tag.word⟩ : U32) pair word2 word3).map (fun b => UInt8.ofBitVec b.bv) =
-      (native seed).toList ++ (Sphincs.Address.mk (layer.bv.setWidth 8) tree.bv tag pair.bv word2.bv word3.bv).toBytes := by
-  simp only [headBytes, List.map_append, List.map_cons, List.map_nil, Sphincs.Address.toBytes]
-  rw [← be64, ← be32, ← be32, ← be32]
-  simp only [native_list, List.append_assoc]
-  have one : HashSig.bigEndianBytes 1 (layer.bv.setWidth 8) = [UInt8.ofBitVec (UScalar.cast .U8 layer).bv] := by
-    change [UInt8.ofBitVec ((layer.bv.setWidth 8).extractLsb' 0 8)] = _
-    rw [BitVec.extractLsb'_eq_self]
+    (tag pair word2 word3 : U32) :
+    (headBytes seed layer tree tag pair word2 word3).map (fun b => UInt8.ofBitVec b.bv) =
+      (native seed).toList ++ Sphincs.address layer.val tree.val tag.val pair.val word2.val word3.val := by
+  have one (x : U32) : Sphincs.bigEndian 1 x.val = [UInt8.ofBitVec (UScalar.cast .U8 x).bv] := by
+    simp [Sphincs.bigEndian, List.range_succ]
     rfl
-  rw [one]
-  cases tag <;> rfl
+  simp only [Sphincs.address, one, ←be32, ←be64, native_list, headBytes, List.map_append,
+    List.map_cons, List.map_nil, List.append_assoc]
+
+theorem bigEndian_mod (x width bound : Nat) (h : width ≤ bound) :
+    Sphincs.bigEndian width (x % 256^bound) = Sphincs.bigEndian width x := by
+  unfold Sphincs.bigEndian
+  apply List.map_congr_left
+  intro i hi
+  have hi' : i < width := by simpa using hi
+  have hp : (256:Nat)^bound = 256^i * (256^(bound-i-1)*256) := by
+    calc
+      _ = 256^(i+(bound-i-1+1)) := congrArg (fun k : Nat => 256^k) (by omega)
+      _ = _ := by rw [Nat.pow_add, Nat.pow_succ]
+  apply UInt8.toNat_inj.1
+  change x % 256^bound / 256^i % 256 = x / 256^i % 256
+  rw [hp, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ (Nat.dvd_mul_left 256 _)]
 
 end RustCrypto.AddressBridge

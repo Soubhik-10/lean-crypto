@@ -30,25 +30,21 @@ namespace RustCrypto
 
 /-- At the FORS leaf or WOTS chain cursor, the translated read produces the indexed
 digest of the upstream statement and advances to the next secret. -/
-theorem secret_reader_take_digest (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
-    (domain : Sphincs.KeygenDomain) (count : Nat) (i : Fin count) :
-    let input := Sphincs.addressedHashInput key.publicSeed (Sphincs.keygenDomainFields domain)
-      key.secretSeed.bytes.toList
-    let reader : lean_sphincs.hash.SecretReader := ⟨input, 18 * i.val⟩
+theorem secret_reader_take_digest (P S addr : Sphincs.Bytes) (count : Nat) (i : Fin count) :
+    let reader : lean_sphincs.hash.SecretReader := ⟨P ++ addr ++ S, 18*i.val⟩
     lean_sphincs.hash.SecretReader.take 18#usize reader ⦃ bytes next =>
-      HashSig.ofLittleEndianBytes 18 (bytes.val.map fun b => UInt8.ofBitVec b.bv) =
-        (Sphincs.KeyGenerationAndSigning.secrets (m := Id) LeanVM.Semantics.keccakF1600 key domain count) i ∧
-      next = {reader with offset := 18 * (i.val + 1)} ⦄ := by
+      bytes.val.map (fun b => UInt8.ofBitVec b.bv) =
+        (Sphincs.secrets (m := Id) LeanVM.Semantics.keccakF1600 P S count addr).getD i.val [] ∧
+      next = {reader with offset := 18*(i.val+1)} ⦄ := by
   dsimp only
   apply WP.spec_mono (secret_reader_take_spec _ 18#usize)
-  rintro ⟨bytes, next⟩ ⟨hb, hn⟩
+  rintro ⟨bytes,next⟩ ⟨hb,hn⟩
   constructor
   · rw [hb]
-    have hn : (18#usize).val = 18 := by scalar_tac
-    simpa only [hn, List.map_map, Function.comp_def, UInt8.ofBitVec_toBitVec, List.map_id_fun', id_eq,
-      Sphincs.addressedHashInput, Implementation.Shake256.finalize, Implementation.Shake256.update, List.nil_append]
-      using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 key domain count i
+    simpa only [show (18#usize).val = 18 from rfl,List.map_map,Function.comp_def,
+      UInt8.ofBitVec_toBitVec,List.map_id_fun',id_eq]
+      using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 P S addr count i
   · rw [hn]
-    simp [Implementation.Shake256.read, Nat.mul_add]
+    simp [Implementation.Shake256.read,Nat.mul_add]
 
 end RustCrypto

@@ -8,28 +8,28 @@ open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge Rust
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
-def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index)
+def invariant (reader : Slice U8) (roots : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
     (state : Address × Slice U8 × List U8 × Usize) : Prop :=
-  state.2.2.2.val ≤ 28 ∧ state.2.1.val = reader.val.drop (198*state.2.2.2.val) ∧
+  state.2.2.2.val ≤ 16 ∧ state.2.1.val = reader.val.drop (198*state.2.2.2.val) ∧
   ForsBatch.forsFrame state.1 seed idx ∧
   nativeBytes state.2.2.1 = nativeBytes roots ++ rootsBefore reader.val digest seed idx state.2.2.2.val
 
 @[step] theorem loop_spec (address : Address) (reader : Slice U8) (roots : List U8)
-    (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index) (hreader : 5544 ≤ reader.val.length)
+    (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat) (hreader : 3168 ≤ reader.val.length)
     (hframe : ForsBatch.forsFrame address seed idx) :
-    lean_sphincs.fors.recover_trees_loop address reader (ForsDigest.digestBytes digest) roots 0#usize ⦃ out =>
+    lean_sphincs.fors.recover_trees_loop address reader digest roots 0#usize ⦃ out =>
       out.1 = some () ∧ ForsBatch.forsFrame out.2.1 seed idx ∧
-      out.2.2.1.val = reader.val.drop 5544 ∧
-      nativeBytes out.2.2.2 = nativeBytes roots ++ rootsBefore reader.val digest seed idx 28 ⦄ := by
+      out.2.2.1.val = reader.val.drop 3168 ∧
+      nativeBytes out.2.2.2 = nativeBytes roots ++ rootsBefore reader.val digest seed idx 16 ⦄ := by
   unfold lean_sphincs.fors.recover_trees_loop
   apply loop.spec_decr_nat
-    (fun state : Address × Slice U8 × List U8 × Usize => 28-state.2.2.2.val)
+    (fun state : Address × Slice U8 × List U8 × Usize => 16-state.2.2.2.val)
     (invariant reader roots digest seed idx)
   · rintro ⟨currentAddress,currentReader,currentRoots,currentIndex⟩ hinv
     rcases hinv with ⟨hcount,hread,hcurrentFrame,hroots⟩
     dsimp only at hcount hread hcurrentFrame hroots
     dsimp only
-    by_cases hrun : currentIndex.val < 28
+    by_cases hrun : currentIndex.val < 16
     · have hbytes : 198 ≤ currentReader.val.length := by rw [hread,List.length_drop]; omega
       apply WP.spec_mono (body_spec currentAddress currentReader currentRoots digest seed idx currentIndex hrun hbytes hcurrentFrame)
       intro result hresult
@@ -42,10 +42,9 @@ def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDig
           rw [hread, openingAt_drop reader.val (198*currentIndex.val) 0 (by omega), Nat.add_zero] at hroot
           unfold recovered
           exact hroot
-        have hn : nativeBytes root.val = HashSig.littleEndianBytes 18
-            (recovered reader.val digest seed idx ⟨currentIndex.val,hrun⟩) := by
+        have hn : nativeBytes root.val = recovered reader.val digest seed idx ⟨currentIndex.val,hrun⟩ := by
           rw [← hrootRef]
-          exact (RustCrypto.AddressBridge.asBits_bytes root).symm
+          rfl
 
         have hnewRoots : nativeBytes nextRoots = nativeBytes roots ++ rootsBefore reader.val digest seed idx (currentIndex.val+1) := by
           rw [hnextRoots]
@@ -60,7 +59,7 @@ def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDig
           exact ⟨by omega,hnewReader,hnextFrame,by simpa only [hindex] using hnewRoots⟩
         · rw [hindex]
           omega
-    · have hc : currentIndex.val = 28 := by omega
+    · have hc : currentIndex.val = 16 := by omega
       have hstop : ¬currentIndex < lean_sphincs.params.FORS_TREES := by
         simp only [lean_sphincs.params.FORS_TREES]
         scalar_tac

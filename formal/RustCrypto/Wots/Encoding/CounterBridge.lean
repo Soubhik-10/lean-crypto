@@ -7,28 +7,26 @@ open RustCrypto.TweakableBridge
 
 def digitValues (digits : CounterSearch.Digits) : List Nat := digits.val.map UScalar.val
 
-def statementDigits (digits : Sphincs.Encoding) : List Nat := List.ofFn (fun i => (digits i).val)
-
-/-- Each source trial gives the same rejection or the same 72 chain lengths as the release. -/
 theorem accept_statement (headBytes : List U8) (message : CounterSearch.Node) (counter : U32)
-    (seed : Sphincs.PublicParameter) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (seed : Sphincs.Bytes) (layer tree leaf : Nat)
     (hprefix : headBytes.map (fun b => UInt8.ofBitVec b.bv) =
-      HashSig.littleEndianBytes 18 seed ++ (Sphincs.keyAddress .wotsEncoding layer tree leaf 0 0).toBytes) :
+      seed ++ Sphincs.address layer tree Sphincs.AddressType.encoding leaf) :
     (CounterSearch.accept headBytes message counter).map digitValues =
-      (Sphincs.Verification.encode (m := Id) LeanVM.Semantics.keccakF1600 seed layer tree leaf
-        (nativeNode message) counter.bv).map statementDigits := by
+      let ds := Sphincs.digits (m := Id) LeanVM.Semantics.keccakF1600 seed layer tree leaf
+        (nativeNode message) (Sphincs.bigEndian 4 counter.val)
+      if ds.sum = Sphincs.targetSum then some ds else none := by
   let code := CounterSearch.encoded headBytes message (core.num.U32.to_be_bytes counter)
-  let hashed := Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 seed
-    (.encoding layer tree leaf) (HashSig.littleEndianBytes 18 (nativeNode message) ++ HashSig.bigEndianBytes 4 counter.bv)
-  have hcode : nativeNode code = hashed := encoded_statement headBytes message counter seed layer tree leaf hprefix
-  have htrial : Sphincs.Verification.encode (m := Id) LeanVM.Semantics.keccakF1600 seed layer tree leaf
-      (nativeNode message) counter.bv = Sphincs.TargetSum.decodeDigest hashed := rfl
-  have href := Codeword.codeword_decodeDigest (nativeNode code)
-  rw [node_bytes] at href
-  obtain ⟨out, hout, hdecoded⟩ := WP.spec_exists (WP.spec_and (Codeword.codeword_spec code) href)
+  let input := seed ++ Sphincs.address layer tree Sphincs.AddressType.encoding leaf ++ nativeNode message ++
+    Sphincs.bigEndian 4 counter.val
+  let hash : List UInt8 := Sphincs.keccak (m := Id) LeanVM.Semantics.keccakF1600 input
+  have hlen : hash.length = 32 := by
+    simp [hash,Sphincs.keccak,LeanVM.Protocol.KeccakHash.digestBytes,LeanVM.Protocol.KeccakHash.wordBytes,Functor.map]
+  have hd := Codeword.codeword_decodeDigest code hash hlen (encoded_statement headBytes message counter seed layer tree leaf hprefix)
+  obtain ⟨out,hout,hdecoded⟩ := WP.spec_exists (WP.spec_and (Codeword.codeword_spec code) hd)
   rw [hout] at hdecoded
-  rw [htrial, ← hcode]
-  delta digitValues statementDigits
-  simpa only [CounterSearch.accept, code] using hdecoded
+  change (CounterSearch.accept _ _ _).map digitValues = if (Implementation.digitsOfHash hash).sum = Sphincs.targetSum
+    then some (Implementation.digitsOfHash hash) else none
+  unfold digitValues CounterSearch.accept
+  exact hdecoded
 
 end RustCrypto.WotsEthlib

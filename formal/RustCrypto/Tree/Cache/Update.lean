@@ -19,7 +19,7 @@ theorem parent_width_bound (height : Nat) (hpos : 0 < height) (hheight : height 
   omega
 
 /-- A parent write is below every completed lower-level cache region. -/
-theorem update_preserves_lower (nodes : Nodes) (root : Node) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
+theorem update_preserves_lower (nodes : Nodes) (root : Node) (key : Sphincs.SigningKey)
     (height index level : Nat) (slot : Usize) (hpos : 0 < height) (hheight : height ≤ 10)
     (hindex : index < width height) (hlevel : level < height) (hslot : slot.val = width height+index)
     (hvalid : levelValid nodes key level) : levelValid (nodes.set slot root) key level := by
@@ -32,12 +32,12 @@ theorem update_preserves_lower (nodes : Nodes) (root : Node) (key : Sphincs.KeyG
   exact hvalid j hj
 
 /-- Both cached children are the canonical nodes for the next parent. -/
-theorem cached_parent_value (nodes : Nodes) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
+theorem cached_parent_value (nodes : Nodes) (key : Sphincs.SigningKey)
     (height index : Nat) (hpos : 0 < height) (hheight : height ≤ 10) (hindex : index < width height)
     (hlower : ∀ level < height, levelValid nodes key level) :
-    Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
-      (.node Sphincs.topLayer 0 height index) (Sphincs.nodePayload
-      (nativeNode (nodes[2*(width height+index)]!)) (nativeNode (nodes[2*(width height+index)+1]!))) =
+    Sphincs.treeNode (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+      2 0 height index (nativeNode (nodes[2*(width height+index)]!) ++
+        nativeNode (nodes[2*(width height+index)+1]!)) =
       value key height index := by
   have hp := width_previous height hpos hheight
   have hl : nativeNode (nodes[2*(width height+index)]!) = value key (height-1) (2*index) := by

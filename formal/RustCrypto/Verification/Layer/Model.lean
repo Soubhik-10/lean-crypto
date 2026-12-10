@@ -7,64 +7,58 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.LayerInput
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
 
-def layerRoot (bytes : List U8) (seed node : Node) (layer : Sphincs.Layer) (index : Sphincs.Index) : Option Sphincs.Digest :=
-  let tree := Sphincs.treeOfIndex layer index
-  let leaf := Sphincs.leafOfIndex layer index
-  (WotsRecover.expectedLeaf bytes seed layer tree leaf node).map
-    (Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf
-      (TreePrimitives.sibling (bytes.drop 1300)) (Sphincs.layerHeight layer))
-
-theorem consumed_success (bytes : List U8) (seed node : Node) (layer : Sphincs.Layer)
-    (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) (value : Node)
-    (hroom : 1300 ≤ bytes.length) (hwots : WotsRecover.expectedLeaf bytes seed layer tree leaf node = some (asBits value)) :
-    WotsRecover.consumed bytes seed layer tree leaf node = 1300 := by
-  have hmin : 72 ≤ (bytes.length-4)/18 := by omega
-  rw [WotsRecover.expectedLeaf, ite_eq_left hroom, WotsRecover.canonical_leaf (bytes.drop 4) seed layer tree leaf (asBits node) (WotsRecover.nativeCounter bytes)] at hwots
-  unfold WotsRecover.consumed WotsRecover.encoding
-  rw [ite_eq_right (by omega : ¬ bytes.length < 4)]
-  split <;> rename_i he
-  · simp only [Option.isNone_iff_eq_none] at he
-    rw [he] at hwots
-    contradiction
-  · rw [Nat.min_eq_left hmin]
+def layerRoot (bytes : List U8) (seed node : Node) (layer : Fin 3) (index : Nat) : Option Sphincs.Bytes :=
+  Sphincs.verifyLayer (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) index layer.val
+    (nativeNode node) (signature (bytes.take (652 + 18 * Sphincs.layerHeights.getD layer.val 0)))
 
 @[step] theorem recover_layer_with_backend (backend : WotsRecover.ChainsContract)
     (address : Address) (reader : Slice U8) (sourceIndex : U64) (seed node : Node)
-    (layer : Sphincs.Layer) (index : Sphincs.Index)
-    (hindex : sourceIndex.val = index.val / 2^(Sphincs.bitsBelowLayer layer))
-    (hreader : 1300+18*Sphincs.layerHeight layer ≤ reader.val.length) (hseed : address.val.take 18 = seed.val) :
-    lean_sphincs.verifier.recover_layer address reader sourceIndex (stepWord layer.val) (stepWord (Sphincs.layerHeight layer)) node ⦃ out =>
+    (layer : Fin 3) (index : Nat)
+    (hindex : sourceIndex.val = index / 2^(Sphincs.layerHeights.take layer.val).sum)
+    (hreader : 652+18*Sphincs.layerHeights.getD layer.val 0 ≤ reader.val.length) (hseed : address.val.take 18 = seed.val) :
+    lean_sphincs.verifier.recover_layer address reader sourceIndex (stepWord layer.val) (stepWord (Sphincs.layerHeights.getD layer.val 0)) node ⦃ out =>
       out.1.map nativeNode = layerRoot reader.val seed node layer index ∧
-      out.2.1.val.take 27 = treePrefix seed layer (Sphincs.treeOfIndex layer index) ∧
-      out.2.2.2.val = (Sphincs.treeOfIndex layer index).val ∧
-      (out.1.isSome → out.2.2.1.val = reader.val.drop (1300+18*Sphincs.layerHeight layer)) ⦄ := by
-  let tree := Sphincs.treeOfIndex layer index
-  let leaf := Sphincs.leafOfIndex layer index
+      out.2.1.val.take 27 = treePrefix seed layer.val (Sphincs.position index layer.val).1 ∧
+      out.2.2.2.val = (Sphincs.position index layer.val).1 ∧
+      (out.1.isSome → out.2.2.1.val = reader.val.drop (652+18*Sphincs.layerHeights.getD layer.val 0)) ⦄ := by
+  let tree := (Sphincs.position index layer.val).1
+  let leaf := (Sphincs.position index layer.val).2
+  let height := Sphincs.layerHeights.getD layer.val 0
   unfold lean_sphincs.verifier.recover_layer
-  step with take_layer_typed_spec sourceIndex layer index hindex as ⟨sourceLeaf,nextIndex,hl,ht,hnext⟩
-  rw [hl,ht]
-  step with ContextFrame.set_tree_frame_spec address seed layer tree hseed as ⟨layerAddress,hframe⟩
-  step with WotsRecover.entry_with_backend backend layerAddress reader node seed layer tree leaf hframe
+  step with take_layer_typed_spec sourceIndex layer index hindex as ⟨srcLeaf,nextIndex,hl,ht⟩
+  have hleaf : leaf < 2^32 := by change (Sphincs.position index layer.val).2 < _; rw [← hl]; exact srcLeaf.bv.isLt
+  have hw : srcLeaf = stepWord leaf := by
+    apply UScalar.eq_of_val_eq
+    exact hl.trans (Nat.mod_eq_of_lt hleaf).symm
+  have htree : nextIndex = (⟨BitVec.ofNat 64 tree⟩ : U64) := by
+    apply UScalar.eq_of_val_eq
+    exact ht.trans (Nat.mod_eq_of_lt (ht ▸ nextIndex.bv.isLt)).symm
+  rw [hw,htree]
+  step with ContextFrame.set_tree_frame_spec address seed layer.val tree hseed as ⟨layerAddress,hframe⟩
+  step with WotsRecover.entry_full_with_backend backend layerAddress reader node seed layer.val tree leaf hframe (by omega)
     as ⟨wots,after,remaining,hwots,hafter,hremaining⟩
   have hprefix := hafter.trans hframe
-  have hidx : (⟨BitVec.ofNat 64 tree.val⟩ : U64).val = tree.val := ht ▸ hnext
-  unfold layerRoot
+  have hnext : (⟨BitVec.ofNat 64 tree⟩ : U64).val = tree := htree ▸ ht
+  unfold layerRoot Sphincs.verifyLayer
+  simp only [show 4 + Sphincs.chainCount * Sphincs.valueBytes = 652 from rfl,
+    signature, ← List.map_take, List.take_take, Nat.min_eq_left (show 652 ≤ 652+18*Sphincs.layerHeights.getD layer.val 0 by omega)]
+  rw [← hwots]
   cases wots with
   | none =>
-    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok,
+    simp only [Option.map_none, core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok,
       core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, WP.spec_ok]
-    exact ⟨by rw [←hwots]; rfl,hprefix,hidx,by simp⟩
+    exact ⟨rfl,hprefix,hnext,by simp⟩
   | some value =>
-    have hc := consumed_success reader.val seed node layer tree leaf value (by omega) hwots.symm
-    rw [hc] at hremaining
-    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,bind_ok,lean_sphincs.verifier.HYPERTREE]
+    have hr := hremaining (by rfl)
+    simp only [Option.map_some, core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok,lean_sphincs.verifier.HYPERTREE]
     step with WotsSource.domain_spec as ⟨dom,hd⟩
     have hf : TreePrimitives.frame dom seed layer tree := hd ▸ TreePrimitives.domain_tree_frame after seed layer tree hprefix
-    have hroom : 18*Sphincs.layerHeight layer ≤ remaining.val.length := by rw [hremaining]; exact path_reader _ _ hreader
-    step with TreePrimitives.climb_xmss_statement dom remaining seed value layer tree leaf hf hroom
+    have hroom : 18*height ≤ remaining.val.length := by rw [hr]; exact path_reader _ _ hreader
+    step with TreePrimitives.climb_xmss_statement dom remaining seed value layer tree leaf hf hroom hleaf
       as ⟨root,lastAddress,lastReader,hroot,hlast,hrest⟩
-    refine ⟨?_,hlast,hidx,fun _ => ?_⟩
-    · rw [← hwots, hroot, hremaining]
+    refine ⟨?_,hlast,hnext,fun _ => ?_⟩
+    · rw [hroot,hr]
+      simp [Bind.bind,signature,List.drop_take,List.map_drop]
       rfl
-    · rw [hrest,hremaining,List.drop_drop]
+    · rw [hrest,hr,List.drop_drop]
 end RustCrypto.LayerInput

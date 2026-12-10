@@ -9,14 +9,13 @@ open RustCrypto.WotsChain RustCrypto.TweakableBridge
 /-- The two production lanes recover their release FORS trees, including all ten siblings. -/
 @[step] theorem recover_batch_statement_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)
-    (positions : Aeneas.Std.Array U32 2#usize) (seed : Node) (idx : Sphincs.Index)
-    (trees : Fin 2 → Sphincs.ForsTreeIndex) (leaves : Fin 2 → Sphincs.ForsLeafIndex)
-    (hpositions : ∀ j : Fin 2, (positions[j.val]!).val = (trees j).val * 1024 + (leaves j).val)
+    (positions : Aeneas.Std.Array U32 2#usize) (seed : Node) (idx : Nat)
+    (trees leaves : Fin 2 → Nat)
+    (hpositions : ∀ j : Fin 2, (positions[j.val]!).val = trees j * 1024 + leaves j)
     (hframes : ∀ j : Fin 2, forsFrame (addresses[j.val]!) seed idx) :
     lean_sphincs.fors.recover_batch addresses openings positions ⦃ out =>
       ∀ j : Fin 2, nativeNode (out.1[j.val]!) =
-        Sphincs.Verification.forsTreeRecover (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
-          idx (trees j) (leaves j) (nativeOpening (openings[j.val]!)) ∧
+        recoverOpening (nativeNode seed) idx (trees j) (leaves j) (AddressBridge.native (openings[j.val]!)).toList ∧
         forsFrame (out.2[j.val]!) seed idx ⦄ := by
   apply WP.spec_mono (recover_batch_spec addresses openings positions)
   intro out hout j

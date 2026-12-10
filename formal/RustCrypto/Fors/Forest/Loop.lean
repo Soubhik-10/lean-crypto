@@ -8,31 +8,31 @@ open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
-def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index)
+def invariant (reader : Slice U8) (roots : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
     (state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize) : Prop :=
-  state.2.2.2.val ≤ 28 ∧ state.2.2.2.val % width = 0 ∧
+  state.2.2.2.val ≤ 16 ∧ state.2.2.2.val % width = 0 ∧
   state.1.val = reader.val.drop (198*state.2.2.2.val) ∧
   (∀ j : Fin width, ForsBatch.forsFrame (state.2.2.1[j.val]!) seed idx) ∧
   nativeBytes state.2.1 = nativeBytes roots ++ rootsBefore reader.val digest seed idx state.2.2.2.val
 
-/-- The entire extracted SIMD forest loop recovers all 28 roots in canonical tree order. -/
+/-- The entire extracted SIMD forest loop recovers all 16 roots in canonical tree order. -/
 @[step] theorem forest_loop_spec (reader : Slice U8) (roots : List U8)
-    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index)
-    (hreader : 5544 ≤ reader.val.length)
+    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
+    (hreader : 3168 ≤ reader.val.length)
     (hframes : ∀ j : Fin width, ForsBatch.forsFrame (addresses[j.val]!) seed idx) :
-    lean_sphincs.fors.recover_trees_loop reader (ForsDigest.digestBytes digest) roots addresses 0#usize ⦃ out =>
-      out.1 = some () ∧ out.2.1.val = reader.val.drop 5544 ∧
-      nativeBytes out.2.2 = nativeBytes roots ++ rootsBefore reader.val digest seed idx 28 ⦄ := by
+    lean_sphincs.fors.recover_trees_loop reader digest roots addresses 0#usize ⦃ out =>
+      out.1 = some () ∧ out.2.1.val = reader.val.drop 3168 ∧
+      nativeBytes out.2.2 = nativeBytes roots ++ rootsBefore reader.val digest seed idx 16 ⦄ := by
   unfold lean_sphincs.fors.recover_trees_loop
   apply loop.spec_decr_nat
-    (fun state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize => 28-state.2.2.2.val)
+    (fun state : Slice U8 × List U8 × Aeneas.Std.Array Address 2#usize × Usize => 16-state.2.2.2.val)
     (invariant reader roots digest seed idx)
   · rintro ⟨currentReader,currentRoots,currentAddresses,currentIndex⟩ hinv
     rcases hinv with ⟨hcount,hmod,hread,hcurrentFrames,hroots⟩
     dsimp only at hcount hmod hread hcurrentFrames hroots
     dsimp only
-    by_cases hrun : currentIndex.val < 28
-    · have hstart : currentIndex.val+width ≤ 28 := by
+    by_cases hrun : currentIndex.val < 16
+    · have hstart : currentIndex.val+width ≤ 16 := by
         simp only [width] at hmod ⊢
         omega
       have hbytes : 396 ≤ currentReader.val.length := by
@@ -60,7 +60,9 @@ def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDig
             rw [hread,openingAt_drop reader.val (198*currentIndex.val) (198*j) hroom] at hrow
             have hoffset : 198*currentIndex.val+198*j = 198*(currentIndex.val+j) := by omega
             rw [hoffset] at hrow
-            simpa only [recoveredRoots,Vector.getElem_ofFn,recovered,treeAt] using hrow)
+            change nativeNode _ = (Vector.ofFn (recovered reader.val digest seed idx) : Vector _ 16)[currentIndex.val+j]'(by omega)
+            rw [Vector.getElem_ofFn, recovered]
+            exact hrow)
         have hw : (2#usize).val = width := rfl
         rw [hw] at hgroup
         have hnewRoots : nativeBytes nextRoots = nativeBytes roots ++ rootsBefore reader.val digest seed idx (currentIndex.val+width) := by
@@ -82,7 +84,7 @@ def invariant (reader : Slice U8) (roots : List U8) (digest : Sphincs.MessageDig
         · rw [hindex]
           have hwpos : 0 < width := by decide
           omega
-    · have hc : currentIndex.val = 28 := by omega
+    · have hc : currentIndex.val = 16 := by omega
       have hstop : ¬currentIndex < lean_sphincs.params.FORS_TREES := by
         simp only [lean_sphincs.params.FORS_TREES]
         scalar_tac

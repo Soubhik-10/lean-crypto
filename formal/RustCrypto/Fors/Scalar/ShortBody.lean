@@ -6,7 +6,7 @@ namespace RustCrypto.ForsScalar
 open RustCrypto.WotsChain RustCrypto.ForsBatch RustCrypto.Climb RustCrypto.TweakableBridge
 
 private theorem recover_short (fuel level : Nat) (address : Address) (reader : Slice U8) (position : U32)
-    (node seed : Node) (idx : Sphincs.Index) (hshort : reader.val.length < 18*fuel)
+    (node seed : Node) (idx : Nat) (hshort : reader.val.length < 18*fuel)
     (hf : forsFrame address seed idx) :
     let out := recover fuel level address reader position node
     out.1 = none ∧ forsFrame out.2.1 seed idx ∧ out.2.2.val = reader.val.drop (18*(reader.val.length/18)) := by
@@ -36,9 +36,9 @@ private theorem recover_short (fuel level : Nat) (address : Address) (reader : S
       exact ⟨True.intro,hc,by rw [show reader.val.length / 18 = 0 by omega, Nat.mul_zero, List.drop_zero]⟩
 
 @[step] theorem body_short_spec (address : Address) (reader : Slice U8) (roots : List U8)
-    (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index) (index : Usize)
-    (hi : index.val < 28) (hr : reader.val.length < 198) (hf : forsFrame address seed idx) :
-    lean_sphincs.fors.recover_trees_loop.body (ForsDigest.digestBytes digest) address reader roots index ⦃ out =>
+    (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat) (index : Usize)
+    (hi : index.val < 16) (hr : reader.val.length < 198) (hf : forsFrame address seed idx) :
+    lean_sphincs.fors.recover_trees_loop.body digest address reader roots index ⦃ out =>
       match out with
       | .cont _ => False
       | .done (status,next,remaining,nextRoots) => status = none ∧ forsFrame next seed idx ∧

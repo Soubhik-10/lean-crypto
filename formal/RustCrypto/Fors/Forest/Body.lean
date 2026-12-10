@@ -10,19 +10,18 @@ open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
 
-def treeAt (start : Usize) (lane : Fin width) (hstart : start.val+width ≤ 28) :
-    Sphincs.ForsTreeIndex :=
+def treeAt (start : Usize) (lane : Fin width) (hstart : start.val+width ≤ 16) :
+    Fin 16 :=
   ⟨start.val+lane.val,by
-    change start.val+lane.val < 28
     have hl : lane.val < width := lane.isLt
     omega⟩
 
 @[step] theorem forest_body_spec (reader : Slice U8) (roots : List U8)
-    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Sphincs.MessageDigest)
-    (seed : Node) (idx : Sphincs.Index) (start : Usize) (hstart : start.val+width ≤ 28)
+    (addresses : Aeneas.Std.Array Address 2#usize) (digest : Aeneas.Std.Array U8 32#usize)
+    (seed : Node) (idx : Nat) (start : Usize) (hstart : start.val+width ≤ 16)
     (hreader : 396 ≤ reader.val.length)
     (hframes : ∀ j : Fin width, ForsBatch.forsFrame (addresses[j.val]!) seed idx) :
-    lean_sphincs.fors.recover_trees_loop.body (ForsDigest.digestBytes digest) reader roots addresses start ⦃ out =>
+    lean_sphincs.fors.recover_trees_loop.body digest reader roots addresses start ⦃ out =>
       match out with
       | .done _ => False
       | .cont (nextReader,nextRoots,nextAddresses,nextStart) =>
@@ -30,9 +29,9 @@ def treeAt (start : Usize) (lane : Fin width) (hstart : start.val+width ≤ 28) 
           ∃ nodes : Aeneas.Std.Array Node 2#usize,
             nextRoots = roots ++ nodes.val.flatMap (fun node => node.val) ∧
             (∀ j : Fin width, nativeNode (nodes[j.val]!) =
-              Sphincs.Verification.forsTreeRecover (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) idx
-                (treeAt start j hstart) (Sphincs.digestForsLeaves digest (treeAt start j hstart))
-                (ForsBatch.nativeOpening (openingAt reader.val (198*j.val)))) ∧
+              ForsBatch.recoverOpening (nativeNode seed) idx
+                (treeAt start j hstart) (leafIndex digest (treeAt start j hstart))
+                (AddressBridge.native (openingAt reader.val (198*j.val))).toList) ∧
             (∀ j : Fin width, ForsBatch.forsFrame (nextAddresses[j.val]!) seed idx) ⦄ := by
   unfold lean_sphincs.fors.recover_trees_loop.body
   have hrange : start < lean_sphincs.params.FORS_TREES := by
@@ -49,14 +48,13 @@ def treeAt (start : Usize) (lane : Fin width) (hstart : start.val+width ≤ 28) 
   simp only [ite_eq_right hn]
   step with first_batch_spec (RustParser.readPrefix 396#usize reader hreader) as ⟨openingOption,batch,hbatchOption,hbatch⟩
   rw [hbatchOption]
-  step with position_array_spec (ForsDigest.digestBytes digest) start hstart as ⟨positions,hpositions⟩
+  step with position_array_spec digest start hstart as ⟨positions,hpositions⟩
   have hp : ∀ j : Fin width, (positions[j.val]!).val =
-      (treeAt start j hstart).val * 1024 + (Sphincs.digestForsLeaves digest (treeAt start j hstart)).val := by
+      (treeAt start j hstart).val * 1024 + leafIndex digest (treeAt start j hstart) := by
     intro j
-    have hs := ForsDigest.selected_eq digest (treeAt start j hstart)
-    exact (hpositions j.val j.isLt).trans (congrArg (fun x => (start.val+j.val)*1024+x) hs)
+    exact hpositions j.val j.isLt
   step with ForsBatch.recover_batch_statement_spec addresses batch positions seed idx
-    (fun j => treeAt start j hstart) (fun j => Sphincs.digestForsLeaves digest (treeAt start j hstart)) hp hframes
+    (fun j => treeAt start j hstart) (fun j => leafIndex digest (treeAt start j hstart)) hp hframes
     as ⟨nodes,nextAddresses,hrecovered⟩
   step with RustCrypto.AppendNodes.append_nodes_spec nodes roots as ⟨nextRoots,hnextRoots⟩
   step as ⟨nextStart,hnextStart⟩ by simp only [lean_sphincs.hash.batch.WIDTH]; scalar_tac

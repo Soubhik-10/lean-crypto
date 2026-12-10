@@ -29,25 +29,25 @@ abbrev width := 2
   intro lane hlane
   exact clone_closure_spec address lane
 
-@[step] theorem position_closure_spec (digest : Aeneas.Std.Array U8 39#usize) (start lane : Usize)
-    (hstart : start.val+width ≤ 28) (hlane : lane.val < width) :
+@[step] theorem position_closure_spec (digest : Aeneas.Std.Array U8 32#usize) (start lane : Usize)
+    (hstart : start.val+width ≤ 16) (hlane : lane.val < width) :
     lean_sphincs.fors.recover_trees.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut (digest,start) lane
       ⦃ out => out.1.val = (start.val+lane.val)*1024 +
-        RustCrypto.ForsDigest.selected digest (start.val+lane.val) ∧
+        ((Implementation.digestFields (AddressBridge.native digest).toList).2)[start.val+lane.val]! ∧
         out.2 = (digest,start) ⦄ := by
   unfold lean_sphincs.fors.recover_trees.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
   step as ⟨position,hposition⟩
-  step with RustCrypto.ForsDigest.leaf_position_spec digest position (by omega) as ⟨value,hvalue⟩
+  step with RustCrypto.ForsDigest.leaf_position_statement_spec digest position (by omega) as ⟨value,hvalue⟩
   exact ⟨by simpa only [hposition] using hvalue,rfl⟩
 
-@[step] theorem position_array_spec (digest : Aeneas.Std.Array U8 39#usize) (start : Usize)
-    (hstart : start.val+width ≤ 28) :
+@[step] theorem position_array_spec (digest : Aeneas.Std.Array U8 32#usize) (start : Usize)
+    (hstart : start.val+width ≤ 16) :
     core.array.from_fn 2#usize
       lean_sphincs.fors.recover_trees.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32 (digest,start)
       ⦃ out => ∀ j < width, (out[j]!).val = (start.val+j)*1024 +
-        RustCrypto.ForsDigest.selected digest (start.val+j) ⦄ := by
+        ((Implementation.digestFields (AddressBridge.native digest).toList).2)[start.val+j]! ⦄ := by
   apply core.array.from_fn.spec_stateless_getElem! _ _ _ (fun j (value : U32) => value.val = (start.val+j)*1024 +
-    RustCrypto.ForsDigest.selected digest (start.val+j))
+    ((Implementation.digestFields (AddressBridge.native digest).toList).2)[start.val+j]!)
   intro lane hlane
   exact position_closure_spec digest start lane hstart hlane
 

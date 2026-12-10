@@ -5,6 +5,7 @@ public import RustCrypto.Hash.Primitives
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.BatchNodes
 set_option maxHeartbeats 2000000
+abbrev width := 2#usize
 abbrev Node := Aeneas.Std.Array U8 18#usize
 abbrev Address := lean_sphincs.hash.HashContext
 

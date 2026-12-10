@@ -8,8 +8,8 @@ set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem leaf_loop_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
-    (hpk : RustCrypto.AddressBridge.asBits seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList) (index : Usize) (hindex : index.val ≤ 1024)
+    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.SigningKey)
+    (hpk : nativeNode seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.seed) (index : Usize) (hindex : index.val ≤ 1024)
     (hframe : topFrame address seed)
     (hvalues : ∀ j < index.val, nativeNode (nodes[1024+j]!) = value key 0 j) :
     lean_sphincs.tree.TopTree.new_loop0 address secret nodes index ⦃ out =>
@@ -53,8 +53,8 @@ set_option maxRecDepth 8192
   · exact ⟨hindex,hframe,hvalues⟩
 
 @[step] theorem all_leaves_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
-    (hpk : RustCrypto.AddressBridge.asBits seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList) (hframe : topFrame address seed) :
+    (secret : Aeneas.Std.Array U8 32#usize) (key : Sphincs.SigningKey)
+    (hpk : nativeNode seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.seed) (hframe : topFrame address seed) :
     lean_sphincs.tree.TopTree.new_loop0 address secret nodes 0#usize ⦃ out =>
       topFrame out.1 seed ∧ levelValid out.2 key 0 ⦄ := by
   apply leaf_loop_spec address nodes seed secret key hpk hsk 0#usize (by scalar_tac) hframe

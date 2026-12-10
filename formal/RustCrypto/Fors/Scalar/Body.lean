@@ -1,25 +1,26 @@
 module
 public import RustCrypto.Fors.Scalar.Bytes
+public import RustCrypto.Fors.DigestBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsScalar
 open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ForsBatch RustCrypto.ForsForest
 
 @[step] theorem body_spec (address : Address) (reader : Slice U8) (roots : List U8)
-    (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index) (index : Usize)
-    (hi : index.val < 28) (hr : 198 ≤ reader.val.length) (hf : forsFrame address seed idx) :
-    lean_sphincs.fors.recover_trees_loop.body (ForsDigest.digestBytes digest) address reader roots index ⦃ out =>
+    (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat) (index : Usize)
+    (hi : index.val < 16) (hr : 198 ≤ reader.val.length) (hf : forsFrame address seed idx) :
+    lean_sphincs.fors.recover_trees_loop.body digest address reader roots index ⦃ out =>
       match out with
       | .done _ => False
       | .cont (nextAddress,nextReader,nextRoots,nextIndex) =>
         nextIndex.val = index.val+1 ∧ nextReader.val = reader.val.drop 198 ∧
         forsFrame nextAddress seed idx ∧ ∃ root : Node,
-          nativeNode root = Sphincs.Verification.forsTreeRecover (m := Id) LeanVM.Semantics.keccakF1600
-            (nativeNode seed) idx ⟨index.val,hi⟩ (Sphincs.digestForsLeaves digest ⟨index.val,hi⟩)
-            (nativeOpening (openingAt reader.val 0)) ∧ nextRoots = roots ++ root.val ⦄ := by
+          nativeNode root = ForsBatch.recoverOpening
+            (nativeNode seed) idx index.val (leafIndex digest index.val)
+            (AddressBridge.native (openingAt reader.val 0)).toList ∧ nextRoots = roots ++ root.val ⦄ := by
   let opening := openingAt reader.val 0
-  let tree : Sphincs.ForsTreeIndex := ⟨index.val,hi⟩
-  let leaf := Sphincs.digestForsLeaves digest tree
+  let tree := index.val
+  let leaf := leafIndex digest tree
   unfold lean_sphincs.fors.recover_trees_loop.body
   have hrun : index < lean_sphincs.params.FORS_TREES := by
     simp only [lean_sphincs.params.FORS_TREES]

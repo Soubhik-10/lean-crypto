@@ -72,16 +72,6 @@ set_option maxHeartbeats 2000000
   step*
   simp_all [List.slice]
 
-@[local step] private theorem digest_size :
-    lean_sphincs.params.DIGEST_BYTES ⦃ z => z = 39#usize ⦄ := by
-  unfold lean_sphincs.params.DIGEST_BYTES lean_sphincs.params.FORS_DIGEST_BYTES
-  simp only [lean_sphincs.params.FORS_TREES, lean_sphincs.params.FORS_HEIGHT]
-  step*
-  all_goals simp_all [Nat.ceilDiv_eq_add_pred_div]
-  · scalar_tac
-  · apply UScalar.eq_of_val_eq
-    simpa
-
 @[local simp] private theorem context_size (c : Aeneas.Std.Array U8 40#usize) :
     c.to_slice.len = 40#usize := by
   apply UScalar.eq_of_val_eq
@@ -92,21 +82,17 @@ set_option maxHeartbeats 2000000
     lean_sphincs.hash.message_digest public_key message randomizer ⦃ out =>
       let input := randomizer.val ++ public_key.val ++ [0#u8, 40#u8] ++
         lean_sphincs.params.CONTEXT.val ++ message.val
-      out.val = (digest input).val ++
-        (digest (input ++ [1#u8])).val.take 7 ⦄ := by
+      out.val = (digest input).val ⦄ := by
   have contextByte : UScalar.cast .U8 40#usize = 40#u8 := by
     apply UScalar.eq_of_val_eq
     simp [UScalar.cast_val_eq]
   unfold lean_sphincs.hash.message_digest
   simp only [lean_sphincs.params.NODE_BYTES, lean_sphincs.MESSAGE_BYTES]
-  simp only [Shared0T.Insts.CoreConvertAsRef.as_ref, Slice.Insts.CoreConvertAsRefSlice.as_ref,
-    alloy_primitives.bits.fixed.FixedBytes.as_slice,
-    alloy_primitives.utils.keccak256_uncached,
-    Aeneas.Std.Array.Insts.CoreConvertAsRefSlice.as_ref,
-    alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndex.index,
-    lean_sphincs.core.ops.index.IndexArray, Aeneas.Std.core.ops.index.IndexArray, lift, bind_ok, context_size, contextByte]
+  simp only [alloy_primitives.bits.fixed.FixedBytes.as_slice,
+    alloy_primitives.utils.keccak256_uncached, Aeneas.Std.Array.Insts.CoreConvertAsRefSlice.as_ref,
+    lift, bind_ok, context_size, contextByte]
   step*
-  all_goals simp_all [List.slice, List.setSlice!, List.take_append, List.drop_append,
+  simp_all [List.slice, List.setSlice!, List.take_append, List.drop_append,
     List.append_assoc, List.take_of_length_le, List.drop_of_length_le]
 
 end RustCrypto

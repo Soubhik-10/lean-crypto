@@ -1,5 +1,5 @@
 module
-public import RustCrypto.Fors.DigestBridge
+public import Implementation.Algorithms
 public import RustCrypto.Fors.Batch.Bridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -26,16 +26,19 @@ theorem openingAt_drop (bytes : List U8) (offset inner : Nat) (hroom : offset+in
   rw [openingAt_val _ inner (by simp only [List.length_drop]; omega),openingAt_val _ (offset+inner) hroom,
     List.drop_drop]
 
-@[irreducible] def recovered (bytes : List U8) (digest : Sphincs.MessageDigest)
-    (seed : Node) (idx : Sphincs.Index) (tree : Sphincs.ForsTreeIndex) : Sphincs.Digest :=
-  Sphincs.Verification.forsTreeRecover (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
-    idx tree (Sphincs.digestForsLeaves digest tree) (ForsBatch.nativeOpening (openingAt bytes (198*tree.val)))
+def leafIndex (digest : Aeneas.Std.Array U8 32#usize) (tree : Nat) : Nat :=
+  ((Implementation.digestFields (AddressBridge.native digest).toList).2)[tree]!
 
-def recoveredRoots (bytes : List U8) (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index) :
-    Vector Sphincs.Digest Sphincs.forsTreeCount := Vector.ofFn (recovered bytes digest seed idx)
+@[irreducible] def recovered (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize)
+    (seed : Node) (idx : Nat) (tree : Fin 16) : Sphincs.Bytes :=
+  ForsBatch.recoverOpening (nativeNode seed)
+    idx tree (leafIndex digest tree) (AddressBridge.native (openingAt bytes (198*tree.val))).toList
 
-def rootsBefore (bytes : List U8) (digest : Sphincs.MessageDigest) (seed : Node)
-    (idx : Sphincs.Index) (count : Nat) : List UInt8 :=
-  ((recoveredRoots bytes digest seed idx).toList.take count).flatMap (fun x : Sphincs.Digest => HashSig.littleEndianBytes 18 x)
+def recoveredRoots (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat) :
+    Vector Sphincs.Bytes Sphincs.forsTreeCount := Vector.ofFn (recovered bytes digest seed idx)
+
+def rootsBefore (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node)
+    (idx : Nat) (count : Nat) : List UInt8 :=
+  ((recoveredRoots bytes digest seed idx).toList.take count).flatMap id
 
 end RustCrypto.ForsForest
