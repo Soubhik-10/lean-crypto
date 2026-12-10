@@ -14,7 +14,7 @@ def layerRoot (bytes : List U8) (seed node : Node) (layer : Sphincs.Layer) (inde
     (Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf
       (TreePrimitives.sibling (bytes.drop 1300)) (Sphincs.layerHeight layer))
 
-private theorem consumed_success (bytes : List U8) (seed node : Node) (layer : Sphincs.Layer)
+theorem consumed_success (bytes : List U8) (seed node : Node) (layer : Sphincs.Layer)
     (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) (value : Node)
     (hroom : 1300 ≤ bytes.length) (hwots : WotsRecover.expectedLeaf bytes seed layer tree leaf node = some (asBits value)) :
     WotsRecover.consumed bytes seed layer tree leaf node = 1300 := by

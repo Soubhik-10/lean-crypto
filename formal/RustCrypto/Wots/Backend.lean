@@ -23,7 +23,7 @@ theorem typed_domain (a : Address) (seed : Node) (layer : Sphincs.Layer) (tree :
     (WotsSource.domain a (stepWord tag.word) (stepWord leaf.val)).val.take 40 =
       typedKeyHead seed layer tree leaf tag 0 0 := by
   rw [domain_head, hpre]
-  simp [treePrefix, typedKeyHead, headBytes, List.take_append, List.take_of_length_le, List.append_assoc]
+  simp [treePrefix, typedKeyHead, headBytes, List.append_assoc]
   decide +kernel
 
 @[step] theorem typed_domain_spec (a : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)

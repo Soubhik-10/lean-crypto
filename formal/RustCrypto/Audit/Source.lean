@@ -2,6 +2,7 @@ module
 import all LeanSphincs.Funs
 import all RustCrypto.Hash.Statement
 import all RustCrypto.Fors.Signing.Secrets
+import all RustCrypto.Fors.Signing.Opening
 import all RustCrypto.Keygen.Material
 import all RustCrypto.Hash.ContextFrame
 import all RustCrypto.Keygen.KeyGen
@@ -28,7 +29,8 @@ import all LeanSphincs.Types
 import all LeanSphincs.TypesExternal
 import all LeanSphincs.Funs
 import all RustCrypto.Hash.Statement
-import all RustCrypto.Fors.Signing.SecretsExternal
+import all RustCrypto.Fors.Signing.Secrets
+import all RustCrypto.Fors.Signing.OpeningExternal
 import all RustCrypto.Common.Chunks
 import all RustCrypto.Models.Simd
 import all RustCrypto.Models.Compat
@@ -59,9 +61,6 @@ import all RustCrypto.Wots.ChainOrder
 import all RustCrypto.Wots.Ethlib
 import all RustCrypto.Hash.DomainFrame
 import all RustCrypto.Wots.Prf
-import all RustCrypto.Common.OrderedVector
-import all RustCrypto.Common.VectorFlatten
-import all RustCrypto.Wots.Public
 import all RustCrypto.Wots.PublicLeafBridge
 import all RustCrypto.Wots.Signing.Source
 import all RustCrypto.Wots.Signing.Bridge
@@ -108,14 +107,6 @@ import all RustCrypto.Wots.Encoding.CounterBytes
 import all RustCrypto.Wots.Encoding.Read
 import all RustCrypto.Wots.Backend
 import all RustCrypto.Wots.Entry
-import all RustCrypto.Serialization.Layout.Read
-import all RustCrypto.Serialization.Layout.Node
-import all RustCrypto.Serialization.Layout.Counter
-import all RustCrypto.Serialization.Layout.Digests
-import all RustCrypto.Serialization.Layout.Layer
-import all RustCrypto.Serialization.Layout.Opening
-import all RustCrypto.Serialization.Layout.Fors
-import all RustCrypto.Serialization.Layout.Signature
 import all RustCrypto.Formatting.Numeric
 import all RustCrypto.Formatting.Laws
 import all RustCrypto.Formatting.Template
@@ -175,8 +166,8 @@ run_cmd do
     `RustCrypto.CanonicalCorrectness.tree_recover_open,
     `RustCrypto.CanonicalCorrectness.fors_recover_sign,
     `RustCrypto.WholeVerifier.recover_root_with_backends,
-    `RustCrypto.WholeVerifier.verify_decoded_with_recovery,
-    `RustCrypto.WholeVerifier.expected_verify_decoded,
+    `RustCrypto.WholeVerifier.verify_with_recovery,
+    `RustCrypto.WholeVerifier.expected_verify_root,
     `RustCrypto.ErrorFormatting.source_display_program,
     `RustCrypto.ErrorFormatting.source_debug_program,
     `RustCrypto.ErrorFormatting.source_clone,
@@ -192,11 +183,10 @@ run_cmd do
     `RustCrypto.ErrorFormatting.debug_partial_writer_failure,
     `RustCrypto.ErrorFormatting.source_display_prefix_error,
 
-    `RustCrypto.Layout.public_key_decode,
-    `RustCrypto.Layout.signature_decode,
-    `RustCrypto.Layout.signature_decode_total,
-    `RustCrypto.Layout.fors_decode,
-    `RustCrypto.Layout.layer_signature_decode,
+    `RustCrypto.WholeVerifier.public_fields,
+    `RustCrypto.WholeVerifier.packed_bytes,
+    `RustCrypto.WholeVerifier.layer_root_decoded,
+    `RustCrypto.Layout.canonical_recover_bytes,
     `RustCrypto.LayerInput.take_layer_typed_spec,
     `RustCrypto.LayerInput.recover_layer_with_backend,
     `RustCrypto.LayerInput.recover_layer_short_with_backend,
@@ -221,6 +211,10 @@ run_cmd do
     `RustCrypto.ContextFrame.set_tree_frame_spec,
     `RustCrypto.KeyGen.max_tree_height_spec,
     `RustCrypto.KeyGen.key_gen_statement,
+    `RustCrypto.WotsEthlib.sign_statement,
+    `RustCrypto.BuildRoot.build_xmss_statement,
+    `RustCrypto.BuildRoot.build_xmss_path_statement,
+    `RustCrypto.ForsSigning.tree_open_statement,
     `RustCrypto.SigningBytes.expand_key_spec,
     `RustCrypto.WotsRecover.counter_bytes_roundtrip,
     `RustCrypto.WotsRecover.encode_counter_spec,
@@ -334,7 +328,6 @@ run_cmd do
     `RustCrypto.ShortHash.tail_word_spec,
     `RustCrypto.ShortHash.tail_array_spec,
     `RustCrypto.ShortHash.output_array_spec,
-    `RustCrypto.Layout.simd_canonical_recover_scalar,
     `RustCrypto.ForsForest.body_short_spec,
     `RustCrypto.ForsForest.short_loop_spec,
     `RustCrypto.ForsForest.recover_trees_short_spec,
@@ -402,22 +395,22 @@ run_cmd do
     `RustCrypto.WotsAvx2.scan_loop_spec,
     `RustCrypto.WotsAvx2.tail_loop_spec,
     `RustCrypto.WotsAvx2.round_body_spec,
-    `RustCrypto.WotsAvx2.recover_window_ethlib_spec,
+    `RustCrypto.WotsAvx2.recover_window_statement_spec,
     `RustCrypto.WotsAvx2.chains_loop_spec,
     `RustCrypto.WotsAvx2.chains_short_loop_spec,
     `RustCrypto.WotsAvx2.avx2_chains_total_spec,
     `RustCrypto.WotsRecover.avx2_backend_contract,
-    `RustCrypto.WotsRecover.recover_wots_avx2_ethlib_spec] else []
+    `RustCrypto.WotsRecover.recover_wots_avx2_statement_spec] else []
   let recoverLayerRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
-    `RustCrypto.LayerInput.recover_layer_avx2_ethlib_spec] else [
-    `RustCrypto.LayerInput.recover_layer_scalar_ethlib_spec]
+    `RustCrypto.LayerInput.recover_layer_avx2_statement_spec] else [
+    `RustCrypto.LayerInput.recover_layer_scalar_statement_spec]
   let wholeVerifierRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
     `RustCrypto.WholeVerifier.recover_root_avx2_contract,
-    `RustCrypto.WholeVerifier.verify_avx2_ethlib_spec] else if env.contains `lean_sphincs.hash.batch.hash then [
+    `RustCrypto.WholeVerifier.verify_avx2_statement] else if env.contains `lean_sphincs.hash.batch.hash then [
     `RustCrypto.WholeVerifier.recover_root_sse2_contract,
-    `RustCrypto.WholeVerifier.verify_sse2_ethlib_spec] else [
+    `RustCrypto.WholeVerifier.verify_sse2_statement] else [
     `RustCrypto.WholeVerifier.recover_root_scalar_contract,
-    `RustCrypto.WholeVerifier.verify_scalar_ethlib_spec]
+    `RustCrypto.WholeVerifier.verify_scalar_statement]
   let signingRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_avx2,
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_avx2] else if env.contains `lean_sphincs.hash.batch.hash then [
