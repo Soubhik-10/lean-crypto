@@ -1,6 +1,8 @@
 //! Export checked honest and hostile inputs for the aggregate fuzz targets.
 
-use lean_verifier::{AggregateClaims, AggregateProof, B256, BYTECODE_VARIABLES, Verifier};
+use lean_verifier::{
+    AggregateClaims, AggregateProof, B256, BYTECODE_VARIABLES, Message, PublicKey, Verifier,
+};
 use lean_vm::{AggregateClaims as ReferenceClaims, AggregateProof as ReferenceProof, OutputClaims};
 use std::{fs, io::Write, path::Path};
 
@@ -9,12 +11,12 @@ fn claims(reference: &ReferenceClaims) -> AggregateClaims {
         lean_xmss: reference
             .lean_xmss
             .iter()
-            .map(|(key, message)| (B256::new(key.to_bytes()), B256::new(*message)))
+            .map(|(key, message)| (PublicKey::new(key.to_bytes()), Message::new(*message)))
             .collect(),
         lean_sphincs: reference
             .lean_sphincs
             .iter()
-            .map(|(key, message)| (B256::new(key.to_bytes()), B256::new(*message)))
+            .map(|(key, message)| (PublicKey::new(key.to_bytes()), Message::new(*message)))
             .collect(),
         da_commitment: reference.da_commitment.map(B256::new),
     }
@@ -64,11 +66,11 @@ fn signature(
     message: u8,
 ) -> (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 32],
+    [u8; 36],
     lean_vm::lean_sphincs::LeanSphincsSignature,
 ) {
     let seed = B256::repeat_byte(seed);
-    let message = B256::repeat_byte(message);
+    let message = Message::repeat_byte(message);
     let key = lean_sphincs::key_gen(&seed);
     let signature = lean_sphincs::sign(&seed, &message).unwrap();
     (
@@ -167,7 +169,7 @@ fn main() {
         false,
     );
     let mut changed = bytes.clone();
-    let header = 8 + BYTECODE_VARIABLES * 16 + 4;
+    let header = (BYTECODE_VARIABLES + 1) * 16;
     changed[header + 8] = 1;
     write_case(
         &output,
@@ -212,9 +214,8 @@ fn main() {
         false,
     );
 
-    let mut empty = vec![0; 8 + BYTECODE_VARIABLES * 16 + 8];
-    empty[..8].copy_from_slice(&(BYTECODE_VARIABLES as u64).to_le_bytes());
-    empty[8] = 1;
+    let mut empty = vec![0; (BYTECODE_VARIABLES + 1) * 16];
+    empty[0] = 1;
     write_case(
         &output,
         "empty-execution",
@@ -224,9 +225,9 @@ fn main() {
         false,
     );
 
-    let (secret, key) = lean_vm::lean_xmss::key_gen(&[82; 32]);
-    secret.prepare(7);
-    let message = [83; 32];
+    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[82; 32], 7..=7).unwrap();
+    let key = secret.public_key();
+    let message = [83; 36];
     let sig = lean_vm::lean_xmss::sign(&secret, &message, 7);
     let blob: lean_vm::lean_da::Blob = core::array::from_fn(|i| (i as u128).wrapping_mul(13));
     let matrix = lean_vm::lean_da::BlobMatrix::build(&[blob]).unwrap();

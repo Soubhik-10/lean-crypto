@@ -81,3 +81,26 @@ def alloy_primitives.utils.Keccak256.update {T : Type _}
 
 def alloy_primitives.utils.Keccak256.finalize (state : alloy_primitives.utils.Keccak256) :=
   Result.ok (RustCrypto.digest state)
+
+def sha3.Shake256.Insts.CoreDefaultDefault.default : Result sha3.Shake256 := .ok []
+
+def sha3.Shake256.Insts.DigestUpdate.update (state : sha3.Shake256) (data : Slice U8) :
+    Result sha3.Shake256 :=
+  .ok (Implementation.Shake256.update state (data.val.map fun b => UInt8.ofBitVec b.bv))
+
+def sha3.Shake256.Insts.DigestExtendableOutputShake256Reader.finalize_xof (state : sha3.Shake256) :
+    Result sha3.Shake256Reader :=
+  .ok (Implementation.Shake256.finalize state)
+
+def sha3.Shake256Reader.Insts.DigestXofReader.read (reader : sha3.Shake256Reader) (dst : Slice U8) :
+    Result (sha3.Shake256Reader × Slice U8) :=
+  let output := Implementation.Shake256.read LeanVM.Semantics.keccakF1600 reader dst.length
+  .ok (output.2, .from (output.1.map fun b => (⟨b.toBitVec⟩ : U8)) (by
+    simp [output, Implementation.Shake256.read_length]))
+
+
+-- Assembly also pulls in digest 0.10. Aeneas disambiguates the same 0.11 SHAKE methods.
+abbrev sha3.Shake256.Insts.Digest_1Update.update := sha3.Shake256.Insts.DigestUpdate.update
+abbrev sha3.Shake256.Insts.Digest_1ExtendableOutputShake256Reader.finalize_xof :=
+  sha3.Shake256.Insts.DigestExtendableOutputShake256Reader.finalize_xof
+abbrev sha3.Shake256Reader.Insts.Digest_1XofReader.read := sha3.Shake256Reader.Insts.DigestXofReader.read

@@ -5,12 +5,12 @@
 use lean_aggregation::{
     Aggregate, AggregateError, Aggregator, B256, Claims, MAX_LOG_INV_RATE, MAX_RECURSIONS, setup,
 };
-use lean_sphincs::{Signature, key_gen, sign};
+use lean_sphincs::{Message, PublicKey, Signature, key_gen, sign};
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims};
 
-fn signed(seed: u8, message: u8) -> (B256, B256, Signature) {
+fn signed(seed: u8, message: u8) -> (PublicKey, Message, Signature) {
     let seed = B256::repeat_byte(seed);
-    let message = B256::repeat_byte(message);
+    let message = Message::repeat_byte(message);
     (key_gen(&seed), message, sign(&seed, &message).unwrap())
 }
 
@@ -45,7 +45,7 @@ fn invalid_signatures_are_rejected_before_proving() {
         inputs.add_signature(&key, &message, &extended),
         Err(AggregateError::InvalidSignature)
     );
-    for offset in [0, 16, 4240, signature.len() - 1] {
+    for offset in [0, 18, 3186, signature.len() - 1] {
         let mut changed = signature;
         changed[offset] ^= 1;
         assert_eq!(
@@ -54,11 +54,11 @@ fn invalid_signatures_are_rejected_before_proving() {
         );
     }
     assert_eq!(
-        inputs.add_signature(&B256::ZERO, &message, signature.as_slice()),
+        inputs.add_signature(&PublicKey::ZERO, &message, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
-        inputs.add_signature(&key, &B256::ZERO, signature.as_slice()),
+        inputs.add_signature(&key, &Message::ZERO, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
@@ -110,11 +110,11 @@ fn reference_proofs_round_trip_merge_and_prune() {
 
     let fewer = Claims::new([expected.iter().next().unwrap()]);
     let wrong_key = Claims::new([
-        (B256::ZERO, signatures[0].1),
+        (PublicKey::ZERO, signatures[0].1),
         (signatures[1].0, signatures[1].1),
     ]);
     let wrong_message = Claims::new([
-        (signatures[0].0, B256::ZERO),
+        (signatures[0].0, Message::ZERO),
         (signatures[1].0, signatures[1].1),
     ]);
     for wrong in [Claims::default(), fewer, wrong_key, wrong_message] {
@@ -176,7 +176,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
     assert!(pruned.verify(&only_new));
     assert!(!pruned.verify(&retained));
 
-    let uncovered = Claims::new([(B256::ZERO, B256::ZERO)]);
+    let uncovered = Claims::new([(PublicKey::ZERO, Message::ZERO)]);
     let mut missing = Aggregator::default();
     missing.add_child(pruned).unwrap();
     assert!(matches!(

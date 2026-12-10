@@ -1,10 +1,11 @@
 module
 public import RustCrypto.Wots.Encoding.CounterBytes
-public import RustCrypto.Wots.Encoding.EncodingBridge
+public import RustCrypto.Wots.Encoding.CounterBridge
+public import RustCrypto.Wots.Prf
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsRecover
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.ClimbBridge RustCrypto.ForsRead
+open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.AddressBridge
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
@@ -19,54 +20,65 @@ theorem counterBytes_val (bytes : List U8) (hroom : 4 ≤ bytes.length) : (count
     simp only [counterBytes,Aeneas.Std.Array.from_val,List.getElem_ofFn,List.getElem_take]
     rw [getElem!_pos bytes i (by simp only [List.length_take] at hother; omega)]
 
-def nativeCounter (bytes : List U8) : UInt32 := UInt32.ofBitVec (core.num.U32.from_be_bytes (counterBytes bytes)).bv
+def accepted (code : Node) : Option (List Nat) :=
+  if Codeword.sumPrefix (Codeword.expectedDigits code) 36 = 340
+  then some ((Codeword.expectedDigits code).val.map UScalar.val) else none
 
-def encoding (bytes : List U8) (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (message : Node) :
-    Option EthLib.Cryptography.Sphincs.Codeword :=
-  EthLib.Cryptography.Sphincs.encode EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key (nativeNode message) (nativeCounter bytes)
+def encoding (bytes : List U8) (seed : Node) (layer tree leaf : Nat) (message : Node) : Option (List Nat) :=
+  let ds := Sphincs.digits (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf (nativeNode message)
+    ((bytes.take 4).map (fun b => UInt8.ofBitVec b.bv))
+  if ds.sum = Sphincs.targetSum then some ds else none
 
-def expectedLeaf (bytes : List U8) (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (message : Node) :
-    Option EthLib.Cryptography.Sphincs.Digest :=
-  if 1028 ≤ bytes.length then EthLib.Cryptography.Sphincs.otsLeaf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key
-    (nativeNode message) (nativeCounter bytes) (nativeValues (bytes.drop 4)) else none
+def expectedLeaf (bytes : List U8) (seed : Node) (layer tree leaf : Nat) (message : Node) : Option Sphincs.Bytes :=
+  if 652 ≤ bytes.length then (encoding bytes seed layer tree leaf message).map fun word =>
+    Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
+      (Sphincs.address layer tree Sphincs.AddressType.wotsPublicKey leaf)
+      (List.ofFn (endVector (bytes.drop 4) word seed layer tree leaf)).flatten
+  else none
 
-def consumed (unit : Nat) (bytes : List U8) (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (message : Node) : Nat :=
-  if bytes.length < 4 then 0
-  else if (encoding bytes seed key message).isNone then 4
-  else if 1028 ≤ bytes.length then 1028 else 4+unit*((bytes.length-4)/unit)
+def consumed (bytes : List U8) (seed : Node) (layer tree leaf : Nat) (message : Node) : Nat :=
+  if bytes.length < 4 then 0 else if (encoding bytes seed layer tree leaf message).isNone then 4
+  else 4 + 18 * min 36 ((bytes.length-4)/18)
 
-theorem encoded_raw_native (address : Address) (counter : Aeneas.Std.Array U8 4#usize) (message seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsEnc key).toList) :
-    nativeNode (CounterSearch.encoded (address.val.take 48) message counter) =
-      EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (EthLib.Cryptography.Sphincs.adrsEnc key)
-        (EthLib.Base.packBytes (nativeNode message) ++ EthLib.Base.packBytes
-          (EthLib.Cryptography.Sphincs.toByte EthLib.Cryptography.Sphincs.Constants.COUNTER_LEN
-            (UInt32.ofBitVec (core.num.U32.from_be_bytes counter).bv).toNat)) := by
-  have h := encoded_native (address.val.take 48) message (core.num.U32.from_be_bytes counter) (nativeNode seed) key hprefix
-  simpa only [counter_bytes_roundtrip] using h
-
-@[step] theorem encode_counter_spec (address : Address) (counter : Aeneas.Std.Array U8 4#usize) (message seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsEnc key).toList) :
-    lean_sphincs.hash.HashContext.encode address message counter ⦃ out =>
-      EthLib.Cryptography.Sphincs.codeword? (nativeNode out.1) =
-        EthLib.Cryptography.Sphincs.encode EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key (nativeNode message)
-          (UInt32.ofBitVec (core.num.U32.from_be_bytes counter).bv) ∧ out.2.val.take 48 = address.val.take 48 ⦄ := by
-  apply WP.spec_mono (CounterSearch.encode_node_spec address message counter)
+@[step] theorem encode_counter_spec (address : Address) (bytes : List U8) (message seed : Node) (layer tree leaf : Nat)
+    (hroom : 4 ≤ bytes.length) (hprefix : (address.val.take 40).map (fun b => UInt8.ofBitVec b.bv) =
+      nativeNode seed ++ Sphincs.address layer tree Sphincs.AddressType.encoding leaf) :
+    lean_sphincs.hash.HashContext.encode address message (counterBytes bytes) ⦃ out =>
+      accepted out.1 = encoding bytes seed layer tree leaf message ∧ out.2.val.take 40 = address.val.take 40 ⦄ := by
+  apply WP.spec_mono (CounterSearch.encode_node_spec address message (counterBytes bytes))
   rintro ⟨code,next⟩ ⟨hcode,hnext⟩
-  constructor
-  · rw [hcode,encoded_raw_native address counter message seed key hprefix]
-    rfl
-  · exact hnext
+  refine ⟨?_,hnext⟩
+  let counter := core.num.U32.from_be_bytes (counterBytes bytes)
+  have ha := accept_statement (address.val.take 40) message counter (nativeNode seed) layer tree leaf hprefix
+  have hc : core.num.U32.to_be_bytes counter = counterBytes bytes := counter_bytes_roundtrip _
+  rw [←be32 counter,hc,native_list,counterBytes_val bytes hroom] at ha
+  unfold CounterSearch.accept at ha
+  rw [hc,←hcode] at ha
+  unfold accepted encoding
+  by_cases hs : Codeword.sumPrefix (Codeword.expectedDigits code) 36 = 340 <;>
+    simpa only [hs,ite_true,ite_false,Option.map_some,Option.map_none,digitValues] using ha
 
 @[step] theorem codeword_native_spec (code : Node) : lean_sphincs.wots.codeword code ⦃ out =>
-    out.map (fun digits => digits.val.map UScalar.val) =
-      (EthLib.Cryptography.Sphincs.codeword? (nativeNode code)).map (fun word => word.toList.map Fin.val) ⦄ := by
-  apply WP.spec_mono (RustCrypto.Codeword.codeword_ethlib_spec code)
+    out.map (fun ds => ds.val.map UScalar.val) = accepted code ⦄ := by
+  apply WP.spec_mono (Codeword.codeword_spec code)
   intro out hout
-  simpa only [digest_adapter] using hout
+  rw [hout,accepted]
+  split <;> rfl
+
+theorem expectedLeaf_full (bytes : List U8) (seed : Node) (layer tree leaf : Nat) (message : Node)
+    (h : 652 ≤ bytes.length) :
+    expectedLeaf bytes seed layer tree leaf message = Sphincs.wotsPublicKeyFromSignature (m := Id)
+      LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf (nativeNode message)
+        ((bytes.take 652).map (fun b => UInt8.ofBitVec b.bv)) := by
+  rw [expectedLeaf,ite_eq_left h]
+  unfold Sphincs.wotsPublicKeyFromSignature encoding
+  simp only [←List.map_take,List.take_take,show min 4 652 = 4 by decide,←List.map_drop,List.drop_take,
+    Bind.bind,Pure.pure]
+  split
+  · rename_i hsum
+    simp only [ite_eq_right (not_not_intro hsum),Functor.map]
+    rw [canonical_ends (bytes.drop 4) seed layer tree leaf _ (by simp; omega)]
+    rfl
+  · simp
 
 end RustCrypto.WotsRecover

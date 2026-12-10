@@ -16,7 +16,7 @@ pub use mutations::{check_mutated_fixture, check_wire};
 pub use oracle::{Failure, check_verification, reference_verify};
 
 /// Exact comparison revision; keep synchronized with Cargo.toml.
-pub const REFERENCE_REVISION: &str = "f7ba4999ae523b94c8d0969b32762c3effea4cbd";
+pub const REFERENCE_REVISION: &str = "c61a17c4349fc810cb3715cf6d7ae71a871da365";
 
 /// Hashing backend selected for the implementation under test.
 pub const fn backend() -> &'static str {

@@ -1,6 +1,4 @@
 //! Publication harness. Discovery never generates keys or starts measurements.
-#[cfg(feature = "experimental-simd")]
-mod batched;
 #[path = "suite/fixtures.rs"]
 mod fixtures;
 mod reference;
@@ -21,11 +19,11 @@ use std::{
 };
 
 const HASH_SIZES: [usize; 14] = [
-    0, 32, 44, 64, 68, 80, 84, 93, 135, 136, 137, 432, 1072, 4096,
+    0, 32, 58, 62, 72, 76, 128, 132, 135, 136, 137, 328, 688, 4096,
 ];
-type VerifyFn = fn(&B256, &B256, &[u8]) -> bool;
-type SignFn = fn(&B256, &B256) -> lean_sphincs::Signature;
-type KeyFn = fn(&B256) -> B256;
+type VerifyFn = fn(&lean_sphincs::PublicKey, &lean_sphincs::Message, &[u8]) -> bool;
+type SignFn = fn(&B256, &lean_sphincs::Message) -> lean_sphincs::Signature;
+type KeyFn = fn(&B256) -> lean_sphincs::PublicKey;
 
 #[derive(Serialize)]
 struct Build {
@@ -76,11 +74,13 @@ fn build() -> Build {
         },
         wots_batch_lanes: if cfg!(all(target_arch = "x86_64", target_feature = "avx2")) {
             4
+        } else if cfg!(all(target_arch = "x86_64", target_feature = "sse2")) {
+            2
         } else {
             1
         },
-        reference_batch_lanes: reference_keccak::LANES,
-        experimental_adapter: cfg!(feature = "experimental-simd"),
+        reference_batch_lanes: reference_keccak::lanes(),
+        experimental_adapter: false,
     }
 }
 
@@ -146,7 +146,7 @@ impl Options {
                 }
                 "--help" => {
                     println!(
-                        "matrix --describe | --run --samples N --sample-ms N --warmup-ms N --seed N --extra-cases N --groups macro,batched,reject,hash --per-fixture --json FILE --corpus-json FILE --wait-for-start"
+                        "matrix --describe | --run --samples N --sample-ms N --warmup-ms N --seed N --extra-cases N --groups macro,reject,hash --per-fixture --json FILE --corpus-json FILE --wait-for-start"
                     );
                     std::process::exit(0);
                 }
@@ -161,14 +161,12 @@ impl Options {
             return Err("invalid sampling or corpus bounds".into());
         }
         if result.groups.is_empty()
-            || result.groups.iter().any(|g| {
-                !["direct", "macro", "batched", "reject", "hash", "ecrecover"].contains(&g.as_str())
-            })
+            || result
+                .groups
+                .iter()
+                .any(|g| !["direct", "macro", "reject", "hash", "ecrecover"].contains(&g.as_str()))
         {
-            return Err("groups must be direct,macro,batched,reject,hash or ecrecover".into());
-        }
-        if result.includes("batched") && !cfg!(feature = "experimental-simd") {
-            return Err("batched requires the experimental-simd benchmark feature".into());
+            return Err("groups must be direct,macro,reject,hash or ecrecover".into());
         }
         Ok(result)
     }
@@ -186,7 +184,7 @@ fn add<'a>(cases: &mut Vec<Case<'a>>, name: String, items: u64, operation: impl 
     });
 }
 
-fn native_sign(seed: &B256, message: &B256) -> lean_sphincs::Signature {
+fn native_sign(seed: &B256, message: &lean_sphincs::Message) -> lean_sphincs::Signature {
     lean_sphincs::sign(seed, message).expect("validated signing input")
 }
 
@@ -242,38 +240,6 @@ fn cases<'a>(fixtures: &'a Fixtures, options: &Options) -> Vec<Case<'a>> {
             let input = &fixtures.inputs[i % fixtures.inputs.len()];
             black_box(reference_sphincs::key_gen(black_box(&input.seed.0)));
         });
-    }
-    #[cfg(feature = "experimental-simd")]
-    if options.includes("batched") {
-        add(
-            &mut cases,
-            "macro/batched/verify_wire/mixed".into(),
-            1,
-            move |i| {
-                let input = &fixtures.inputs[i % fixtures.inputs.len()];
-                black_box(batched::verify(
-                    black_box(&input.key),
-                    black_box(&input.message),
-                    black_box(input.signature.as_slice()),
-                ));
-            },
-        );
-        add(&mut cases, "macro/batched/sign/mixed".into(), 1, move |i| {
-            let input = &fixtures.inputs[i % fixtures.inputs.len()];
-            black_box(batched::sign(
-                black_box(&input.seed),
-                black_box(&input.message),
-            ));
-        });
-        add(
-            &mut cases,
-            "macro/batched/key_gen/mixed".into(),
-            1,
-            move |i| {
-                let input = &fixtures.inputs[i % fixtures.inputs.len()];
-                black_box(batched::key_gen(black_box(&input.seed)));
-            },
-        );
     }
     if options.includes("macro") {
         let scopes: Vec<_> = std::iter::once(("mixed".to_owned(), None))
@@ -390,7 +356,7 @@ fn cases<'a>(fixtures: &'a Fixtures, options: &Options) -> Vec<Case<'a>> {
                 "truncated",
                 &first.key,
                 &first.message,
-                &first.signature[..7739],
+                &first.signature[..first.signature.len() - 1],
             ),
             (
                 "overlong",
@@ -433,7 +399,7 @@ fn cases<'a>(fixtures: &'a Fixtures, options: &Options) -> Vec<Case<'a>> {
             add(&mut cases, format!("hash/reference/{size}"), 1, move |_| {
                 black_box(reference_keccak::hash(black_box(&reference)));
             });
-            let lanes = reference_keccak::LANES;
+            let lanes = reference_keccak::lanes();
             let batch = input.repeat(lanes);
             let mut output = vec![0; lanes * 32];
             reference_keccak::hash_many(&batch, size, &mut output);
@@ -505,7 +471,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             serde_json::to_string_pretty(&serde_json::json!({
                 "schema_version": 1, "build": build(), "hash_sizes": HASH_SIZES,
                 "macro_cases": if options.per_fixture { 29 } else { 8 },
-                "batched_cases": if cfg!(feature = "experimental-simd") { 3 } else { 0 },
+                "batched_cases": 0,
                 "direct_cases": 6,
                 "reject_cases": 16, "hash_cases": 42, "ecrecover_cases": 1
             }))?
@@ -526,28 +492,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     let fixtures = Fixtures::new(options.extra_cases);
-    #[cfg(feature = "experimental-simd")]
-    if options.includes("batched") {
-        for input in &fixtures.inputs {
-            assert_eq!(
-                batched::key_gen(&input.seed),
-                input.key,
-                "batched key: {}",
-                input.name
-            );
-            assert_eq!(
-                batched::sign(&input.seed, &input.message),
-                input.signature,
-                "batched signature: {}",
-                input.name
-            );
-            assert!(
-                batched::verify(&input.key, &input.message, input.signature.as_slice()),
-                "batched verify: {}",
-                input.name
-            );
-        }
-    }
     if let Some(path) = &options.corpus {
         let corpus: Vec<_> = fixtures.inputs.iter().map(|v| serde_json::json!({
             "name": v.name, "seed": format!("{:#x}", v.seed), "message": format!("{:#x}", v.message),

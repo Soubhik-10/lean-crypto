@@ -9,12 +9,12 @@ use self::std::{
     vec::Vec,
 };
 use crate::{
-    fors,
+    Message, Node, PublicKey, fors,
     hash::{HashContext, message_digest},
     signature::Reader,
     tree,
 };
-use alloy_primitives::{B128, B256, hex};
+use alloy_primitives::{B256, hex};
 use serde_json::json;
 
 struct Corpus {
@@ -46,7 +46,7 @@ impl Corpus {
 fn bytes(value: impl AsRef<[u8]>) -> String {
     format!("0x{}", hex::encode(value))
 }
-fn context(key: &B256, layer: u32, tree: u64) -> HashContext {
+fn context(key: &PublicKey, layer: u32, tree: u64) -> HashContext {
     let mut address = HashContext::new(key);
     address.set_tree(layer, tree);
     address
@@ -68,15 +68,15 @@ fn export_lean_components() {
         root,
         cases: Vec::new(),
     };
-    let key = B256::new(core::array::from_fn(|i| (i * 7 + 3) as u8));
+    let key = PublicKey::new(core::array::from_fn(|i| (i * 7 + 3) as u8));
     let seed = B256::new(core::array::from_fn(|i| (i * 37 + 11) as u8));
-    let message = B128::new(core::array::from_fn(|i| (i * 13 + 5) as u8));
+    let message = Node::new(core::array::from_fn(|i| (i * 13 + 5) as u8));
 
-    // Digest indices at 8-, 16- and 26-bit boundaries are exercised independently
-    // below. Real message-digest outputs also check both Keccak calls and byte order.
+    // Digest indices at 5-, 10- and 28-bit boundaries are exercised independently
+    // below. Real message-digest outputs also check the framed Keccak input and byte order.
     for pattern in [0u8, 1, 0x7f, 0x80, 0xff] {
-        let msg = B256::repeat_byte(pattern);
-        let rho = [pattern; 16];
+        let msg = Message::repeat_byte(pattern);
+        let rho = [pattern; 18];
         let digest = message_digest(&key, &msg, &rho);
         corpus.add(
             "digest",
@@ -92,19 +92,19 @@ fn export_lean_components() {
     for index in [
         0u32,
         1,
-        254,
-        255,
-        256,
-        257,
-        65535,
-        65536,
-        65537,
-        (1 << 26) - 2,
-        (1 << 26) - 1,
+        30,
+        31,
+        32,
+        33,
+        1023,
+        1024,
+        1025,
+        (1 << 28) - 2,
+        (1 << 28) - 1,
     ] {
         let mut remaining = u64::from(index);
         let mut result = Vec::new();
-        for height in [8, 8, 10] {
+        for height in crate::params::LAYER_HEIGHTS {
             let leaf = crate::params::take_layer(&mut remaining, height);
             result.push(format!("{leaf},{remaining}"));
         }
@@ -115,13 +115,15 @@ fn export_lean_components() {
             Some(result.join(";")),
         );
     }
-    // Sum 127/128/129, the extreme digits, byte order and every two-bit position.
-    let mut codes = vec![B128::ZERO, B128::repeat_byte(0xff), B128::repeat_byte(0xaa)];
-    for position in 0..64 {
-        for digit in [0u8, 1, 3] {
-            let mut code = B128::repeat_byte(0xaa);
-            let shift = 6 - 2 * (position % 4);
-            code[position / 4] = (code[position / 4] & !(3 << shift)) | (digit << shift);
+    // Two 0xdd bytes and sixteen 0x99 bytes give a digit sum of 340.
+    let mut near_target = Node::repeat_byte(0x99);
+    near_target[..2].fill(0xdd);
+    let mut codes = vec![Node::ZERO, Node::repeat_byte(0xff), near_target];
+    for position in 0..crate::params::WOTS_CHAINS {
+        for digit in [0u8, 8, 10, 15] {
+            let mut code = near_target;
+            let shift = 4 - 4 * (position % 2);
+            code[position / 2] = (code[position / 2] & !(15 << shift)) | (digit << shift);
             codes.push(code);
         }
     }
@@ -134,13 +136,15 @@ fn export_lean_components() {
         );
     }
     // Valid encodings chosen using the production decoder. Check scalar tails of
-    // lengths 0..3 at every step in the 16-chain AVX2 window, and all digit values.
-    let (layer, tree, leaf) = (0, (1u64 << 18) - 1, 255);
+    // lengths 0..3 in four-lane recovery, and check all digit values.
+    let (layer, tree, leaf) = (0, (1u64 << 23) - 1, 31);
     let mut address = context(&key, layer, tree);
     address.set_domain(7, leaf);
-    let chains: Vec<u8> = (0..1024).map(|i| (i * 29 + 17) as u8).collect();
+    let chains: Vec<u8> = (0..crate::params::WOTS_BYTES - 4)
+        .map(|i| (i * 29 + 17) as u8)
+        .collect();
     let mut tails = [false; 4];
-    let mut digits_seen = [false; 4];
+    let mut digits_seen = [false; 16];
     let mut accepted = 0;
     let mut first_counter = None;
     for counter in 0u32..2000000 {
@@ -152,9 +156,13 @@ fn export_lean_components() {
         for &digit in &digits {
             digits_seen[digit as usize] = true;
         }
-        for window in digits.chunks_exact(16) {
-            for step in 0..3 {
-                tails[window.iter().filter(|&&d| d <= step).count() % 4] = true;
+        let mut pending = 0;
+        for step in 0..crate::params::CHAIN_END {
+            let active = digits.iter().filter(|&&d| d <= step).count();
+            pending = (pending + active) % tails.len();
+            if active < tails.len() || step + 1 == crate::params::CHAIN_END {
+                tails[pending] = true;
+                pending = 0;
             }
         }
         let mut signature = counter.to_be_bytes().to_vec();
@@ -211,9 +219,9 @@ fn export_lean_components() {
     for (layer, tree, leaf) in [
         (0, 0, 0),
         (1, 0, 0),
-        (1, 1023, 255),
+        (1, (1 << 18) - 1, 31),
         (2, 0, 0),
-        (2, 0, 1023),
+        (2, 0, (1 << 18) - 1),
     ] {
         let mut address = context(&key, layer, tree);
         address.set_domain(7, leaf);
@@ -248,7 +256,7 @@ fn export_lean_components() {
     // exhaustion and least-counter behavior without assuming that signing succeeds.
     let first = u64::from(first_counter.unwrap());
     for limit in [0, 1, first, first + 1, 1u64 << 32] {
-        let mut output = [0; 1028];
+        let mut output = [0; crate::params::WOTS_BYTES];
         let result = super::sign(
             &mut context(&key, layer, tree),
             &seed,
@@ -273,14 +281,14 @@ fn export_lean_components() {
         );
     }
     for pattern in [0u8, 0xff, 0x55, 0xaa] {
-        for index in [0u32, 1, 255, 256, 65535, 65536, (1 << 26) - 1] {
-            let mut digest = [pattern; 34];
-            let tree_index = index >> 8;
-            digest[30] = (tree_index >> 16) as u8;
-            digest[31] = (tree_index >> 8) as u8;
-            digest[32] = tree_index as u8;
-            digest[33] = index as u8;
-            let opening: Vec<u8> = (0..4224)
+        for index in [0u32, 1, 255, 256, 65535, 65536, (1 << 28) - 1] {
+            let mut digest = [pattern; crate::params::DIGEST_BYTES];
+            let tree_index = index >> 5;
+            digest[20] = (tree_index >> 16) as u8;
+            digest[21] = (tree_index >> 8) as u8;
+            digest[22] = tree_index as u8;
+            digest[23] = index as u8;
+            let opening: Vec<u8> = (0..crate::params::FORS_BYTES)
                 .map(|i| (i * 11 + pattern as usize) as u8)
                 .collect();
             let mut reader = Reader::new(&opening);
@@ -288,7 +296,7 @@ fn export_lean_components() {
                 &mut context(&key, 0, u64::from(tree_index)),
                 &mut reader,
                 &digest,
-                index & 255,
+                index & 31,
             );
             assert!(reader.is_empty());
             corpus.add(
@@ -303,9 +311,9 @@ fn export_lean_components() {
             );
         }
     }
-    for height in [0u32, 1, 8, 10] {
+    for height in [0u32, 1, 5, 10, 18] {
         for position in [0u32, 1, 255, 256, 1023, 24575] {
-            let path: Vec<u8> = (0..height as usize * 16)
+            let path: Vec<u8> = (0..height as usize * 18)
                 .map(|i| (i * 17 + 9) as u8)
                 .collect();
             let mut address = context(&key, 2, 0);
@@ -331,6 +339,36 @@ fn export_lean_components() {
             );
         }
     }
-    fs::write(corpus.root.join("components.json"),serde_json::to_vec_pretty(&json!({"schema_version":1,"cases":corpus.cases,"wots_scalar_tail_lengths":[0,1,2,3],"wots_digits":[0,1,2,3]})).unwrap()).unwrap();
+    fs::write(corpus.root.join("components.json"),serde_json::to_vec_pretty(&json!({"schema_version":1,"cases":corpus.cases,"wots_scalar_tail_lengths":[0,1,2,3],"wots_digits":(0..=crate::params::CHAIN_END).collect::<Vec<_>>()})).unwrap()).unwrap();
     std::println!("Exported {} production component cases", corpus.cases.len());
+}
+
+#[test]
+fn partial_groups_match_individual_chains() {
+    use crate::hash::VERIFY_BATCH_WIDTH;
+    use crate::params::{CHAIN_END, WOTS_CHAINS};
+
+    let mut address = context(&PublicKey::ZERO, 1, 7);
+    let nodes = core::array::from_fn(|i| Node::repeat_byte(i as u8));
+    for early in 0..=VERIFY_BATCH_WIDTH + 1 {
+        for start in [1, 7, CHAIN_END - 1] {
+            let digits = core::array::from_fn(|i| {
+                if i * 5 % WOTS_CHAINS < early {
+                    0
+                } else if i % 3 == 0 {
+                    start
+                } else {
+                    CHAIN_END
+                }
+            });
+            let mut lanes = core::array::from_fn(|_| address.clone());
+            let expected = core::array::from_fn(|i| {
+                super::walk_chain(&mut address, i as u32, digits[i], CHAIN_END, nodes[i])
+            });
+            assert_eq!(
+                super::recover_window(&mut address, &mut lanes, &digits, nodes),
+                expected
+            );
+        }
+    }
 }

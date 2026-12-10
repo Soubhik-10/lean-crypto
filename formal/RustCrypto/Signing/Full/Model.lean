@@ -1,70 +1,109 @@
 module
-public import RustCrypto.Signing.Full.Path
-public import RustCrypto.Signing.Full.Constants
-public import RustCrypto.Verification.Message.Full
-public import RustCrypto.Verification.Message.IndexMachine
-public import RustCrypto.Fors.Signing.Full
+public import Implementation.Algorithms
+public import RustCrypto.Hash.AddressBridge
+public import LeanSphincs.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.FullSign
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 700000
-set_option maxRecDepth 8192
+open Sphincs RustCrypto.AddressBridge
+local notation "π" => LeanVM.Semantics.keccakF1600
 
-def stages : List EthLib.Cryptography.Sphincs.Layer := [.bottom,.middle,.top]
+inductive Failure where
+  | randomizer
+  | counter (layer : Nat)
+deriving DecidableEq
 
-@[irreducible] def nextMessage (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) (message : EthLib.Cryptography.Sphincs.Digest) : EthLib.Cryptography.Sphincs.Digest :=
-  if key.layer = .top then message else EthLib.Cryptography.Sphincs.treeRoot EthLib.Cryptography.Sphincs.hashId
-    (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret))
-    key.layer key.tree
+def nativeResult : core.result.Result (Aeneas.Std.Array U8 5646#usize) lean_sphincs.signing.SignError → Except Failure Bytes
+  | .Ok bytes => .ok (native bytes).toList
+  | .Err .RandomizerExhausted => .error .randomizer
+  | .Err (.CounterExhausted layer) => .error (.counter layer.val)
 
-/-- Canonical bounded signing of the remaining layers, with the first exhausted layer as the error. -/
-def runStages (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index limit : Nat) :
-    List EthLib.Cryptography.Sphincs.Layer → EthLib.Cryptography.Sphincs.Digest → List UInt8 → Except Nat (List UInt8)
-  | [],_,written => .ok written
-  | layer::rest,message,written =>
-    let key := EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index
-    match EthLib.Cryptography.Sphincs.Internal.findCounter EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key message 0 limit with
-    | none => .error layer.toNat
-    | some choice => runStages seed secret index limit rest (nextMessage seed secret key message)
-        (written ++ wotsBytes seed secret key choice ++ pathBytes seed secret key)
+/-- The release constructs the authentication path only after finding the WOTS counter. -/
+def layerWithLimit (key : SigningKey) (idx layer : Nat) (message : Bytes) (limit : Nat) : Option (Bytes × Bytes) := do
+  let (tree, leaf) := position idx layer
+  let wots ← Implementation.wotsSignWithLimit π key.publicSeed key.seed layer tree leaf message limit
+  if layer < topLayer then
+    let height := layerHeights.getD layer 0
+    let leaves := (List.range (2^height)).mapM (m := Id) fun j =>
+      wotsPublicKey (m := Id) π key.publicSeed key.seed layer tree j
+    let levels := merkleLevels (m := Id) (treeNode π key.publicSeed layer tree) height leaves
+    let path := (List.range height).map fun z => (levels.getD z []).getD ((leaf / 2^z).xor 1) []
+    return (wots ++ path.flatten,(levels.getD height []).getD 0 [])
+  else
+    let path := (List.range key.keptHeight).map fun z => (key.kept.getD z []).getD ((leaf / 2^z).xor 1) []
+    return (wots ++ path.flatten ++ key.surrogates.flatten,key.root)
 
-def nativeResult : core.result.Result (Aeneas.Std.Array U8 7740#usize) lean_sphincs.signing.SignError → Except Nat (List UInt8)
-  | .Ok bytes => .ok (nativeBytes bytes.val)
-  | .Err (.CounterExhausted layer) => .error layer.val
+theorem release_layer (key : SigningKey) (idx layer : Nat) (msg : Bytes) :
+    layerWithLimit key idx layer msg attemptLimit = signLayer (m := Id) π key idx layer msg := by
+  unfold layerWithLimit signLayer
+  simp only [Implementation.wotsSignWithLimit_default,Bind.bind,Pure.pure]
+  cases wotsSign (m := Id) π key.publicSeed key.seed layer (position idx layer).1 (position idx layer).2 msg with
+  | none => rfl
+  | some bytes => rfl
 
-@[irreducible] def initialBytes (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) (rho : Node) : List UInt8 :=
-  (nativeNode rho).toList ++ (EthLib.Cryptography.Sphincs.encodeFors (ForsSigning.canonicalSign seed secret index digest).1).data.toList
+def runStages (key : SigningKey) (idx limit : Nat) : List Nat → Bytes → Bytes → Except Failure Bytes
+  | [], _, written => .ok written
+  | layer :: layers, node, written => do
+    let some (sig,next) := layerWithLimit key idx layer node limit | throw (.counter layer)
+    runStages key idx limit layers next (written ++ sig)
 
-@[irreducible] def signFromDigest (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (digest : Aeneas.Std.Array U8 34#usize) (rho : Node) (limit : Nat) : Except Nat (List UInt8) :=
-  let index := EthLib.Cryptography.Sphincs.digestIndex (ForsDigest.nativeDigest digest)
-  runStages seed secret index limit stages (ForsSigning.canonicalSign seed secret index digest).2
-    (initialBytes seed secret index digest rho)
+theorem runStages_three (key : SigningKey) (idx limit : Nat) (node written : Bytes) :
+    runStages key idx limit [0,1,2] node written = (do
+      let some (a,n0) := layerWithLimit key idx 0 node limit | throw (.counter 0)
+      let some (b,n1) := layerWithLimit key idx 1 n0 limit | throw (.counter 1)
+      let some (c,_) := layerWithLimit key idx 2 n1 limit | throw (.counter 2)
+      return written ++ a ++ b ++ c) := by
+  cases h : layerWithLimit key idx 0 node limit with
+  | none => simp [runStages,h]
+  | some a =>
+    rcases a with ⟨a,n0⟩
+    cases h1 : layerWithLimit key idx 1 n0 limit with
+    | none => simp [runStages,h,h1]
+    | some b =>
+      rcases b with ⟨b,n1⟩
+      cases h2 : layerWithLimit key idx 2 n1 limit <;> simp [runStages,h,h1,h2,List.append_assoc,Pure.pure,Except.pure]
 
-theorem run_stages_nil (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index limit : Nat)
-    (message : EthLib.Cryptography.Sphincs.Digest) (written : List UInt8) :
-    runStages seed secret index limit [] message written = .ok written := rfl
+def signFromKey (key : SigningKey) (message : HashSig.Message) (limit : Nat) : Except Failure Bytes := do
+  let raw := message.bytes.toList
+  let initial := (keccak (m := Id) π (key.prfKey ++ key.publicSeed ++ messageFrame ++ raw)).take valueBytes
+  let some (rho,idx,indices) := randomizer (m := Id) π key raw limit (toNat initial) | throw .randomizer
+  let (tree,leaf) := position idx 0
+  let (node,fors) := forsSign (m := Id) π key.publicSeed key.seed tree leaf indices
+  let some (a,n0) := layerWithLimit key idx 0 node limit | throw (.counter 0)
+  let some (b,n1) := layerWithLimit key idx 1 n0 limit | throw (.counter 1)
+  let some (c,_) := layerWithLimit key idx 2 n1 limit | throw (.counter 2)
+  return rho ++ fors ++ a ++ b ++ c
 
-theorem initial_bytes_length (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) (rho : Node) :
-    (initialBytes seed secret index digest rho).length = 4240 := by
-  unfold initialBytes
-  simp only [List.length_append,Vector.length_toList]
-  have hfors : (EthLib.Cryptography.Sphincs.encodeFors (ForsSigning.canonicalSign seed secret index digest).1).data.toList.length = 4224 := by
-    simp [EthLib.Cryptography.Sphincs.encodeFors,EthLib.Base.packBytes,EthLib.Cryptography.Sphincs.Constants.FORS_TREES,
-      EthLib.Cryptography.Sphincs.Constants.FORS_HEIGHT,EthLib.Cryptography.Sphincs.Constants.TREE_OPENING_SIZE,
-      EthLib.Cryptography.Sphincs.Constants.N]
-  rw [hfors]
-  rfl
+def signBounded (secret : Sphincs.SecretKey) (message : HashSig.Message) (limit : Nat) : Except Failure Bytes :=
+  signFromKey (Sphincs.keygen (m := Id) π secret).2 message limit
 
-theorem stage_list (layer : EthLib.Cryptography.Sphincs.Layer) :
-    stages.drop layer.toNat = layer :: stages.drop (layer.toNat+1) := by cases layer <;> rfl
+attribute [local irreducible] Sphincs.randomizer Sphincs.forsSign Sphincs.signLayer Sphincs.keccak Sphincs.position
 
-theorem stage_next_offset (layer : EthLib.Cryptography.Sphincs.Layer) :
-    offset layer+1028+16*layer.height = if layer = .top then 7740 else offset (if layer = .bottom then .middle else .top) := by
-  cases layer <;> decide
+set_option maxHeartbeats 2000000 in
+theorem default_release (key : SigningKey) (message : HashSig.Message) :
+    (signFromKey key message attemptLimit).toOption = Sphincs.signBytes (m := Id) π key message.bytes.toList := by
+  unfold signFromKey Sphincs.signBytes
+  simp only [Vector.length_toList,ne_eq,not_true_eq_false,ite_false,release_layer,Bind.bind,Pure.pure]
+  let raw := message.bytes.toList
+  let initial := (keccak (m := Id) π (key.prfKey ++ key.publicSeed ++ messageFrame ++ raw)).take valueBytes
+  cases hr : randomizer (m := Id) π key raw attemptLimit (toNat initial) with
+  | none => rfl
+  | some found =>
+    obtain ⟨rho,idx,indices⟩ := found
+    dsimp only
+    cases hf : forsSign (m := Id) π key.publicSeed key.seed (position idx 0).1 (position idx 0).2 indices with
+    | mk node fors =>
+      dsimp only
+      cases h0 : signLayer (m := Id) π key idx 0 node with
+      | none => rfl
+      | some p =>
+        obtain ⟨s0,n0⟩ := p
+        dsimp only
+        cases h1 : signLayer (m := Id) π key idx 1 n0 with
+        | none => rfl
+        | some p =>
+          obtain ⟨s1,n1⟩ := p
+          dsimp only
+          cases h2 : signLayer (m := Id) π key idx 2 n1 <;> rfl
 
 end RustCrypto.FullSign

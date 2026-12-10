@@ -1,5 +1,5 @@
 module
-public import RustCrypto.Common.OrderedVector
+public import Implementation.Algorithms
 @[expose] public section
 namespace RustCrypto.OrderedPrefix
 set_option maxHeartbeats 2000000

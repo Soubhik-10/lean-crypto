@@ -139,7 +139,7 @@ jq --argjson cpu "$EXPECTED_CPU" '.jobs|=map(select(.id=="baseline-portable-k256
  .cpu=$cpu|.profile.samples=5|.profile.passes=1|.cooldown_seconds=0' "$TEST_DIR/plan.json" >"$TEST_PLAN"
 snapshot=$(source_snapshot)
 jq -n --argjson source "$snapshot" --slurpfile plan "$TEST_PLAN" --arg binary "$TEST_DIR/fake-matrix" --arg hash "$(digest "$TEST_DIR/fake-matrix")" '
- {schema_version:2,source:$source,rustc:"rustc synthetic",jobs:{"baseline-portable-k256":{
+ {schema_version:2,source:$source,rustc:"rustc synthetic",metadata_padding:("x"*140000),jobs:{"baseline-portable-k256":{
  configuration:$plan[0].jobs[0],binary:$binary,binary_sha256:$hash,rustflags:["-C","target-cpu=x86-64"],
  build:{build:{keccak_backend:"portable",ecrecover:"k256",experimental_adapter:false}},
  resolved_cargo_features:[{name:"lean_sphincs",source:"git+https://example.invalid/source#synthetic",features:[]}],
@@ -158,7 +158,7 @@ bash "$TEST_DIR/session-driver" true >>"$TEST_DIR/session.out"
 jq -e '.finished_utc!=null and (.completed|length)==1' "$TEST_SESSION/session.json" >/dev/null
 bash "$HERE/run.sh" report --session "$TEST_SESSION" --bootstrap 100 >"$TEST_DIR/session-report.out"
 jq -e 'length==1 and .[0].median_ns==100 and .[0].samples==5' "$TEST_SESSION/summary.json" >/dev/null
-ok 'Completed sessions resume without executing again and produce reports'
+ok 'Large build metadata supports complete sessions, no-op resume and reports'
 raw=$TEST_SESSION/pass-01-baseline-portable-k256.json
 cp -- "$raw" "$TEST_DIR/raw-backup.json"
 printf '\n' >>"$raw"

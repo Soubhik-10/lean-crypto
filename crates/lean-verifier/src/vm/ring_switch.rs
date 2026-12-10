@@ -1,13 +1,12 @@
 //! Ring switching: the 64 slice claims a reduction leaves become one claim on the committed column.
 
+use super::VerifierError;
+use super::field::E;
+use super::layout::K_BITS;
+use super::multilinear::poly_eval;
+use super::transcript::Transcript;
+use super::whir::BATCH_GRINDING_BITS;
 use alloc::vec::Vec;
-
-use crate::vm::VerifierError;
-use crate::vm::field::{E, GEN, ONE, ZERO};
-use crate::vm::layout::K_BITS;
-use crate::vm::multilinear::poly_eval;
-use crate::vm::transcript::Transcript;
-use crate::vm::whir::BATCH_GRINDING_BITS;
 
 /// Phi's challenges come in two rows of this many: `f_p` then `g_b`.
 const RING_MAP_WIDTH: usize = 8;
@@ -19,7 +18,7 @@ fn frobenius_8(value: E, p: usize) -> E {
 
 /// The inner stage `Psi(v) = sum_b g_b v^(2^b)`; then `Phi(v) = sum_p f_p Psi(v)^(2^(8p))`.
 fn ring_psi(value: E, g: &[E]) -> E {
-    let mut psi = ZERO;
+    let mut psi = E::ZERO;
     let mut power = value;
     for &g_b in g {
         psi += g_b * power;
@@ -32,8 +31,8 @@ fn ring_psi(value: E, g: &[E]) -> E {
 /// slice takes `Psi` alone.
 fn ring_target(s: &[E], f: &[E], g: &[E]) -> E {
     let images: Vec<E> = s.iter().map(|&value| ring_psi(value, g)).collect();
-    let mut target = ZERO;
-    let mut z = GEN;
+    let mut target = E::ZERO;
+    let mut z = E::GEN;
     for p in (0..RING_MAP_WIDTH).rev() {
         z = frobenius_8(z, 1);
         target += f[p] * frobenius_8(poly_eval(&images, z), p);
@@ -58,12 +57,12 @@ fn ring_coefficients(f: &[E], g: &[E]) -> Vec<E> {
 /// `r_prime`: `sum_k c_k prod_n (1 + r_n^(2^k) + r'_n)`.
 fn ring_weight(r: &[E], r_prime: &[E], coefficients: &[E]) -> E {
     assert_eq!(r.len(), r_prime.len());
-    let mut total = ZERO;
+    let mut total = E::ZERO;
     let mut frobenius = r.to_vec();
     for &c in coefficients {
         let mut product = c;
         for (value, &challenge) in frobenius.iter_mut().zip(r_prime) {
-            product *= ONE + *value + challenge;
+            product *= E::ONE + *value + challenge;
             *value = value.square();
         }
         total += product;
@@ -77,7 +76,7 @@ fn ring_weight(r: &[E], r_prime: &[E], coefficients: &[E]) -> E {
 /// MLE-friendly weight `W(u) = Phi(eq(point, u))`. Returns the target and W as a closure.
 ///
 /// One grind covers the map's challenges and the stacked opening's batching challenge, drawn next.
-pub(crate) fn ring_switch(
+pub fn ring_switch(
     point: Vec<E>,
     s: &[E],
     transcript: &mut Transcript,
@@ -112,13 +111,15 @@ mod tests {
         let coefficients = ring_coefficients(f, g);
         let phi = |value: E| -> E {
             let psi = ring_psi(value, g);
-            E::sum((0..RING_MAP_WIDTH).map(|p| f[p] * frobenius_8(psi, p)))
+            (0..RING_MAP_WIDTH)
+                .map(|p| f[p] * frobenius_8(psi, p))
+                .sum()
         };
         let s: Vec<E> = (0..K_BITS).map(|_| next()).collect();
         let mut expanded = Vec::new();
         for &value in &s {
             let mut power = value;
-            let mut image = ZERO;
+            let mut image = E::ZERO;
             for &c in &coefficients {
                 image += c * power;
                 power = power.square();
@@ -126,6 +127,6 @@ mod tests {
             assert_eq!(phi(value), image);
             expanded.push(image);
         }
-        assert_eq!(ring_target(&s, f, g), poly_eval(&expanded, GEN));
+        assert_eq!(ring_target(&s, f, g), poly_eval(&expanded, E::GEN));
     }
 }

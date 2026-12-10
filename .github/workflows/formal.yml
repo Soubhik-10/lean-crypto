@@ -52,6 +52,7 @@ jobs:
       - name: Check the toolchain pin and forbid proof escapes
         run: |
           reference=formal/.cache/leanVM/formal
+          python3 -I scripts/check_sphincs_spec.py formal/.cache/leanVM
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -88,12 +89,12 @@ jobs:
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          python3 -I ../lake-build.py . Sphincs FORS FORS.Axioms signature-kat Implementation Implementation.Axioms implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
+          python3 -I ../lake-build.py . Sphincs LeanSphincs LeanSphincs.Axioms Implementation Implementation.Axioms native-kat implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
       - name: Check the end theorems' axiom footprint
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          theorems='Sphincs.leanSphincsStronglyUnforgeable FORS.Lifetimes.h26_layered_adversary FORS.h26_layered'
+          theorems='Sphincs.leanSphincsStronglyUnforgeable Sphincs.leanSphincsStronglyUnforgeableVcv'
           { echo 'import Sphincs'; for theorem in $theorems; do echo "#print axioms $theorem"; done; } > "$RUNNER_TEMP/axioms.lean"
           lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
           for theorem in $theorems; do
@@ -103,7 +104,7 @@ jobs:
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          lake env lean -DwarningAsError=true Implementation/Axioms.lean | tee "$RUNNER_TEMP/implementation-axioms.txt"
+          lake env lean -DwarningAsError=true --run Implementation/Axioms.lean | tee "$RUNNER_TEMP/implementation-axioms.txt"
       - name: Save the pinned proof build
         if: github.ref == 'refs/heads/main' && steps.lake-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -120,7 +121,7 @@ jobs:
           name: lean-sphincs-model
           include-hidden-files: true
           path: |
-            formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/signature-kat
+            formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/native-kat
             formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/implementation-kat
           if-no-files-found: error
           retention-days: 7
@@ -175,7 +176,7 @@ jobs:
             echo 'The AVX2 comparison requires an AVX2-capable runner.' >&2
             exit 1
           fi
-          chmod +x formal/.cache/bin/signature-kat formal/.cache/bin/implementation-kat
+          chmod +x formal/.cache/bin/native-kat formal/.cache/bin/implementation-kat
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: core-${{ matrix.cpu.name }}-${{ matrix.backend.name }}
@@ -187,8 +188,8 @@ jobs:
       - name: Compare every result with the Lean model
         run: |
           python3 -m unittest discover -s scripts -p test_run_formal.py
-          python3 scripts/run_formal.py formal/.cache/bin/signature-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log formal/.cache/comparison.log
-          python3 scripts/check_formal_rejection.py formal/.cache/bin/signature-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log-directory formal/.cache/rejection
+          python3 scripts/run_formal.py formal/.cache/bin/native-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log formal/.cache/comparison.log
+          python3 scripts/check_formal_rejection.py formal/.cache/bin/native-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log-directory formal/.cache/rejection
       - name: Save the replayable corpus and comparison log
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -204,7 +205,7 @@ jobs:
           retention-days: 30
 
   verifier-proofs:
-    name: Kernel-check pinned VM and wire proofs
+    name: Kernel-check pinned VM proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -219,7 +220,7 @@ jobs:
           python3 - <<'PY'
           import json, os, re
           pin = json.load(open('crates/lean-verifier/reference.json'))
-          assert pin['repository'] == 'https://github.com/Rimeeeeee/leanVM'
+          assert pin['repository'] == 'https://github.com/leanEthereum/leanVM'
           assert re.fullmatch('[0-9a-f]{40}', pin['revision'])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print('revision=' + pin['revision'], file=output)
@@ -230,6 +231,8 @@ jobs:
           ref: ${{ steps.reference.outputs.revision }}
           path: formal/.cache/verifier-reference
           persist-credentials: false
+      - name: Verify the release's native code and proof toolchain
+        run: python3 -I scripts/check_verifier_reference.py formal/.cache/verifier-reference
       - name: Export the pinned guest constants required by the VM model
         run: |
           rustup toolchain install 1.97.1 --profile minimal
@@ -239,7 +242,6 @@ jobs:
       - name: Validate native sources, toolchains and proof escapes
         run: |
           reference=formal/.cache/verifier-reference
-          python3 -I scripts/check_verifier_reference.py "$reference"
           python3 -I "$reference/formal/tools/escape-scan.py" "$reference/formal/Statement" "$reference/formal/common" "$reference/formal/lean_vm" "$reference/formal/lean_sphincs" "$reference/formal/lean_xmss" "$reference/formal/lean_da" formal/Verifier/Axioms.lean
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: verifier-cache
@@ -252,7 +254,7 @@ jobs:
             formal/.cache/verifier-reference/formal/lean_sphincs/.lake/build
             formal/.cache/verifier-reference/formal/lean_xmss/.lake/build
             formal/.cache/verifier-reference/formal/lean_da/.lake/build
-          key: verifier-proofs-1-${{ runner.os }}-${{ runner.arch }}-${{ steps.reference.outputs.revision }}
+          key: verifier-proofs-2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/lean-verifier/reference.json') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           lake-package-directory: formal/.cache/verifier-reference/formal/lean_vm
@@ -262,16 +264,16 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: true
-      - name: Build VM end theorems, wire proofs and executable models
+      - name: Build current VM end theorems and executable model
         working-directory: formal/.cache/verifier-reference/formal/lean_vm
         run: |
           set -o pipefail
-          python3 -I ../lake-build.py . LeanVM.Protocol.KnowledgeSoundness LeanVM.Prover.End LeanVM.Wire.OneEncoding leanvm-verify wire-diff --jobs 2 --mem 10 --cap 14 2>&1 | tee "$RUNNER_TEMP/verifier-lean-build.log"
+          python3 -I ../lake-build.py . LeanVM.Protocol.KnowledgeSoundness LeanVM.Protocol.EndToEnd.Complete.Rpm leanvm-verify --jobs 2 --mem 10 --cap 14 2>&1 | tee "$RUNNER_TEMP/verifier-lean-build.log"
       - name: Check all end-theorem dependencies
         working-directory: formal/.cache/verifier-reference/formal/lean_vm
         run: |
           set -o pipefail
-          lake env lean -DwarningAsError=true "$GITHUB_WORKSPACE/formal/Verifier/Axioms.lean" | tee "$RUNNER_TEMP/verifier-axioms.txt"
+          lake env lean -DwarningAsError=true --run "$GITHUB_WORKSPACE/formal/Verifier/Axioms.lean" | tee "$RUNNER_TEMP/verifier-axioms.txt"
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: github.event_name != 'pull_request' && steps.verifier-cache.outputs.cache-hit != 'true'
         with:
@@ -289,7 +291,6 @@ jobs:
           name: lean-verifier-models
           path: |
             formal/.cache/verifier-reference/formal/lean_vm/.lake/build/bin/leanvm-verify
-            formal/.cache/verifier-reference/formal/lean_vm/.lake/build/bin/wire-diff
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -352,7 +353,7 @@ jobs:
         run: cargo build -p lean-verifier --release --locked --example conformance --features "$FEATURES"
       - name: Generate and verify the pinned native proof corpus
         run: bash formal/.cache/verifier-reference/formal/lean_vm/scripts/export-verifier-fixtures-rust.sh "$GITHUB_WORKSPACE/formal/.cache/verifier-fixtures"
-      - name: Compare verdicts and wire encodings with Lean
+      - name: Compare byte-proof verdicts with Lean
         run: |
           set -o pipefail
           python3 -I scripts/check_verifier_conformance.py formal/.cache/verifier-reference formal/.cache/verifier-fixtures target/release/examples/conformance --models formal/.cache/verifier-models --output formal/.cache/verifier-results --jobs 2 2>&1 | tee "$RUNNER_TEMP/verifier-conformance.log"

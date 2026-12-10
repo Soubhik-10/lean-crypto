@@ -1,38 +1,36 @@
 module
 public import RustCrypto.Wots.Recovery.Model
+public import Implementation.Algorithms
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
-set_option maxHeartbeats 300000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.WotsEthlib RustCrypto.TweakableBridge
 
-@[irreducible] def chainHash (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (chain step : Nat)
-    (value : EthLib.Cryptography.Sphincs.Digest) : EthLib.Cryptography.Sphincs.Digest :=
-  EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.keyAdrs .wotsHash key chain step) (EthLib.Base.packBytes value)
+def chainFrame (a : Address) (seed : Node) (layer tree leaf : Nat) :=
+  a.val.take 32 = chainHead seed layer tree leaf
 
-def progress (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (word : EthLib.Cryptography.Sphincs.Codeword)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) (value : EthLib.Cryptography.Sphincs.Digest) : Nat → EthLib.Cryptography.Sphincs.Digest
-  | 0 => value
-  | step+1 => if (word[chain]).val ≤ step then chainHash seed key chain.val step (progress seed key word chain value step)
-      else progress seed key word chain value step
+def chainHash (seed : Node) (layer tree leaf chain step : Nat) (value : Sphincs.Bytes) : Sphincs.Bytes :=
+  Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
+    (Sphincs.address layer tree Sphincs.AddressType.chain leaf chain step) value
 
-/-- Three masked rounds are exactly the canonical recovery interval for each of the four possible digits. -/
-theorem progress_end (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (word : EthLib.Cryptography.Sphincs.Codeword)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) (value : EthLib.Cryptography.Sphincs.Digest) :
-    progress seed key word chain value 3 = WotsRecover.endValue seed key word chain value := by
-  have hd : (word[chain]).val < 4 := (word[chain]).isLt
-  have hc : (word[chain]).val = 0 ∨ (word[chain]).val = 1 ∨ (word[chain]).val = 2 ∨ (word[chain]).val = 3 := by omega
-  rcases hc with h|h|h|h
-  all_goals simp only [progress,h]
-  all_goals unfold WotsRecover.endValue
-  all_goals simp only [h]
-  all_goals solve
-    | rfl
-    | (simp [EthLib.Cryptography.Sphincs.chain,EthLib.Cryptography.Wots.chain,chainHash,
-        EthLib.Cryptography.Sphincs.chainStep,EthLib.Cryptography.Sphincs.adrsChain]; rfl)
-    | simp [EthLib.Cryptography.Sphincs.chain,EthLib.Cryptography.Wots.chain,chainHash,
-        EthLib.Cryptography.Sphincs.chainStep,EthLib.Cryptography.Sphincs.adrsChain]
+def progress (seed : Node) (layer tree leaf : Nat) (word : List Nat) (chain : Fin 36)
+    (value : Sphincs.Bytes) (steps : Nat) : Sphincs.Bytes :=
+  Implementation.scheduledEnd (fun v j => chainHash seed layer tree leaf chain.val j v)
+    (word.getD chain.val 0) steps value
+
+theorem progress_succ (seed : Node) (layer tree leaf : Nat) (word : List Nat) (chain : Fin 36)
+    (value : Sphincs.Bytes) (step : Nat) :
+    progress seed layer tree leaf word chain value (step+1) =
+      let prev := progress seed layer tree leaf word chain value step
+      if word.getD chain.val 0 ≤ step then chainHash seed layer tree leaf chain.val step prev else prev := by
+  simp only [progress,Implementation.scheduledEnd,List.range_succ,List.foldl_append,List.foldl_cons,List.foldl_nil]
+
+/-- Fifteen masked rounds compute precisely the unspent segment of each WOTS chain. -/
+theorem progress_end (seed : Node) (layer tree leaf : Nat) (word : List Nat) (chain : Fin 36)
+    (value : Sphincs.Bytes) :
+    progress seed layer tree leaf word chain value 15 = Sphincs.chain (m := Id)
+      LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf chain.val value (word.getD chain.val 0) 15 :=
+  Implementation.scheduledEnds_eq_recoverChain LeanVM.Semantics.keccakF1600
+    (nativeNode seed) layer tree leaf chain.val (word.getD chain.val 0) value
 
 end RustCrypto.WotsAvx2

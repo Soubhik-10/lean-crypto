@@ -1,167 +1,155 @@
 module
-public import RustCrypto.Fors.Positions
+public import RustCrypto.Fors.Forest.Prefix
 @[expose] public section
 open Aeneas Aeneas.Std Result
-namespace RustCrypto.ForsPrimitives
-open RustCrypto.WotsEthlib RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TreePrimitives
-open RustCrypto.TweakableBridge RustCrypto.ForsPositions
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+namespace RustCrypto.ForsForest
+open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.AddressBridge
 
-theorem typed_position_head (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (tag : U32) (kind : EthLib.Cryptography.Sphincs.AdrsType) (height index : U32)
-    (htag : UInt32.ofBitVec tag.bv = kind.code) :
-    (headBytes seed (stepWord key.layer.toNat) (treeWord key.tree) tag
-      (stepWord key.leaf) height index).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.keyAdrs kind key height.val index.val).toList := by
-  have h := canonical_prefix seed (stepWord key.layer.toNat) (treeWord key.tree) tag
-    (stepWord key.leaf) height index
-  simpa only [native_list,native_node_list,native_step_word,native_tree_word,htag,native_word height,
-    native_word index,EthLib.Cryptography.Sphincs.keyAdrs,EthLib.Cryptography.Sphincs.adrs] using h
+abbrev instanceHead (seed : Node) (idx : Nat) (tag : Nat) :=
+  typedKeyHead seed 0 (Sphincs.position idx 0).1 (Sphincs.position idx 0).2 tag 0 0
 
-@[step] theorem domain_frame_spec (address : Address) (seed : Node)
-    (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat) (tag pair : U32)
-    (hframe : frame address seed layer tree) :
-    lean_sphincs.hash.HashContext.set_domain address tag pair ⦃ out =>
-      out.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree) tag pair 0#u32 0#u32 ⦄ := by
-  rcases hframe with ⟨oldTag,oldPair,old2,old3,hhead⟩
-  apply WP.spec_mono (WotsSource.domain_spec address tag pair)
-  intro next hnext
-  rw [hnext]
-  exact domain_frame address seed (stepWord layer.toNat) (treeWord tree)
-    oldTag oldPair old2 old3 tag pair hhead
+def instanceFrame (address : Address) (seed : Node) (idx : Nat) : Prop :=
+  address.val.take 27 = (instanceHead seed idx Sphincs.AddressType.forsTree).take 27
 
-@[step] theorem position_frame_spec (address : Address) (seed : Node)
-    (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat) (tag pair old2 old3 height index : U32)
-    (hhead : address.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree) tag pair old2 old3) :
-    lean_sphincs.hash.HashContext.set_position address height index ⦃ out =>
-      out.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree) tag pair height index ⦄ := by
-  apply WP.spec_mono (RustCrypto.set_position_spec address height index)
-  intro next hnext
-  have heq : next = positioned address height index := by
-    apply Aeneas.Std.Array.ext
-    simpa only [positioned,Aeneas.Std.Array.from_val] using hnext
-  rw [heq]
-  exact positioned_frame address seed (stepWord layer.toNat) (treeWord tree) tag pair old2 old3 height index hhead
+theorem domain_header (address : Address) (seed : Node) (idx : Nat)
+    (tag : Nat) (h : instanceFrame address seed idx) :
+    (WotsSource.domain address (stepWord tag) (stepWord (Sphincs.position idx 0).2)).val.take 40 =
+      instanceHead seed idx tag := by
+  unfold instanceFrame at h
+  rw [domain_head, h]
+  simp [instanceHead, typedKeyHead, headBytes, List.take_append, List.take_of_length_le, List.append_assoc]
+  rw [show stepWord 0 = 0#u32 by rfl, zero_word_bytes]
+  rfl
 
-@[step] theorem fors_parent_spec (address : Address) (seed : Node) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) (height index : U32)
-    (left right : Node) (hheight : height.val ≤ 10) (hindex : index.val < 2^(10-height.val))
-    (hframe : frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) :
-    lean_sphincs.tree.tree_parent address
-      (.Fors (stepWord kappa.val) (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf))
-      height index left right ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.forsNodeHash EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) idx kappa ⟨height.val,index.val⟩ (nativeNode left) (nativeNode right) ∧
-      frame out.2 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree ⦄ := by
-  let key := EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx
-  have hl : key.layer = .bottom := rfl
-  have hz : (0#u32).val = 0 := rfl
-  have hk : (stepWord kappa.val).val = kappa.val := by
-    change kappa.val % 4294967296 = kappa.val
-    have hb := kappa.isLt
-    exact Nat.mod_eq_of_lt (by
-      have : kappa.val < 24 := hb
-      omega)
-  have hkl : (stepWord kappa.val).val < 24 := by
-    rw [hk]
-    exact kappa.isLt
-  unfold lean_sphincs.tree.tree_parent
-  simp only [lean_sphincs.tree.FORS_TREE,lean_sphincs.params.FORS_HEIGHT]
-  step with domain_frame_spec address seed .bottom key.tree 3#u32 (stepWord key.leaf) hframe
-    as ⟨scopedAddress,hscoped⟩
-  step as ⟨remaining,hremaining⟩
-  step with shift_index_spec (stepWord kappa.val) remaining hkl (by scalar_tac)
-    as ⟨shifted,hshifted⟩
-  have hj : (shifted ||| index).val = EthLib.Cryptography.Sphincs.forsTreeIndex kappa height.val index.val := by
-    rw [joined_index shifted (stepWord kappa.val) remaining index hshifted (by simpa [hremaining] using hindex),hk]
-    simp only [EthLib.Cryptography.Sphincs.forsTreeIndex,EthLib.Cryptography.Sphincs.Constants.FORS_HEIGHT,hremaining]
-  step as ⟨global,hglobal⟩
-  have hg : global = shifted ||| index := UScalar.eq_of_val_eq hglobal
-  subst global
-  step with position_frame_spec scopedAddress seed .bottom key.tree 3#u32 (stepWord key.leaf)
-    0#u32 0#u32 height (shifted ||| index) hscoped as ⟨currentAddress,hcurrent⟩
-  have hn : (currentAddress.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsFors idx height.val
-        (EthLib.Cryptography.Sphincs.forsTreeIndex kappa height.val index.val)).toList := by
-    rw [hcurrent]
-    simpa only [EthLib.Cryptography.Sphincs.adrsFors,hl,hz,hj] using
-      typed_position_head seed key 3#u32 .forsTree height (shifted ||| index) rfl
-  step with hash_parent_ethlib_spec currentAddress left right false (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsFors idx height.val
-      (EthLib.Cryptography.Sphincs.forsTreeIndex kappa height.val index.val)) hn as ⟨result,hvalue,hnext⟩
-  constructor
-  · simpa only [EthLib.Cryptography.Sphincs.forsNodeHash,parentPayload,Bool.false_eq_true,reduceIte] using hvalue
-  · exact ⟨3#u32,stepWord key.leaf,height,shifted ||| index,hnext.trans hcurrent⟩
+theorem instance_frame (address : Address) (seed : Node) (idx : Nat)
+    (tag : Nat) (h : address.val.take 40 = instanceHead seed idx tag) :
+    instanceFrame address seed idx := by
+  have hp := congrArg (List.take 27) h
+  simp only [List.take_take] at hp
+  refine hp.trans ?_
+  simp [instanceHead, typedKeyHead, headBytes, List.take_append, List.take_of_length_le, List.append_assoc]
 
-@[step] theorem fors_leaf_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) (index : U32)
-    (hindex : index.val < 1024)
-    (hframe : frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) :
-    lean_sphincs.tree.tree_leaf address secret
-      (.Fors (stepWord kappa.val) (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf)) index ⦃ out =>
-      nativeNode out.1.1 = EthLib.Cryptography.Sphincs.forsLeaves EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) idx kappa index.val ∧
-      nativeNode out.1.2 = EthLib.Cryptography.Sphincs.forsSecret
-        (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) idx kappa index.val ∧
-      frame out.2 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree ⦄ := by
-  let key := EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx
-  have hl : key.layer = .bottom := rfl
-  have hz : (0#u32).val = 0 := rfl
-  have hk : (stepWord kappa.val).val = kappa.val := by
-    change kappa.val % 4294967296 = kappa.val
-    have hb := kappa.isLt
-    exact Nat.mod_eq_of_lt (by
-      have : kappa.val < 24 := hb
-      omega)
-  have hkl : (stepWord kappa.val).val < 24 := by
-    rw [hk]
-    exact kappa.isLt
-  unfold lean_sphincs.tree.tree_leaf
-  simp only [lean_sphincs.tree.FORS_TREE,lean_sphincs.tree.FORS_PRF,lean_sphincs.params.FORS_HEIGHT]
-  step with domain_frame_spec address seed .bottom key.tree 6#u32 (stepWord key.leaf) hframe
-    as ⟨prfAddress,hprf⟩
-  step with shift_index_spec (stepWord kappa.val) 10#u32 hkl (by decide) as ⟨shifted,hshifted⟩
-  have hj : (shifted ||| index).val = EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 index.val := by
-    rw [joined_index shifted (stepWord kappa.val) 10#u32 index hshifted hindex,hk]
-    rfl
-  step as ⟨global,hglobal⟩
-  have hg : global = shifted ||| index := UScalar.eq_of_val_eq hglobal
-  subst global
-  step with position_frame_spec prfAddress seed .bottom key.tree 6#u32 (stepWord key.leaf)
-    0#u32 0#u32 0#u32 (shifted ||| index) hprf as ⟨secretAddress,hsecret⟩
-  have hsn : (secretAddress.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsFprf idx
-        (EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 index.val)).toList := by
-    rw [hsecret]
-    simpa only [EthLib.Cryptography.Sphincs.adrsFprf,hl,hz,hj] using
-      typed_position_head seed key 6#u32 .forsPrf 0#u32 (shifted ||| index) rfl
-  step with derive_secret_ethlib_spec secretAddress secret (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsFprf idx (EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 index.val)) hsn
-    as ⟨derived,hashedAddress,hderived,hhashed⟩
-  have hf : frame hashedAddress seed .bottom key.tree :=
-    ⟨6#u32,stepWord key.leaf,0#u32,shifted ||| index,hhashed.trans hsecret⟩
-  step with domain_frame_spec hashedAddress seed .bottom key.tree 3#u32 (stepWord key.leaf) hf
-    as ⟨leafAddress,hleaf⟩
-  step as ⟨global,hglobal⟩
-  have hg : global = shifted ||| index := UScalar.eq_of_val_eq hglobal
-  subst global
-  step with position_frame_spec leafAddress seed .bottom key.tree 3#u32 (stepWord key.leaf)
-    0#u32 0#u32 0#u32 (shifted ||| index) hleaf as ⟨nodeAddress,hnode⟩
-  have hnn : (nodeAddress.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsFors idx 0
-        (EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 index.val)).toList := by
-    rw [hnode]
-    simpa only [EthLib.Cryptography.Sphincs.adrsFors,hl,hz,hj] using
-      typed_position_head seed key 3#u32 .forsTree 0#u32 (shifted ||| index) rfl
-  step with hash_node_ethlib_spec nodeAddress derived (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsFors idx 0 (EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 index.val)) hnn
-    as ⟨value,nextAddress,hvalue,hnext⟩
-  refine ⟨?_,hderived,3#u32,stepWord key.leaf,0#u32,shifted ||| index,hnext.trans hnode⟩
-  simpa only [EthLib.Cryptography.Sphincs.forsLeaves,EthLib.Cryptography.Sphincs.forsLeafHash,
-    EthLib.Cryptography.Sphincs.forsSecret,Id.run,Bind.bind,Pure.pure,hderived] using hvalue
+abbrev canonicalRecover (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat) :=
+  Sphincs.forsPublicKeyFromSignature (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
+    (Sphincs.position idx 0).1 (Sphincs.position idx 0).2
+    (Implementation.digestFields (native digest).toList).2 (nativeBytes (bytes.take 3168))
 
-end RustCrypto.ForsPrimitives
+set_option maxHeartbeats 600000 in
+private theorem canonical_recover (bytes : List U8) (digest : Aeneas.Std.Array U8 32#usize) (seed : Node)
+    (idx : Nat) (hroom : 3168 ≤ bytes.length) :
+    canonicalRecover bytes digest seed idx =
+      Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
+        (Sphincs.address 0 (Sphincs.position idx 0).1 Sphincs.AddressType.forsRoots (Sphincs.position idx 0).2)
+        (rootsBefore bytes digest seed idx 16) := by
+  let indices := (Implementation.digestFields (native digest).toList).2
+  let openings := Sphincs.chunks (nativeBytes (bytes.take 3168)) 198
+  have hi : indices.length = 16 := by simp [indices, Implementation.digestFields, Sphincs.forsTreeCount]
+  have ho : openings.length = 16 := by simp [openings, Sphincs.chunks, nativeBytes, Nat.min_eq_left hroom]
+  let recover := fun (entry : (Nat × Sphincs.Bytes) × Nat) =>
+    ForsBatch.recoverOpening (nativeNode seed) idx entry.2 entry.1.1 entry.1.2
+  have hrows : (recoveredRoots bytes digest seed idx).toList.length = 16 := Vector.length_toList
+  have hr : ((indices.zip openings).zipIdx.map recover) = (recoveredRoots bytes digest seed idx).toList := by
+    apply List.ext_getElem
+    · simp [hi, ho, hrows]
+    · intro i hleft hright
+      have h : i < 16 := by simpa only [hrows] using hright
+      have hopen : openings[i]'(by omega) = (native (openingAt bytes (198*i))).toList := by
+        simp only [openings, Sphincs.chunks, List.getElem_map, List.getElem_range, nativeBytes,
+          ← List.map_drop, ← List.map_take, List.drop_take, List.take_take, native_list,
+          openingAt_val bytes (198*i) (by omega), show min 198 (3168 - 198*i) = 198 by omega]
+      simp only [List.getElem_map, List.getElem_zipIdx, List.getElem_zip, Nat.zero_add, recover,
+        recoveredRoots, Vector.getElem_toList]
+      change _ = (Vector.ofFn (recovered bytes digest seed idx) : Vector _ 16)[i]'h
+      rw [Vector.getElem_ofFn, recovered]
+      rw [hopen]
+      change _ = ForsBatch.recoverOpening _ _ _ (indices[i]!) _
+      rw [getElem!_pos indices i (by omega)]
+  have hp : rootsBefore bytes digest seed idx 16 = (recoveredRoots bytes digest seed idx).toList.flatten := by
+    unfold rootsBefore
+    rw [List.take_of_length_le (by omega), List.flatMap_id]
+  unfold canonicalRecover Sphincs.forsPublicKeyFromSignature
+  change Sphincs.tweakableHash _ _ _ (Id.run ((indices.zip openings).zipIdx.mapM (m := Id) recover)).flatten = _
+  rw [List.idRun_mapM]
+  change Sphincs.tweakableHash _ _ _ ((indices.zip openings).zipIdx.map recover).flatten = _
+  rw [hr, hp]
+
+theorem instance_of_forsFrame {address : Address} {seed : Node} {idx : Nat}
+    (h : ForsBatch.forsFrame address seed idx) : instanceFrame address seed idx := by
+  unfold ForsBatch.forsFrame at h
+  unfold instanceFrame
+  simpa only [List.take_take, show min 27 32 = 27 by decide] using congrArg (List.take 27) h
+
+/-- The translated verifier consumes 3,168 FORS bytes and compresses 16 release roots in order. -/
+theorem recover_fors_of_trees (address : Address) (reader : Slice U8)
+    (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
+    (hroom : 3168 ≤ reader.val.length) (hframe : instanceFrame address seed idx)
+    (trees : ∀ (a : Address) (roots : List U8), ForsBatch.forsFrame a seed idx →
+      lean_sphincs.fors.recover_trees a reader digest roots ⦃ out =>
+        out.1 = some () ∧ ForsBatch.forsFrame out.2.1 seed idx ∧ out.2.2.1.val = reader.val.drop 3168 ∧
+        nativeBytes out.2.2.2 = nativeBytes roots ++ rootsBefore reader.val digest seed idx 16 ⦄) :
+    lean_sphincs.fors.recover_fors address reader digest
+      (stepWord (Sphincs.position idx 0).2) ⦃ out =>
+      out.1.map nativeNode = some (canonicalRecover reader.val digest seed idx) ∧
+      instanceFrame out.2.1 seed idx ∧ out.2.2.val = reader.val.drop 3168 ⦄ := by
+  unfold lean_sphincs.fors.recover_fors
+  simp only [lean_sphincs.fors.FORS_PUBLIC_KEY, lean_sphincs.fors.FORS_TREE]
+  let pair := stepWord (Sphincs.position idx 0).2
+  step with WotsSource.domain_spec address 4#u32 pair as ⟨publicAddress,hpublic⟩
+  have hp : publicAddress.val.take 40 = instanceHead seed idx Sphincs.AddressType.forsRoots := by
+    rw [hpublic]
+    exact domain_header address seed idx Sphincs.AddressType.forsRoots hframe
+  step with accumulator_spec publicAddress as ⟨roots,hroots⟩
+  step with WotsSource.domain_spec publicAddress 3#u32 pair as ⟨treeAddress,htree⟩
+  have ht : treeAddress.val.take 40 = instanceHead seed idx Sphincs.AddressType.forsTree := by
+    rw [htree]
+    exact domain_header publicAddress seed idx Sphincs.AddressType.forsTree (instance_frame publicAddress seed idx Sphincs.AddressType.forsRoots hp)
+  have htreeFrame : ForsBatch.forsFrame treeAddress seed idx := by
+    simpa only [ForsBatch.forsFrame, instanceHead, List.take_take, show min 32 40 = 32 by decide] using congrArg (List.take 32) ht
+  step with trees treeAddress roots htreeFrame
+    as ⟨status,nextAddress,remaining,nextRoots,hstatus,hnext,hremaining,hrootBytes⟩
+  rw [hstatus]
+  simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok, alloy_primitives.utils.Keccak256.finalize]
+  step with truncate_spec (RustCrypto.digest nextRoots) as ⟨root,hroot⟩
+  refine ⟨?_,instance_of_forsFrame hnext,hremaining⟩
+  change some (nativeNode root) = some (canonicalRecover reader.val digest seed idx)
+  apply congrArg some
+  rw [canonical_recover _ _ _ _ hroom, nativeNode, native_list, hroot, truncated_digest]
+  rw [hroots, hp] at hrootBytes
+  change (Sphincs.keccak (m := Id) LeanVM.Semantics.keccakF1600 (nativeBytes nextRoots)).take 18 = _
+  rw [hrootBytes]
+  simp only [nativeBytes, instanceHead, key_head_native]
+  rfl
+
+/-- The verifier rejects every truncated forest, consuming exactly its complete batches. -/
+theorem recover_fors_of_short_trees (address : Address) (reader : Slice U8)
+    (digest : Aeneas.Std.Array U8 32#usize) (seed : Node) (idx : Nat)
+    (consumed : Nat) (hframe : instanceFrame address seed idx)
+    (trees : ∀ (a : Address) (roots : List U8), ForsBatch.forsFrame a seed idx →
+      lean_sphincs.fors.recover_trees a reader digest roots ⦃ out =>
+        out.1 = none ∧ ForsBatch.forsFrame out.2.1 seed idx ∧ out.2.2.1.val = reader.val.drop consumed ⦄) :
+    lean_sphincs.fors.recover_fors address reader digest
+      (stepWord (Sphincs.position idx 0).2) ⦃ out =>
+      out.1 = none ∧ instanceFrame out.2.1 seed idx ∧
+      out.2.2.val = reader.val.drop consumed ⦄ := by
+  unfold lean_sphincs.fors.recover_fors
+  simp only [lean_sphincs.fors.FORS_PUBLIC_KEY, lean_sphincs.fors.FORS_TREE]
+  let pair := stepWord (Sphincs.position idx 0).2
+  step with WotsSource.domain_spec address 4#u32 pair as ⟨publicAddress,hpublic⟩
+  have hp : publicAddress.val.take 40 = instanceHead seed idx Sphincs.AddressType.forsRoots := by
+    rw [hpublic]
+    exact domain_header address seed idx Sphincs.AddressType.forsRoots hframe
+  step with accumulator_spec publicAddress as ⟨roots,hroots⟩
+  step with WotsSource.domain_spec publicAddress 3#u32 pair as ⟨treeAddress,htree⟩
+  have ht : treeAddress.val.take 40 = instanceHead seed idx Sphincs.AddressType.forsTree := by
+    rw [htree]
+    exact domain_header publicAddress seed idx Sphincs.AddressType.forsTree (instance_frame publicAddress seed idx Sphincs.AddressType.forsRoots hp)
+  have htreeFrame : ForsBatch.forsFrame treeAddress seed idx := by
+    simpa only [ForsBatch.forsFrame, instanceHead, List.take_take, show min 32 40 = 32 by decide] using congrArg (List.take 32) ht
+  step with trees treeAddress roots htreeFrame
+    as ⟨status,nextAddress,remaining,nextRoots,hstatus,hnext,hremaining⟩
+  rw [hstatus]
+  simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, bind_ok, WP.spec_ok]
+  exact ⟨True.intro,instance_of_forsFrame hnext,hremaining⟩
+
+end RustCrypto.ForsForest

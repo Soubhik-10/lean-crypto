@@ -123,12 +123,12 @@ run_native() {
         jq -e --argjson plan "$plan" --arg hash "$(jq -r .source_sha256 <<<"$source")" \
             '.plan==$plan and .source.source_sha256==$hash' "$state" >/dev/null || { fail 'Resume plan or source differs'; return 1; }
         require_same_machine "$(jq -c .machine "$state")" "$snapshot"
-        jq -e --argjson builds "$builds" '.builds.jobs as $old|all(.plan.jobs[]; .id as $id|$old[$id].binary_sha256==$builds.jobs[$id].binary_sha256)' \
+        jq -e --slurpfile builds "$BENCH_BUILD/builds.json" '.builds.jobs as $old|all(.plan.jobs[]; .id as $id|$old[$id].binary_sha256==$builds[0].jobs[$id].binary_sha256)' \
             "$state" >/dev/null || { fail 'A session binary changed'; return 1; }
     else
         atomic_json "$state" -n --arg started "$(utc)" --argjson plan "$plan" --argjson source "$source" \
-            --argjson builds "$builds" --argjson machine "$snapshot" \
-            '{schema_version:2,started_utc:$started,plan:$plan,source:$source,builds:$builds,machine:$machine,completed:{},segments:[]}'
+            --slurpfile builds "$BENCH_BUILD/builds.json" --argjson machine "$snapshot" \
+            '{schema_version:2,started_utc:$started,plan:$plan,source:$source,builds:$builds[0],machine:$machine,completed:{},segments:[]}'
     fi
     atomic_json "$state" --arg started "$(utc)" --argjson machine "$snapshot" '.segments += [{started_utc:$started,machine:$machine}]' "$state"
     for ((pass=1;pass<=$(jq -r .profile.passes <<<"$plan");pass++)); do

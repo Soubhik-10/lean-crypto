@@ -1,109 +1,131 @@
 module
 public import RustCrypto.Fors.Signing.Loop
+public import RustCrypto.Fors.Primitives
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsSigning
-open RustCrypto.AddressBridge RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.TreePrimitives RustCrypto.WotsEthlib
-set_option maxHeartbeats 200000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.ForsPrimitives
+open Sphincs (SigningKey Bytes)
+set_option maxRecDepth 4096
 
-abbrev canonicalSign (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) :=
-  EthLib.Cryptography.Sphincs.forsSign EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret)) idx
-    (EthLib.Cryptography.Sphincs.digestLeaves (RustCrypto.ForsDigest.nativeDigest digest))
+abbrev canonicalSign (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :=
+  Sphincs.forsSign (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed key.seed
+    (Sphincs.position idx 0).1 (Sphincs.position idx 0).2 (Implementation.digestFields (native d).toList).2
 
-theorem canonical_sign (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) :
-    canonicalSign seed secret idx digest =
-      ((rows seed secret idx digest).map Prod.fst,
-       EthLib.Cryptography.Sphincs.forsPkFromRoots EthLib.Cryptography.Sphincs.hashId (nativeNode seed) idx
-         ((rows seed secret idx digest).map Prod.snd)) := by
-  unfold canonicalSign EthLib.Cryptography.Sphincs.forsSign
-  rw [OrderedVector.ofFnInOrder_id]
-  have hopen : (fun kappa => EthLib.Cryptography.Sphincs.treeOpen EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-      (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret)) idx kappa
-      (EthLib.Cryptography.Sphincs.digestLeaves (RustCrypto.ForsDigest.nativeDigest digest))[kappa]) =
-      opening seed secret idx digest := by
-    funext kappa
-    unfold opening
-    rfl
-  rw [hopen]
+private def addOpening (key : SigningKey) (idx : Nat) (acc : Bytes × Bytes) (item : Nat × Nat) :
+    Id (Bytes × Bytes) :=
+  let r := treeParts key idx item.2 item.1
+  (acc.1 ++ r.1, acc.2 ++ r.2.1 ++ r.2.2.flatten)
+
+private theorem collect_openings (key : SigningKey) (idx : Nat) (xs : List (Nat × Nat)) (acc : Bytes × Bytes) :
+    xs.foldlM (m := Id) (addOpening key idx) acc =
+      (acc.1 ++ xs.flatMap (fun e => (treeParts key idx e.2 e.1).1),
+       acc.2 ++ xs.flatMap (fun e => encoded (treeParts key idx e.2 e.1))) := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons e xs ih => simp only [List.foldlM_cons,Bind.bind,ih,addOpening,encoded,List.flatMap_cons,List.append_assoc]
+
+private theorem mapM_id {α β : Type} (xs : List α) (f : α → β) : xs.mapM (m := Id) f = xs.map f :=
+  List.idRun_mapM
+
+private theorem release_fold (key : SigningKey) (idx : Nat) (indices : List Nat) :
+    Sphincs.forsSign (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed key.seed
+      (Sphincs.position idx 0).1 (Sphincs.position idx 0).2 indices =
+      (match indices.zipIdx.foldlM (m := Id) (addOpening key idx) ([],[]) with
+      | (roots,sig) => (Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+        (Sphincs.address 0 (Sphincs.position idx 0).1 Sphincs.AddressType.forsRoots (Sphincs.position idx 0).2) roots,sig)) := by
+  unfold Sphincs.forsSign
+  simp only [Bind.bind,Pure.pure,mapM_id]
   rfl
 
-theorem encoded_full (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) :
-    encodedPrefix seed secret idx digest 24 =
-      (EthLib.Cryptography.Sphincs.encodeFors ((rows seed secret idx digest).map Prod.fst)).data.toList := by
-  unfold encodedPrefix
-  have h := OrderedPrefix.prefix_full (rows seed secret idx digest)
-    (fun row => (EthLib.Cryptography.Sphincs.treeOpeningBytes row.1).toList)
-  change OrderedPrefix.collect (rows seed secret idx digest) _ 24 = _ at h
-  rw [h]
-  simp only [EthLib.Cryptography.Sphincs.encodeFors,EthLib.Base.packBytes,
-    OrderedVector.flatten_list,Vector.toList_map,List.flatMap_map]
+private theorem rows_eq (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :
+    (Implementation.digestFields (native d).toList).2.zipIdx.map (fun e => treeParts key idx e.2 e.1) =
+      (rows key idx d).toList := by
+  let indices := (Implementation.digestFields (native d).toList).2
+  let fetch := fun (e : Nat × Nat) => treeParts key idx e.2 e.1
+  have hl : indices.length = 16 := by simp [indices,Implementation.digestFields,Sphincs.forsTreeCount]
+  change indices.zipIdx.map fetch = _
+  apply List.ext_getElem
+  · rw [List.length_map,List.length_zipIdx,hl,Vector.length_toList]; rfl
+  · intro i hi hj
+    have hib : i < 16 := by simpa only [List.length_map,List.length_zipIdx,hl] using hi
+    have hii : i < indices.length := by omega
+    simp only [List.getElem_map,List.getElem_zipIdx,Nat.zero_add,fetch,rows,Vector.getElem_toList]
+    change _ = (Vector.ofFn (reference key idx d) : Vector _ 16)[i]'hib
+    rw [Vector.getElem_ofFn,reference,leafIndex]
+    apply congrArg (treeParts key idx i)
+    change indices[i] = ForsDigest.selected d i
+    rw [ForsDigest.selected_eq d i hib, getElem!_pos indices i hii]
 
-theorem roots_full (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (digest : Aeneas.Std.Array U8 34#usize) :
-    rootsPrefix seed secret idx digest 24 =
-      (EthLib.Cryptography.Sphincs.packDigests ((rows seed secret idx digest).map Prod.snd)).data.toList := by
-  unfold rootsPrefix
-  have h := OrderedPrefix.prefix_full (rows seed secret idx digest) (fun row => row.2.toList)
-  change OrderedPrefix.collect (rows seed secret idx digest) _ 24 = _ at h
-  rw [h]
-  simp only [EthLib.Cryptography.Sphincs.packDigests,EthLib.Base.packBytes,
-    OrderedVector.flatten_list,Vector.toList_map,List.flatMap_map]
+theorem release_rows (key : SigningKey) (idx : Nat) (indices : List Nat) :
+    let rows := indices.zipIdx.map (fun e => treeParts key idx e.2 e.1)
+    Sphincs.forsSign (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed key.seed
+      (Sphincs.position idx 0).1 (Sphincs.position idx 0).2 indices =
+      (Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+        (Sphincs.address 0 (Sphincs.position idx 0).1 Sphincs.AddressType.forsRoots (Sphincs.position idx 0).2)
+        (rows.flatMap Prod.fst), rows.flatMap encoded) := by
+  rw [release_fold,collect_openings]
+  simp only [List.nil_append,List.flatMap_map]
 
-theorem roots_head_native (seed : Node) (idx : Nat) :
-    asBytes (headBytes seed (stepWord (EthLib.Cryptography.Sphincs.Layer.bottom.toNat))
-      (treeWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) 4#u32
-      (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf) 0#u32 0#u32) =
-    (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsRoots idx).toList := by
-  have hl : (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).layer = .bottom := rfl
-  have hz : (0#u32).val = 0 := rfl
-  simpa only [asBytes,EthLib.Cryptography.Sphincs.adrsRoots,hl,hz] using
-    ForsPrimitives.typed_position_head seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx)
-      4#u32 .forsRoots 0#u32 0#u32 rfl
+set_option maxHeartbeats 1200000 in
+private theorem canonical (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :
+    canonicalSign key idx d =
+      (Sphincs.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+        (Sphincs.address 0 (Sphincs.position idx 0).1 Sphincs.AddressType.forsRoots (Sphincs.position idx 0).2)
+        (rootsPrefix key idx d 16), encodedPrefix key idx d 16) := by
+  have h := release_rows key idx (Implementation.digestFields (native d).toList).2
+  dsimp only at h
+  rw [rows_eq] at h
+  have hr := OrderedPrefix.prefix_full (rows key idx d) Prod.fst
+  have hs := OrderedPrefix.prefix_full (rows key idx d) encoded
+  exact h.trans (congrArg₂ Prod.mk (congrArg _ hr.symm) hs.symm)
 
-/-- Complete source FORS signing, all 24 trees, canonical compression and exact serialization. -/
-@[step] theorem sign_ethlib_spec (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (digest : Aeneas.Std.Array U8 34#usize) (idx : Nat) (output : Slice U8)
-    (hsize : 4224 ≤ output.val.length)
-    (hframe : TreePrimitives.frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) :
-    lean_sphincs.fors.sign address secret digest
-      (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf) output ⦃ out =>
-      nativeNode out.1 = (canonicalSign seed secret idx digest).2 ∧
-      TreePrimitives.frame out.2.1 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree ∧
-      asBytes out.2.2.val = (EthLib.Cryptography.Sphincs.encodeFors (canonicalSign seed secret idx digest).1).data.toList ++
-        (asBytes output.val).drop 4224 ⦄ := by
+attribute [local irreducible] encoded reference encodedPrefix Sphincs.forsSign in
+theorem encoded_length (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :
+    (canonicalSign key idx d).2.length = 3168 := by
+  have h : ((List.ofFn (fun t => encoded (reference key idx d t))).flatten).length = 3168 := by
+    simp only [List.length_flatten,List.map_ofFn,Function.comp_def,opening_length]
+    decide
+  have hp := congrArg List.length (encoded_full key idx d)
+  have hs := congrArg (fun v : Bytes × Bytes => v.2.length) (canonical key idx d)
+  exact Eq.trans (α := Nat) hs (Eq.trans (α := Nat) hp h)
+
+private theorem instance_iff (a : Address) (seed : Node) (idx : Nat) :
+    ForsForest.instanceFrame a seed idx ↔ frame a seed idx := by
+  unfold frame ForsForest.instanceFrame
+  simp [ForsForest.instanceHead, typedKeyHead, headBytes, treePrefix, List.take_append, List.take_of_length_le,
+    List.append_assoc]
+
+/-- The production signer emits the statement's 16 openings and compresses all roots in order. -/
+theorem sign_statement (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize)
+    (a : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (out : Slice U8)
+    (hlen : 3168 ≤ out.val.length) (hf : frame a seed idx) (hpk : nativeNode seed = key.publicSeed)
+    (hsk : asBytes secret.val = key.seed) :
+    lean_sphincs.fors.sign a secret d (stepWord (Sphincs.position idx 0).2) out ⦃ res =>
+      nativeNode res.1 = (canonicalSign key idx d).1 ∧ frame res.2.1 seed idx ∧
+      asBytes res.2.2.val = (canonicalSign key idx d).2 ++
+        (asBytes out.val).drop 3168 ⦄ := by
+  rw [canonical]
   unfold lean_sphincs.fors.sign
   simp only [lean_sphincs.fors.FORS_PUBLIC_KEY]
-  step with ForsPrimitives.domain_frame_spec address seed .bottom
-    (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree 4#u32
-    (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf) hframe as ⟨scopedAddress,hhead⟩
-  step with accumulator_spec scopedAddress as ⟨roots,hroots⟩
-  have hscoped : TreePrimitives.frame scopedAddress seed .bottom
-      (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree := ⟨4#u32,_,0#u32,0#u32,hhead⟩
-  step with loop_spec scopedAddress seed secret digest idx output roots hsize hscoped
-    as ⟨next,nextOutput,nextRoots,hnext,hbytes,hrootBytes⟩
-  have hrootInput : RustCrypto.bytes nextRoots = EthLib.Cryptography.Sphincs.thInput (nativeNode seed)
-      (EthLib.Cryptography.Sphincs.adrsRoots idx)
-      (EthLib.Cryptography.Sphincs.packDigests ((rows seed secret idx digest).map Prod.snd)) := by
-    apply ByteArray.ext
-    apply _root_.Array.toList_inj.1
-    rw [source_bytes_list]
-    change asBytes nextRoots = _
-    rw [hrootBytes,hroots,hhead,roots_head_native,roots_full]
-    simp only [EthLib.Cryptography.Sphincs.thInput,EthLib.Base.packBytes,ByteArray.data_append,
-      Array.toList_append,List.append_assoc]
-    rfl
+  let pair := stepWord (Sphincs.position idx 0).2
+  step with WotsSource.domain_spec a 4#u32 pair as ⟨scopedAddress,hs⟩
+  have hp : scopedAddress.val.take 40 = ForsForest.instanceHead seed idx Sphincs.AddressType.forsRoots := by
+    rw [hs]
+    exact ForsForest.domain_header a seed idx Sphincs.AddressType.forsRoots ((instance_iff ..).mpr hf)
+  have hf' := (instance_iff ..).mp (ForsForest.instance_frame scopedAddress seed idx Sphincs.AddressType.forsRoots hp)
+  step with accumulator_spec scopedAddress as ⟨roots,hr⟩
+  step with loop_spec key idx d scopedAddress seed secret out roots hlen hf' hpk hsk as ⟨next,buffer,hashed,hnext,hbytes,hinput⟩
   simp only [alloy_primitives.utils.Keccak256.finalize]
-  step with truncate_spec (RustCrypto.digest nextRoots) as ⟨root,hroot⟩
-  constructor
-  · rw [canonical_sign]
-    apply Vector.toList_inj.1
-    rw [native_node_list,hroot,List.map_take,ByteBridge.digest_native]
-    rw [EthLib.Cryptography.Sphincs.forsPkFromRoots,th_pure_list,hrootInput]
-  · exact ⟨hnext,by simpa only [canonical_sign,encoded_full] using hbytes⟩
+  step with truncate_spec (RustCrypto.digest hashed) as ⟨root,hroot⟩
+  refine ⟨?_,hnext,?_⟩
+  · rw [nativeNode,native_list,hroot,truncated_digest]
+    rw [hr,hp] at hinput
+    change _ = (Sphincs.keccak (m := Id) LeanVM.Semantics.keccakF1600 _).take 18
+    change (Sphincs.keccak (m := Id) LeanVM.Semantics.keccakF1600 (asBytes hashed)).take 18 = _
+    rw [hinput]
+    simp only [asBytes,ForsForest.instanceHead,key_head_native]
+    rw [show (native seed).toList = key.publicSeed from hpk]
+  · exact hbytes
 
 end RustCrypto.ForsSigning

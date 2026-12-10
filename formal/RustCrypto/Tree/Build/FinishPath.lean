@@ -18,10 +18,10 @@ theorem set_opt_some (values : List α) (index : Nat) (value : α) :
   | nil => simp
   | cons a rest ih => cases index <;> simp [ih]
 
-@[step] theorem finish_path_spec (address : Address) (path : Slice Node) (height index target : U32)
+@[step] theorem finish_path_spec (address : Address) (kind : lean_sphincs.tree.TreeKind) (path : Slice Node) (height index target : U32)
     (node selected : Node) (hheight : height.val < 32) :
-    finish address path height index target node selected ⦃ out =>
-      out.2.2.val = if index.val = (target.val / 2^height.val) ^^^ 1 then path.val.set height.val node else path.val ⦄ := by
+    finish address kind path height index target node selected ⦃ out =>
+      out.2.2.2.val = if index.val = (target.val / 2^height.val) ^^^ 1 then path.val.set height.val node else path.val ⦄ := by
   unfold finish
   step as ⟨shifted,hshifted⟩
   step as ⟨sibling,hsibling⟩

@@ -1,6 +1,6 @@
 //! Borrowed, fixed-size reads from the serialized signature.
 
-// Reads only fixed-size fields, without materializing a 7.7 KB signature struct.
+// Reads fixed-size fields without materializing the complete signature.
 pub(crate) struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -21,7 +21,7 @@ impl<'a> Reader<'a> {
 
 // Serialize exactly the complete output chunks, retaining any partial tail.
 // As with zip(chunks_exact_mut, nodes), a shorter side ends the traversal.
-pub(crate) fn write_nodes<const N: usize>(output: &mut [u8], nodes: &[alloy_primitives::B128; N]) {
+pub(crate) fn write_nodes<const N: usize>(output: &mut [u8], nodes: &[crate::Node; N]) {
     let mut i = 0;
     while i < N && i < output.len() / crate::params::NODE_BYTES {
         let at = i * crate::params::NODE_BYTES;

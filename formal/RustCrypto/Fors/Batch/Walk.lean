@@ -3,29 +3,12 @@ public import RustCrypto.Fors.Batch.Step
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsBatch
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.WotsChain
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
-def readNode (opening : Aeneas.Std.Array U8 176#usize) (level : Nat) : Node :=
-  if hlevel : level < 11 then nodeAt opening level hlevel
-  else Aeneas.Std.Array.from (List.replicate 16 0#u8) (by simp)
-
-theorem readNode_eq (opening : Aeneas.Std.Array U8 176#usize) (level : Nat) (hlevel : level < 11) :
-    readNode opening level = nodeAt opening level hlevel := by
-  simp only [readNode,dite_eq_left hlevel]
-
-def walk (opening : Aeneas.Std.Array U8 176#usize) :
-    (fuel level : Nat) → U32 → Node → Address → Node × Address
-  | 0,_,_,node,address => (node,address)
-  | fuel+1,level,position,node,address =>
-      let parent := RustCrypto.Climb.halfPosition position
-      let step := RustCrypto.Climb.parentStep (positioned address (stepWord (level+1)) parent)
-        position node (readNode opening (level+1))
-      walk opening fuel (level+1) parent step.1 step.2
-
 @[step] theorem batch_loop_spec (addresses : Aeneas.Std.Array Address 2#usize)
-    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 176#usize) 2#usize)
+    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize) (nodes : Aeneas.Std.Array Node 2#usize)
     (level : U32) (hlevel : level.val ≤ 10) :
     lean_sphincs.fors.recover_batch_loop addresses openings positions nodes level ⦃ out =>

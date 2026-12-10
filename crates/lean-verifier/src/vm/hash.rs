@@ -1,12 +1,13 @@
 //! Keccak-256 (Ethereum's), the permutation the VM's `KECCAK` applies, and digests.
 
-use crate::vm::field::E;
+use super::field::E;
 
-pub(crate) const STATE_LANES: usize = 25;
-const RATE: usize = 136;
-pub(crate) const ROUNDS: usize = 24;
+pub const STATE_LANES: usize = 25;
+/// The sponge rate in bytes.
+pub const RATE: usize = 136;
+pub const ROUNDS: usize = 24;
 
-pub(crate) const KECCAK_RC: [u64; ROUNDS] = [
+pub const KECCAK_RC: [u64; ROUNDS] = [
     0x0000000000000001,
     0x0000000000008082,
     0x800000000000808A,
@@ -32,11 +33,11 @@ pub(crate) const KECCAK_RC: [u64; ROUNDS] = [
     0x0000000080000001,
     0x8000000080008008,
 ];
-pub(crate) const KECCAK_RHO: [u32; STATE_LANES] = [
+pub const KECCAK_RHO: [u32; STATE_LANES] = [
     0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
 ];
 /// Where lane `x + 5y` lands.
-pub(crate) const KECCAK_PI: [usize; STATE_LANES] = {
+pub const KECCAK_PI: [usize; STATE_LANES] = {
     let mut pi = [0; STATE_LANES];
     let mut i = 0;
     while i < STATE_LANES {
@@ -45,7 +46,7 @@ pub(crate) const KECCAK_PI: [usize; STATE_LANES] = {
     }
     pi
 };
-pub(crate) fn keccak_f(a: &mut [u64; STATE_LANES]) {
+pub fn keccak_f(a: &mut [u64; STATE_LANES]) {
     for rc in KECCAK_RC {
         // Row by row, so every index is a constant: an index computed per lane vectorizes to gathers.
         let c: [u64; 5] =
@@ -72,51 +73,29 @@ pub(crate) fn keccak_f(a: &mut [u64; STATE_LANES]) {
     }
 }
 
-fn xor_block(state: &mut [u64; STATE_LANES], block: &[u8; RATE]) {
-    for (lane, word) in state.iter_mut().zip(block.as_chunks::<8>().0) {
-        *lane ^= u64::from_le_bytes(*word);
-    }
-}
-
 /// Keccak-256 of `data`: 136-byte blocks, the last holding the remaining 0 to 135 bytes and the padding
 /// `0x01 ‖ 0^* ‖ 0x80`.
-pub(crate) fn keccak_hash(data: &[u8]) -> Digest {
-    let mut state = [0u64; STATE_LANES];
-    let (blocks, tail) = data.as_chunks::<RATE>();
-    for block in blocks {
-        xor_block(&mut state, block);
-        keccak_f(&mut state);
-    }
-    let mut block = [0u8; RATE];
-    block[..tail.len()].copy_from_slice(tail);
-    block[tail.len()] ^= 0x01;
-    block[RATE - 1] ^= 0x80;
-    xor_block(&mut state, &block);
-    keccak_f(&mut state);
-    let mut value = [0u8; 32];
-    for (bytes, lane) in value.as_chunks_mut().0.iter_mut().zip(state) {
-        *bytes = lane.to_le_bytes();
-    }
-    Digest(value)
+pub fn keccak_hash(data: &[u8]) -> Digest {
+    Digest(alloy_primitives::keccak256_uncached(data).0)
 }
 
 /// 256 bits
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Digest(pub [u8; 32]);
+pub struct Digest(pub [u8; 32]);
 
 impl Digest {
     /// Its four 64-bit words, the form a seed takes in the sponge's lanes.
-    pub(crate) fn words(&self) -> [u64; 4] {
+    pub fn words(&self) -> [u64; 4] {
         core::array::from_fn(|i| u64::from_le_bytes(self.0.as_chunks().0[i]))
     }
 
     /// Its two 128-bit halves, the one form a digest travels in.
-    pub(crate) fn halves(&self) -> (E, E) {
+    pub fn halves(&self) -> (E, E) {
         let [w0, w1, w2, w3] = self.words();
         (E::new(w0, w1), E::new(w2, w3))
     }
 
-    pub(crate) fn from_halves(low: E, high: E) -> Self {
+    pub fn from_halves(low: E, high: E) -> Self {
         let mut value = [0u8; 32];
         for (bytes, word) in value
             .as_chunks_mut()

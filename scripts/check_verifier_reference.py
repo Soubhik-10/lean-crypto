@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOOLCHAIN = "leanprover/lean4:v4.35.0"
+TOOLCHAIN = "leanprover/lean4:v4.36.0"
 
 
 def main():

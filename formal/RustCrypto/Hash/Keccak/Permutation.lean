@@ -30,9 +30,9 @@ def parity (state : State) (x : Nat) : Word := fun lane =>
       out = fun lane => a lane ^^^ b lane ⦄ := by simp [wide.u64x2_.u64x2.Insts.CoreOpsBitBitXoru64x2u64x2.bitxor, WP.spec_ok]
 
 @[step] theorem parity_call_spec (state : State) (index : Usize) (hi : index.val < 5) :
-    lean_sphincs.hash.batch.permute.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
+    lean_sphincs.hash.batch.round_once.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
       state index ⦃ out => out.1 = parity state index.val ∧ out.2 = state ⦄ := by
-  unfold lean_sphincs.hash.batch.permute.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
+  unfold lean_sphincs.hash.batch.round_once.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
   step*
   funext lane
   simp_all [parity, wordAt, Aeneas.Std.Array.getElem!_Nat_eq]
@@ -53,9 +53,9 @@ def theta (columns : Aeneas.Std.Array Word 5#usize) (x : Nat) : Word := fun lane
 
 @[step] theorem theta_call_spec (columns : Aeneas.Std.Array Word 5#usize) (index : Usize)
     (hi : index.val < 5) :
-    lean_sphincs.hash.batch.permute.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
+    lean_sphincs.hash.batch.round_once.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
       columns index ⦃ out => out.1 = theta columns index.val ∧ out.2 = columns ⦄ := by
-  unfold lean_sphincs.hash.batch.permute.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
+  unfold lean_sphincs.hash.batch.round_once.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2.call_mut
   step*
   funext lane
   simp_all [theta, wordAt, Aeneas.Std.Array.getElem!_Nat_eq]
@@ -141,7 +141,7 @@ theorem from_fn_exact {F : Type} (n : Usize) (cb : core.ops.function.FnMut F Usi
 
 @[step] theorem parity_array_spec (state : State) :
     core.array.from_fn 5#usize
-      lean_sphincs.hash.batch.permute.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2 state ⦃ out =>
+      lean_sphincs.hash.batch.round_once.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2 state ⦃ out =>
         out = tabulate 5#usize (parity state) ⦄ := by
   apply from_fn_exact
   intro i hi
@@ -149,7 +149,7 @@ theorem from_fn_exact {F : Type} (n : Usize) (cb : core.ops.function.FnMut F Usi
 
 @[step] theorem theta_array_spec (columns : Aeneas.Std.Array Word 5#usize) :
     core.array.from_fn 5#usize
-      lean_sphincs.hash.batch.permute.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2 columns ⦃ out =>
+      lean_sphincs.hash.batch.round_once.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeu64x2 columns ⦃ out =>
         out = tabulate 5#usize (theta columns) ⦄ := by
   apply from_fn_exact
   intro i hi
@@ -252,17 +252,9 @@ def roundModel (constant : U64) (state : State) : State :=
   let nonlinear := tabulate 25#usize (chi (rhoPi state))
   nonlinear.set 0#usize (fun lane => wordAt nonlinear 0 lane ^^^ constant)
 
-@[step] theorem round_body_spec (state : State) (round : Usize) (hr : round.val < 24) :
-    lean_sphincs.hash.batch.permute_loop.body state round ⦃ out =>
-      match out with
-      | .cont (next, nextRound) =>
-          next = roundModel (RustCrypto.RoundConstants.constantArray[round.val]!) state ∧
-          nextRound.val = round.val + 1
-      | .done _ => False ⦄ := by
-  unfold lean_sphincs.hash.batch.permute_loop.body
-  have hbranch : round < lean_sphincs.hash.batch.ROUNDS := by
-    simpa only [lean_sphincs.hash.batch.ROUNDS] using (show round < 24#usize by scalar_tac)
-  simp only [ite_eq_left hbranch]
+@[step] theorem round_once_spec (state : State) (constant : U64) :
+    lean_sphincs.hash.batch.round_once state constant ⦃ out => out = roundModel constant state ⦄ := by
+  unfold lean_sphincs.hash.batch.round_once
   step*
   simp_all [roundModel, rhoPi, wordAt, Aeneas.Std.Array.getElem!_Nat_eq]
   simp_all

@@ -3,7 +3,7 @@ version = "0.1.0"
 
 [[lean_lib]]
 name = "EthLib"
-srcDir = ".cache/ethlib"
+srcDir = ".cache/ethlib-models"
 roots = ["EthLib"]
 globs = ["EthLib.+"]
 requiresModuleSystem = true

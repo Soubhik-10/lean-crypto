@@ -1,5 +1,9 @@
 # SPHINCS source verification
 
+**Historical scope:** this certificate describes the old 128-bit source.
+See the [current verification guide](../Current/README.md) for the 144-bit
+mathematical statement, source proofs, dependency audit and conformance tests.
+
 This guide explains the correctness claim for `crates/lean-sphincs`, how it is
 proved, and how to check the evidence. The scope is the SPHINCS crate. The
 aggregation and independent VM-verifier crates have separate proof and
@@ -221,9 +225,10 @@ Charon's `rustc-dev`/`rust-src`/LLVM components, and the scalar target.
 | OCaml | `5.3.0` |
 | Charon | `695be3d6292e988eedd8afcb7a709146a0ff4f01`, version `0.1.324` |
 | Aeneas | `fb44cb400eb6bfe7dce97422ebe8fa748b7e4f9b` |
-| EthLib | `ec1f398c9427e374160e68ce158a39e40805fd25`, with the file hashes in [ethlib.json](../ethlib.json) |
+| EthLib Keccak model | `1db5572e8a2fe0b0404741f619511cb9f2a496ef` |
 
-With the pinned binaries and Lean available on `PATH`, run from the repository
+The [historical workflow](https://github.com/Soubhik-10/lean-crypto/blob/b82f2a78c6bb1c71ecc14f5ce247aeb7c1982c0a/.github/workflows/sphincs-source.yml) records the complete setup for the 128-bit certificate.
+To run the current gate with the pinned binaries and Lean available on `PATH`, run from the repository
 root. Set the active extraction toolchain explicitly; installing the nightly alone
 does not select it for Charon:
 
@@ -235,7 +240,7 @@ aeneas=/absolute/path/to/aeneas
 export RUSTUP_TOOLCHAIN=nightly-2026-09-17
 
 python3 -I scripts/prepare_batching.py
-(cd formal && lake build Batching +EthLib.Cryptography.Sphincs.Serialization)
+(cd formal && lake build Batching)
 python3 -I scripts/prepare_rust_runtime.py --runtime "$runtime" --stdlib-model
 python3 -I -m unittest discover -s scripts -p test_translation.py
 

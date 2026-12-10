@@ -1,27 +1,26 @@
 //! Bus balance and decomposition, then the table sumcheck.
 
-use alloc::{boxed::Box, vec, vec::Vec};
-
-use crate::vm::field::{E, ONE, ZERO};
-use crate::vm::layout::{
+use super::field::E;
+use super::layout::{
     BUS_BITS, BYTECODE_FINAL_COUNTERS, BusBlock, Form, KECCAK_MIN_STEPS_LOG, Layout, MEMORY_0,
-    MEMORY_1, MEMORY_FINAL_COUNTERS, SEP_BYTECODE, SEP_MEM, SEP_STATE, Table, constant, gpow,
+    MEMORY_1, MEMORY_FINAL_COUNTERS, SEP_BYTECODE, SEP_MEM, SEP_STATE, Table, constant, gpow, sent,
 };
-use crate::vm::multilinear::{
+use super::multilinear::{
     Placement, dot, eq_eval, eq_kernel, index_mle, multilinear_eval, padding_weight, poly_eval,
     stack_offsets,
 };
-use crate::vm::transcript::{Transcript, grinding_bits, sumcheck};
-use crate::vm::{StackClaim, VerifierError, require};
+use super::transcript::{Transcript, grinding_bits, sumcheck};
+use super::{StackClaim, VerifierError, require};
+use alloc::{boxed::Box, vec, vec::Vec};
 
 /// The grind before the fingerprint `(weights, beta)`: unequal push and pull multisets pass the product check with
 /// probability at most `2^mu / |E|`, `mu` the push depth.
-pub(crate) fn bus_grinding_bits(mu: usize) -> u32 {
+pub fn bus_grinding_bits(mu: usize) -> u32 {
     grinding_bits(1 << mu)
 }
 
 /// The trees the bus GKR batches, in its order: push, pull, then the count tree, weighing the count alone at `beta = 0`.
-pub(crate) const N_TREES: usize = 3;
+pub const N_TREES: usize = 3;
 
 /// A GKR round is `eq` times a product of four lines, degree five, and grinds for it. In the last layer its challenge
 /// is also a coordinate of zeta, which the table sumcheck's zerocheck reads, one more: six, as many bits.
@@ -29,7 +28,7 @@ const _: () = assert!(grinding_bits(4 + 1 + 1) == grinding_bits(4 + 1));
 /// The zerocheck reads at least zeta's first two coordinates, the last layer's `y`.
 const _: () = assert!(KECCAK_MIN_STEPS_LOG >= 2);
 
-/// The batched GKR over the [`N_TREES`] trees. The stream: the push and pull trees' one root, then the count root;
+/// The batched GKR over the [`N_TREES`] trees. It reads the push and pull trees' one root, then the count root;
 /// then each layer from the root down: a grind and the combiner, the sumcheck rounds (each its coefficients, its grind
 /// and its challenge), every tree's children, a grind and `y`. Returns the count root, the point zeta and the trees'
 /// leaf values there.
@@ -59,7 +58,7 @@ fn verify_gkr_grand_products(
         if transcript.checked() {
             let products: Vec<E> = children
                 .iter()
-                .map(|child| child.iter().fold(ONE, |acc, &value| acc * value))
+                .map(|child| child.iter().product())
                 .collect();
             require(
                 claim == poly_eval(&products, combiner),
@@ -91,12 +90,20 @@ struct BusLayout {
     tables: Vec<Placement>,    // one per block a table owns, in the side's own block order
 }
 
-fn bus_layout(framework_log_rows: &[usize], blocks: &[BusBlock]) -> BusLayout {
-    let sizes: Vec<usize> = framework_log_rows
+pub(crate) fn framework_log_rows(log_memory: usize, log_bytecode: usize) -> [usize; 3] {
+    [0, log_memory, log_bytecode] // state, memory, bytecode
+}
+
+pub(crate) fn bus_block_sizes(framework_log_rows: &[usize], blocks: &[BusBlock]) -> Vec<usize> {
+    framework_log_rows
         .iter()
         .copied()
         .chain(blocks.iter().map(|block| block.log_rows))
-        .collect();
+        .collect()
+}
+
+fn bus_layout(framework_log_rows: &[usize], blocks: &[BusBlock]) -> BusLayout {
+    let sizes = bus_block_sizes(framework_log_rows, blocks);
     let (offsets, depth) = stack_offsets(&sizes);
     let mut framework: Vec<Placement> = sizes
         .iter()
@@ -111,15 +118,15 @@ fn bus_layout(framework_log_rows: &[usize], blocks: &[BusBlock]) -> BusLayout {
     }
 }
 
-pub(crate) struct ColumnClaim {
-    pub(crate) column: usize,
-    pub(crate) point: Vec<E>,
-    pub(crate) value: E,
+pub struct ColumnClaim {
+    pub column: usize,
+    pub point: Vec<E>,
+    pub value: E,
 }
 
 impl ColumnClaim {
     /// `None` for a column nothing commits, whose claim never reaches the stack.
-    pub(crate) fn on_stack(&self, layout: &Layout) -> Option<StackClaim<'static>> {
+    pub fn on_stack(&self, layout: &Layout) -> Option<StackClaim<'static>> {
         let point = layout.placements[self.column]?.stack_point(&self.point, layout.stack_log);
         Some((Box::new(move |x| eq_eval(&point, x)), self.value))
     }
@@ -128,20 +135,22 @@ impl ColumnClaim {
 /// One bus tree: its blocks, their layout, its framework fingerprints, its tuple weights and its beta.
 type Side<'a> = (&'a [BusBlock], &'a BusLayout, Vec<E>, &'a [E], E);
 
-pub(crate) struct BusResult {
-    pub(crate) claims: Vec<ColumnClaim>,
-    pub(crate) point: Vec<E>, // the GKR point zeta, which the table sumcheck reuses
-    pub(crate) forms: Vec<Vec<Form>>, // forms[table][tree]
-    pub(crate) totals: Vec<E>, // what the tables owe each tree, derived
+pub struct BusResult {
+    pub claims: Vec<ColumnClaim>,
+    pub bytecode_point: Vec<E>, // where the bytecode sumcheck leaves the stacked bytecode: zeta's low coordinates, then its point
+    pub bytecode_value: E,      // the value the proof claims there, checked last
+    pub point: Vec<E>,          // the GKR point zeta, which the table sumcheck reuses
+    pub forms: Vec<Vec<Form>>,  // forms[table][tree]
+    pub totals: Vec<E>,         // what the tables owe each tree, derived
 }
 
-/// The bus, in stream order: the grind and the fingerprint `(weights, beta)`, a weight per tuple slot; the batched GKR;
+/// The bus, in the proof's order: the grind and the fingerprint `(weights, beta)`, a weight per tuple slot; the batched GKR;
 /// the framework blocks' committed columns at zeta; the bytecode's share and its sumcheck.
-pub(crate) fn verify_bus_balance(
+pub fn verify_bus_balance(
     layout: &Layout,
     transcript: &mut Transcript,
 ) -> Result<BusResult, VerifierError> {
-    let framework_log_rows = [0, layout.log_memory, layout.log_bytecode]; // state, memory, bytecode
+    let framework_log_rows = framework_log_rows(layout.log_memory, layout.log_bytecode);
     let push_layout = bus_layout(&framework_log_rows, &layout.push);
     let pull_layout = bus_layout(&framework_log_rows, &layout.pull);
     let count_layout = bus_layout(&[], &layout.count);
@@ -154,7 +163,7 @@ pub(crate) fn verify_bus_balance(
     let (count_root, point, tree_values) =
         verify_gkr_grand_products(push_layout.depth, transcript)?;
     if transcript.checked() {
-        require(count_root != ZERO, VerifierError::BusCountZero)?;
+        require(count_root != E::ZERO, VerifierError::BusCountZero)?;
     }
 
     // The framework blocks' committed columns, in the order the trees first
@@ -178,8 +187,8 @@ pub(crate) fn verify_bus_balance(
     let bytecode_index = index_mle(bytecode_low);
 
     // The program's share of a bytecode leaf, `sum_x weights[x] P(bytecode_low, x)` over the stacked bytecode's slots,
-    // then a sumcheck over `x`, its low bit first, down to one evaluation of `P`, the claim an aggregate defers. A replay
-    // leaves the one pass over the table out.
+    // then a sumcheck over `x`, its low bit first, down to one evaluation of `P`, the claim an aggregate defers,
+    // checked last.
     let bytecode_share = transcript.next_scalar()?;
     let (slot_point, claim) = sumcheck(transcript, bytecode_share, 3, &[None; BUS_BITS])?;
     let bytecode_value = transcript.next_scalar()?;
@@ -188,10 +197,6 @@ pub(crate) fn verify_bus_balance(
         require(
             claim == dot(&eq_kernel(&slot_point), &weights) * bytecode_value,
             VerifierError::BytecodeShare,
-        )?;
-        require(
-            layout.bytecode.evaluate(&bytecode_point)? == bytecode_value,
-            VerifierError::BytecodeValue,
         )?;
     }
 
@@ -217,7 +222,7 @@ pub(crate) fn verify_bus_balance(
         (
             &layout.push,
             &push_layout,
-            framework(gpow(0), ONE, ONE),
+            framework(gpow(0), E::ONE, E::ONE),
             &weights,
             beta,
         ),
@@ -228,7 +233,7 @@ pub(crate) fn verify_bus_balance(
             &weights,
             beta,
         ),
-        (&layout.count, &count_layout, vec![], &[ONE], ZERO), // The count channel owns no framework block and weighs its count alone, at beta = 0.
+        (&layout.count, &count_layout, vec![], &[E::ONE], E::ZERO), // The count channel owns no framework block and weighs its count alone, at beta = 0.
     ];
 
     let mut totals = Vec::new(); // what remains to be proven by the next table sumcheck
@@ -253,7 +258,7 @@ pub(crate) fn verify_bus_balance(
         let known = dot(&framework_selectors, &shifted);
         // A table's blocks stay symbolic: they accumulate into the form its sumcheck settles over its own columns.
         // That form is summed over the padding rows too, whose leaves hold 1 instead: the difference is public.
-        let mut padding_rows = ZERO;
+        let mut padding_rows = E::ZERO;
         for (&selector, block) in table_selectors.iter().zip(blocks) {
             let form = &mut forms[block.owner][side];
             let mut block_form = constant(side_beta);
@@ -263,15 +268,21 @@ pub(crate) fn verify_bus_balance(
             form.add_scaled(&block_form, selector);
             let padding = &layout.tables[block.owner].padding;
             let weight = padding_weight(&point[..block.log_rows], block.rows);
-            padding_rows += selector * weight * (block_form.evaluate(padding) + ONE);
+            padding_rows += selector * weight * (block_form.evaluate(padding) + E::ONE);
         }
         // The leaves outside every block hold 1.
-        let ones_padding = E::sum(framework_selectors.into_iter().chain(table_selectors)) + ONE;
+        let ones_padding = framework_selectors
+            .into_iter()
+            .chain(table_selectors)
+            .sum::<E>()
+            + E::ONE;
         totals.push(tree_values[side] + known + ones_padding + padding_rows); // what the forms owe: the GKR value, less framework and padding
     }
 
     Ok(BusResult {
         claims,
+        bytecode_point,
+        bytecode_value,
         point,
         forms,
         totals,
@@ -279,13 +290,9 @@ pub(crate) fn verify_bus_balance(
 }
 
 /// A table's point, and its columns' evaluations there.
-pub(crate) type TableEvaluations = (Vec<E>, Vec<E>);
+pub type TableEvaluations = (Vec<E>, Vec<E>);
 
-/// A table sumcheck round is degree three and grinds for it. A challenge that is also a coordinate of the KECCAK
-/// table's point, at which the Keccak reduction pins the committed middle states, adds one: four, as many bits.
-const _: () = assert!(grinding_bits(3 + 1) == grinding_bits(3));
-
-pub(crate) fn table_sumcheck(
+pub fn table_sumcheck(
     tables: &[Table],
     table_log_heights: &[usize],
     bus_forms: &[Vec<Form>],
@@ -298,9 +305,9 @@ pub(crate) fn table_sumcheck(
     let n_rounds = table_log_heights.iter().copied().max().unwrap_or(0);
     let (challenges, claim) = sumcheck(transcript, target, 4, &vec![None; n_rounds])?;
     let point: Vec<E> = challenges.into_iter().rev().collect();
-    let mut weights = vec![ONE; tables.len()];
+    let mut weights = vec![E::ONE; tables.len()];
     for (variable, &challenge) in point.iter().enumerate() {
-        let equality = ONE + equality_point[variable] + challenge;
+        let equality = E::ONE + equality_point[variable] + challenge;
         for (index, &height) in table_log_heights.iter().enumerate() {
             weights[index] *= if height > variable {
                 equality
@@ -312,13 +319,21 @@ pub(crate) fn table_sumcheck(
 
     let mut rows = Vec::with_capacity(tables.len());
     for (table, &height) in tables.iter().zip(table_log_heights) {
-        rows.push((
-            point[..height].to_vec(),
-            transcript.next_scalars(table.width())?,
-        ));
+        let point = point[..height].to_vec();
+        // Every column's evaluation is the prover's, but KECCAK's `idx`, the row index, which is the verifier's.
+        let values = (0..table.width())
+            .map(|local| {
+                if sent(table.opcode, local) {
+                    transcript.next_scalar()
+                } else {
+                    Ok(index_mle(&point))
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.push((point, values));
     }
     if transcript.checked() {
-        let mut terminal = ZERO;
+        let mut terminal = E::ZERO;
         let mut cursor = 0;
         for (((table, (_, evaluations)), forms), &weight) in
             tables.iter().zip(&rows).zip(bus_forms).zip(&weights)

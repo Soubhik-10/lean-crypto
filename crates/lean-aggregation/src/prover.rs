@@ -1,7 +1,7 @@
 //! Admission of checked inputs and reference proof generation.
 
 use crate::{Aggregate, AggregateError, Claims, MAX_RECURSIONS};
-use lean_sphincs::B256;
+use lean_sphincs::{Message, PublicKey};
 use lean_vm::{
     AggregateClaims, AggregateProof, OutputClaims,
     lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature},
@@ -20,7 +20,7 @@ const _: () = assert!(lean_sphincs::SIGNATURE_BYTES == lean_vm::lean_sphincs::SI
 #[derive(Debug, Default)]
 pub struct Aggregator {
     children: Vec<(AggregateClaims, AggregateProof)>,
-    signatures: Vec<(LeanSphincsPublicKey, [u8; 32], LeanSphincsSignature)>,
+    signatures: Vec<(LeanSphincsPublicKey, [u8; 36], LeanSphincsSignature)>,
 }
 
 impl Aggregator {
@@ -43,8 +43,8 @@ impl Aggregator {
     /// Callers must bound the total signature count before admission.
     pub fn add_signature(
         &mut self,
-        public_key: &B256,
-        message: &B256,
+        public_key: &PublicKey,
+        message: &Message,
         signature: &[u8],
     ) -> Result<(), AggregateError> {
         let bytes = signature

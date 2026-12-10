@@ -1,5 +1,9 @@
 {
   "repository": "leanEthereum/leanVM",
-  "revision": "f95bc21a4875e10a733f4b2e56f1d4adb81536eb",
-  "toolchain": "leanprover/lean4:v4.36.0"
+  "revision": "c61a17c4349fc810cb3715cf6d7ae71a871da365",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "scheme": {
+    "repository": "ethereum/lean-sphincs",
+    "revision": "164608fbb6652e77625b1d024ab85a8c738d808e"
+  }
 }

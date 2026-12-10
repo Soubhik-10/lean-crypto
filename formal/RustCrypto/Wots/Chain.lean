@@ -5,20 +5,20 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsChain
 set_option maxHeartbeats 2000000
 
-abbrev Node := Aeneas.Std.Array U8 16#usize
+abbrev Node := Aeneas.Std.Array U8 18#usize
 abbrev Address := lean_sphincs.hash.HashContext
 
 def positioned (address : Address) (chain step : U32) : Address :=
-  Aeneas.Std.Array.from (address.val.take 40 ++ (core.num.U32.to_be_bytes chain).val ++
-    (core.num.U32.to_be_bytes step).val ++ address.val.drop 48) (by simp)
+  Aeneas.Std.Array.from (address.val.take 32 ++ (core.num.U32.to_be_bytes chain).val ++
+    (core.num.U32.to_be_bytes step).val ++ address.val.drop 40) (by simp)
 
 def stepWord (step : Nat) : U32 := ⟨BitVec.ofNat 32 step⟩
 
 def nodeStep (address : Address) (chain : U32) (step : Nat) (node : Node) : Node × Address :=
   let current := positioned address chain (stepWord step)
   let output : Node := Aeneas.Std.Array.from
-    ((digest (current.val.take 48 ++ node.val)).val.take 16) (by simp)
-  (output, current.setSlice! 48 node.val)
+    ((digest (current.val.take 40 ++ node.val)).val.take 18) (by simp)
+  (output, current.setSlice! 40 node.val)
 
 @[step] theorem widen_step_spec (step : U8) :
     lift (core.convert.num.FromU32U8.from step) ⦃ out => out.val = step.val ⦄ := by
@@ -52,7 +52,7 @@ def nodeStep (address : Address) (chain : U32) (step : Nat) (node : Node) : Node
     simpa only [nodeStep, Aeneas.Std.Array.from_val, haddress] using node1_post
   · apply Aeneas.Std.Array.ext
     simpa only [nodeStep, Aeneas.Std.Array.setSlice!_val, haddress] using
-      (by assumption : address2.val = address1.val.setSlice! 48 node.val)
+      (by assumption : address2.val = address1.val.setSlice! 40 node.val)
 
 
 def walk : Nat → Nat → U32 → Address → Node → Node × Address

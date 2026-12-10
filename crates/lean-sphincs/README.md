@@ -1,186 +1,83 @@
 # lean-sphincs
 
-A native Rust implementation of the experimental
-leanSPHINCS configuration specified by
-[EthLib at `03547dd83f298a63e6dcceff0a0b75f6142490aa`](https://github.com/ethereum/EthLib/tree/03547dd83f298a63e6dcceff0a0b75f6142490aa/EthLib/Cryptography/Sphincs).
-
-The library supports key generation, deterministic signing and verification in
-`no_std` environments. Its API uses Alloy types and performs no heap allocation.
-The optional `asm-keccak` feature enables assembly-accelerated Keccak hashing.
-
-The [beginner guide](../../docs/guide.md) explains the scheme, implementation and benchmarks.
+Allocation-free, `no_std` key generation, deterministic signing and verification
+for [leanVM bindings-v0.23.0-beta.3](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
+pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The standard signing profile follows the [canonical leanSPHINCS specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean).
 
 ```rust
-use lean_sphincs::{B256, SignError, key_gen, sign, verify};
+use lean_sphincs::{B256, Message, SignError, key_gen, sign, verify};
 
-fn round_trip(secret_seed: &B256, message: &B256) -> Result<(), SignError> {
-    let public_key = key_gen(secret_seed);
-    let signature = sign(secret_seed, message)?;
-    assert!(verify(&public_key, message, signature.as_slice()));
+fn round_trip(seed: &B256, message: &Message) -> Result<(), SignError> {
+    let key = key_gen(seed);
+    let signature = sign(seed, message)?;
+    assert!(verify(&key, message, signature.as_slice()));
     Ok(())
 }
 ```
 
-The caller supplies a secret seed containing 32 uniformly random bytes and keeps
-it secret. Messages are exact 32-byte digests; the caller computes the transaction
-hash and signing domain. A seed must sign at most `2^30` messages, including
-attestations. The library does not generate randomness or track that budget.
-
-## Configuration
+The caller supplies a uniformly random 32-byte seed, keeps it secret and tracks
+the lifetime budget of 340,000 distinct messages per key. Messages are exactly 36 bytes; transaction hashing
+and integration-specific encoding are the caller's responsibility. Padding an
+existing 32-byte digest is not an agreed protocol mapping.
 
 | Item | Value |
 | --- | --- |
-| Public key | 32 bytes: `PK.seed` followed by `PK.root` |
-| Message | 32-byte digest |
-| Signature | 7,740 bytes |
-| Hash | Ethereum Keccak-256, truncated to 16 bytes for tree values |
-| FORS | 24 trees, each height 10 |
-| WOTS+C | 64 base-4 digits, target sum 128 |
-| Hypertree heights | 8, 8, 10, bottom first |
-| Valid verification | 515 Keccak-f[1600] permutations |
+| Public key | 36 bytes: `PK.seed[18] || PK.root[18]` |
+| Message | 36 bytes |
+| Signature | 5,646 bytes |
+| Tree/chain hash | Keccak-256 truncated to 18 bytes |
+| Secret derivation | SHAKE256, separate streams for key expansion, WOTS keys, FORS trees and top-tree surrogates |
+| FORS | 16 trees of height 10 |
+| WOTS+C | 36 base-16 chains, target sum 340 |
+| Hypertree | Heights 5, 5, 18, bottom first. The key keeps 1,024 top-tree leaves |
+| Valid verification | 812 Keccak-256 calls, 829 permutations |
 
-This is not a verifier for the standard FIPS 205 SHA2/SHAKE parameter sets.
-Older leanSPHINCS layouts using `root || public parameter` are incompatible.
+This is an experimental SLH-DSA variant, rather than a standard FIPS 205
+parameter set.
 
-## Implementation and provenance
+Verification streams signature fields and batches independent hashes on SSE2
+or AVX2.
+Signing caches about 36 KiB of public top-tree nodes on the stack. Secret
+derivation uses SHAKE256 independently of Alloy's optional global Keccak cache.
+`asm-keccak` selects Alloy's assembly backend for Keccak hashing.
 
-The implementation reads fixed-size signature fields in place. FORS roots and
-WOTS chain ends are streamed into Alloy hashers instead of collecting temporary
-arrays. Small addressed hashes reuse a contiguous stack buffer. On
-x86-64, verification batches independent FORS openings using two SSE2 lanes.
-AVX2 builds use four lanes for FORS and batch active WOTS+C chains within a
-small window. Both paths use safe SIMD types and stream results in signature
-order. Other targets use the selected Alloy backend.
-
-Signing builds each tree once. A roughly 32 KiB stack cache retains the public
-nodes of the top tree so its root and selected authentication path share the
-same computation. Key generation uses a streaming tree builder with a small
-stack instead of retaining the full tree.
-
-Conformance fixtures are derived from EthLib's CC0-1.0 test data, with source
-revision and raw-file hashes retained in [tests/vectors](tests/vectors/README.md).
-The scheme and this package remain experimental. The older upstream security,
-Lean-model and conformance checks are separate from the
-[production source-verification guide](../../formal/README.md#production-sphincs-source-verification).
-The completed five-configuration source functional-refinement and signing-roundtrip
-audit is documented with its certified revision and trust boundary in the
-[verification guide](../../formal/docs/verification.md). No independent security
-review or audit is claimed.
-
-## Validation
-
-Run the commands below from the workspace root.
+Tests compare key generation, complete deterministic signatures and rejection
+verdicts against the immutable reference. Independent pinned fixtures include
+target-sum violations whose hash paths otherwise recover the correct root.
+Mutation tests cover every signature, key and message byte; allocation tests
+cover all three public operations.
 
 ```sh
 cargo test -p lean-sphincs --release
-cargo test -p lean-sphincs --release --features asm-keccak
+RUSTFLAGS='-C target-cpu=x86-64-v3' cargo test -p lean-sphincs --release --features asm-keccak
 cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
-cargo doc -p lean-sphincs --no-deps --all-features
 ```
 
-Tests cover all 35 pinned key-generation, signing and verification vectors,
-byte-for-byte deterministic signatures, round trips, counter-exhaustion errors,
-every-byte mutation checks, malformed encodings, and zero allocations across
-all three operations. The [differential test runner](../../testing/README.md) and
-[coverage-guided fuzzers](../../fuzz/README.md) compare this crate with leanVM.
+The [current source certificate](../../formal/Current/README.md) covers
+deterministic functional refinement for scalar, SSE2, AVX2 and the two x86
+assembly-hashing configurations. Its production-source hashes match
+[`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5).
+The guide documents the translation/library models and excludes cryptographic
+hardness, side channels, machine-code correctness and performance claims.
 
-## Formal verification
+## Benchmarks — 10 December 2026
 
-Formal verification checks mathematical claims about all inputs, rather than
-sampling executions. This crate's source contracts relate Charon/Aeneas
-translations of the actual Rust bodies to the pinned EthLib specification and a
-bounded signer composed from its signing primitives.
+Compared with the unmodified beta.3 reference pinned above on an AMD Ryzen 9
+8940HX, Rust 1.97.1, Thin LTO, one codegen unit and logical CPU 0. Each cell
+is **this crate / beta.3**, using the same 11 fixtures. Medians retain all 88
+batch samples per case across two fresh processes. The production source
+includes the AVX2 context alignment.
 
-The completed five-configuration audit covers public `key_gen`, `sign` and
-`verify`, the private signing helper for every `u64` attempt limit, exact signature
-serialization, malformed-input rejection, SIMD/scalar tails, observable error
-methods and successful signing-to-verification roundtrips. Public `sign` retains
-its `2^32` attempt limit and may return `CounterExhausted`; success for every
-seed/message is not assumed.
-
-[What “fully verified” means, examples, the certified revision, model assumptions,
-and reproduction](../../formal/docs/verification.md) explains this functional
-claim. The [source-verification workflow](../../.github/workflows/sphincs-source.yml)
-checks all five production configurations. The proofs trust the pinned
-translation and explicit standard-library/Alloy/`wide` models; cryptographic
-hardness, constant time and compiled-code correctness are outside their scope.
-
-The older [formal workflow](../../.github/workflows/formal.yml) uses the Lean 4 specification
-and security proofs from [leanEthereum/leanVM](https://github.com/leanEthereum/leanVM/tree/f95bc21a4875e10a733f4b2e56f1d4adb81536eb/formal),
-pinned to `f95bc21a4875e10a733f4b2e56f1d4adb81536eb` in
-[formal/upstream.json](../../formal/upstream.json). leanVM credits
-[Verified-zkEVM/leanerVM](https://github.com/Verified-zkEVM/leanerVM) as the source
-of its vendored formalization. The SPHINCS specification is
-[`Statement/LeanSphincs.lean`](https://github.com/leanEthereum/leanVM/blob/f95bc21a4875e10a733f4b2e56f1d4adb81536eb/formal/Statement/LeanSphincs.lean);
-its security proof is in
-[`formal/lean_sphincs`](https://github.com/leanEthereum/leanVM/tree/f95bc21a4875e10a733f4b2e56f1d4adb81536eb/formal/lean_sphincs).
-
-On pull requests and pushes to `main`, CI rebuilds those proofs with the Lean
-kernel enabled, rejects proof escapes, and checks that the end theorems use only
-`propext`, `Classical.choice` and `Quot.sound`, as upstream CI does. The security
-theorem concerns strong unforgeability of the modeled scheme in the
-random-permutation model, under its stated assumptions and query bounds.
-
-CI also compares this crate directly with the executable Lean model. It exports
-key generation, deterministic signatures and verification results from this
-Rust checkout, then requires the model to agree on every case. The corpus
-includes all 35 pinned vectors, reproducible generated seeds/messages, signature,
-key and message mutations, and malformed lengths. Comparisons run separately
-for SSE2/AVX2 and RustCrypto/`asm-keccak`. CI saves the corpus, seed, results,
-upstream revision and axiom report for replay. Missing cases fail the job.
-
-The repository also kernel-checks [additional Lean equivalences](../../formal/Implementation/Algorithms.lean)
-for the verifier's index loop, WOTS recovery schedule and bounded least-counter
-search, including signing failure at the actual 32-bit counter limit. These are
-relationships between Lean algorithm descriptions; they do not prove the compiled
-Rust program correct. Component tests compare real production functions with the
-same pinned Lean specification and check counter/codeword/tree boundaries and
-AVX2 scalar tails. Both real Lean executables must reject deliberately wrong
-expected results in every matrix job.
-
-That older evidence has three levels: security theorems about the Lean specification,
-proved relationships between Lean descriptions, and finite Rust-to-Lean
-conformance tests. Those Lean equivalences do not transfer oracle-query
-security bounds to Rust's different hash-call order. Rust/backend semantics,
-compilers and test parsers remain trusted; constant time and side channels are
-outside these proofs. [Proof inventory, limits and reproduction](../../formal/README.md).
-
-The [Rust workflow](../../.github/workflows/rust.yml) additionally checks formatting,
-strict library Clippy, documentation, unused dependencies, the declared Rust 1.90
-minimum, `no_std` ARM Cortex-M compilation, SSE2/AVX2/ARM64 tests and macOS/Windows
-compilation. Existing CodSpeed benchmarks, differential tests and fuzzing remain
-separate checks.
-
-## Benchmarks
-
-Measured 23 November 2026 on an AMD Ryzen 9 8940HX, Linux/WSL2 x86_64,
-Rust 1.97.1, native CPU flags, `asm-keccak`, thin LTO, one codegen unit,
-and logical CPU 8:
-
-| Native API | lean-sphincs | Unmodified pinned leanVM | Speedup |
+| Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
 | --- | ---: | ---: | ---: |
-| Verification | 38.56 µs | 128.86 µs | 3.34x |
-| Signing | 93.23 ms | 127.25 ms | 1.36x |
-| Key generation | 48.68 ms | 66.28 ms | 1.36x |
+| SSE2, RustCrypto | 126.00 / 212.33 | 96.95 / 145.11 | 80.66 / 127.20 |
+| SSE2, assembly | 121.90 / 207.52 | 94.05 / 144.54 | 80.09 / 127.15 |
+| AVX2, RustCrypto | 71.14 / 176.60 | 53.81 / 51.80 | 41.16 / 44.73 |
+| AVX2, assembly | 68.87 / 178.80 | 52.68 / 52.19 | 41.37 / 45.06 |
 
-Three fresh processes retain 132 samples per operation over 11 shared fixtures.
-Public keys and complete deterministic signatures must match before timing.
-Both libraries use native optimizations; the reference uses its CPU-selected
-Keccak kernel. This crate verifies encoded signature bytes, while the reference
-receives already parsed inputs. No samples are removed. These are native API
-measurements; setup and correctness checks are untimed.
-
-```sh
-bash benchmarks/compare.sh native --cpu 8 --cc clang --session benchmarks/results/signatures
-```
-
-Requires Linux/WSL and the [listed tools](../../benchmarks/SUITE.md#requirements).
-[Raw samples and setup](../../benchmarks/data/native-2026-11-23.json),
-[sampling commands](../../benchmarks/SUITE.md#compare-ours-leanvm-and-ecrecover),
-and [batching explanation](../../benchmarks/BATCHING.md). Frequency, temperature
-and the SMT sibling are not controlled; results are specific to this host.
-
-## License
-
-MIT OR Apache-2.0 for this implementation. EthLib-derived test data is CC0-1.0.
+Verification and key generation are faster in all four pooled comparisons;
+AVX2 signing is slightly slower. The [full report](../../benchmarks/README.md)
+covers 93 cases per configuration and retains all 32,736 sample batches,
+process ranges and exact build metadata. Aggregation, aggregate verification
+and proving were not rerun; their published results remain historical.

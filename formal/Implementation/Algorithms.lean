@@ -1,68 +1,74 @@
-import Statement.LeanSphincs
-import Mathlib.Tactic.FinCases
+module
+public import Statement.LeanSphincs
+@[expose] public section
 
 /-! Rust-shaped Lean descriptions: functional equalities only, not proofs about compiled
 Rust or security transfers. Reordered computation uses a fixed stateless permutation. -/
 namespace Implementation
-open HashSig HashSig.OverPermutation Sphincs
+open HashSig (WinternitzDigit ChainStep littleEndianBytes)
+open HashSig.OverPermutation (sequenceFin)
+open Sphincs
 
-/-- Successive index divisions used by the 8/8/10-bit verifier loop. -/
-def indexBefore (index : Nat) : Layer → Nat
-  | ⟨0, _⟩ => index
-  | ⟨1, _⟩ => index / 256
-  | ⟨2, _⟩ => index / 256 / 256
-  | ⟨_ + 3, h⟩ => absurd h (by unfold layerCount at h; omega)
+/-- Sequencing a pure finite family in the identity monad preserves every index. -/
+theorem sequenceFin_id {α : Type} {n : Nat} (f : Fin n → α) :
+    sequenceFin (m := Id) f = f := by
+  induction n with
+  | zero => funext i; exact Fin.elim0 i
+  | succ n ih =>
+    funext i
+    change (if h : i.val = 0 then f 0 else
+      (sequenceFin (m := Id) (fun j : Fin n => f j.succ)) ⟨i.val-1, by omega⟩) = f i
+    rw [ih]
+    split
+    · next h => exact congrArg f (Fin.ext h.symm)
+    · next h =>
+        apply congrArg f
+        apply Fin.ext
+        change i.val - 1 + 1 = i.val
+        omega
 
-theorem indexBefore_eq (index : Index) (layer : Layer) :
-    indexBefore index.val layer = index.val / 2 ^ bitsBelowLayer layer := by
-  fin_cases layer <;> simp [indexBefore, bitsBelowLayer, Nat.div_div_eq_div_mul]
 
-/-- Loop indices equal the statement's indices for every input and layer. -/
-theorem layer_indices (index : Index) (layer : Layer) :
-    indexBefore index.val layer % 2 ^ layerHeight layer = (leafOfIndex layer index).val ∧
-    indexBefore index.val layer / 2 ^ layerHeight layer = (treeOfIndex layer index).val := by
+/-- The tree and leaf that successive divisions select at each deployed layer. -/
+def indexBefore (index : Nat) (layer : Fin 3) : Nat :=
+  [index, index / 32, index / 32 / 32][layer.val]!
+
+theorem indexBefore_eq (idx : Nat) (l : Fin 3) :
+    indexBefore idx l = idx / 2 ^ (layerHeights.take l.val).sum := by
+  rcases l with ⟨l,h⟩
+  have cases : l = 0 ∨ l = 1 ∨ l = 2 := by omega
+  rcases cases with rfl | rfl | rfl <;> simp [indexBefore,layerHeights,Nat.div_div_eq_div_mul]
+
+theorem layer_indices (idx : Nat) (l : Fin 3) :
+    let h := layerHeights.getD l.val 0
+    (indexBefore idx l / 2 ^ h, indexBefore idx l % 2 ^ h) = position idx l.val := by
   rw [indexBefore_eq]
-  constructor
-  · rfl
-  · simp [treeOfIndex, Nat.div_div_eq_div_mul, Nat.pow_add]
+  rfl
 
-/-- One step-major pass. Independent chains retain their original output indices. -/
-def round {n : Nat} (hash : Fin n → Nat → Digest → Digest)
-    (digits : Fin n → WinternitzDigit) (step : Nat) (values : Fin n → Digest) : Fin n → Digest :=
-  fun chain => if (digits chain).val ≤ step then hash chain step (values chain) else values chain
+/-- In a step-major WOTS window a lane advances only after its digit has been reached. -/
+def scheduledEnd {α : Type} (hash : α → Nat → α) (digit steps : Nat) (value : α) :=
+  (List.range steps).foldl (fun v s => if digit ≤ s then hash v s else v) value
 
-def scheduledEnds {n : Nat} (hash : Fin n → Nat → Digest → Digest)
-    (digits : Fin n → WinternitzDigit) (values : Fin n → Digest) : Fin n → Digest :=
-  round hash digits 2 (round hash digits 1 (round hash digits 0 values))
+theorem scheduledEnds_eq_walkChain {α : Type} (hash : α → Nat → α) (digit steps : Nat) (value : α) :
+    scheduledEnd hash digit steps value = (List.range' digit (steps - digit)).foldl hash value := by
+  induction steps with
+  | zero => simp [scheduledEnd]
+  | succ steps ih =>
+    unfold scheduledEnd at *
+    rw [List.range_succ,List.foldl_append]
+    by_cases h : digit ≤ steps
+    · have hn : steps + 1 - digit = (steps - digit) + 1 := by omega
+      rw [hn,List.range'_concat]
+      simp [List.foldl_append,h,ih,Nat.add_sub_of_le h]
+    · have h0 : steps - digit = 0 := by omega
+      have h1 : steps + 1 - digit = 0 := by omega
+      simp [h,h0,h1,ih]
 
-/-- Mathematical step-major scheduling equals chain-major recovery for every digit/value.
-This proves neither SIMD primitive semantics nor Rust buffering, scatter or scalar-tail code. -/
-theorem scheduledEnds_eq_walkChain {n : Nat} (hash : Fin n → Nat → Digest → Digest)
-    (digits : Fin n → WinternitzDigit) (values : Fin n → Digest) (chain : Fin n) :
-    scheduledEnds hash digits values chain =
-    walkChain (m := Id) (fun step : Fin 3 => hash chain step.val)
-      (digits chain).val (3 - (digits chain).val) (values chain) := by
-  unfold scheduledEnds round
-  generalize digits chain = digit
-  fin_cases digit <;> simp [walkChain] <;> rfl
-
-/-- Instantiation with the pinned statement's hash under a fixed stateless permutation. -/
-theorem scheduledEnds_eq_recoverChain
-    (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
-    (seed : PublicParameter) (layer : Layer) (tree : TreeIndex) (leaf : TreeLeafIndex)
-    (digits : Encoding) (values : ChainIndex → Digest) (chain : ChainIndex) :
-    scheduledEnds (fun i step value => Verification.tweakableHash (m := Id) π seed
-      (.chain layer tree leaf i ⟨step % 3, Nat.mod_lt _ (by decide)⟩)
-      (littleEndianBytes 16 value)) digits values chain =
-    Verification.recoverChain (m := Id) π seed layer tree leaf chain (digits chain) (values chain) := by
+theorem scheduledEnds_eq_recoverChain (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (P : Bytes) (layer tree leaf i digit : Nat) (value : Bytes) :
+    scheduledEnd (fun v j => tweakableHash (m := Id) π P (address layer tree AddressType.chain leaf i j) v)
+      digit 15 value = chain (m := Id) π P layer tree leaf i value digit 15 := by
   rw [scheduledEnds_eq_walkChain]
-  unfold Verification.recoverChain Verification.chainWalk
-  apply congrArg (fun f : Fin 3 → Digest → Id Digest =>
-    walkChain f (digits chain).val (3 - (digits chain).val) (values chain))
-  funext step value
-  have h : (⟨step.val % 3, Nat.mod_lt _ (by decide)⟩ : ChainStep) = step :=
-    Fin.ext (Nat.mod_eq_of_lt step.isLt)
-  rw [h]
+  exact List.foldl_eq_foldlM ..
 
 /-- Least-counter search, retaining bounded exhaustion as an ordinary result. -/
 def search {α : Type} (encode : Nat → Option α) : Nat → Nat → Option (Nat × α)
@@ -97,7 +103,7 @@ theorem search_none_iff {α : Type} (encode : Nat → Option α) (attempts start
       constructor
       · simp
       · intro hs
-        have := hs start le_rfl (by omega)
+        have := hs start (Nat.le_refl _) (by omega)
         simp [h] at this
 
 theorem search_some_spec {α : Type} (encode : Nat → Option α) (attempts start c : Nat)
@@ -112,7 +118,7 @@ theorem search_some_spec {α : Type} (encode : Nat → Option α) (attempts star
     | some found =>
       simp [he] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact ⟨le_rfl, by omega, he, by intros; omega⟩
+      exact ⟨Nat.le_refl _, by omega, he, by intros; omega⟩
     | none =>
       simp only [he] at h
       obtain ⟨hlo, hhi, hv, hleast⟩ := ih (start + 1) h
@@ -124,32 +130,59 @@ theorem search_some_spec {α : Type} (encode : Nat → Option α) (attempts star
 
 /-- At the actual production limit a successful counter cannot wrap; failure is possible. -/
 theorem search_counter_no_wrap {α : Type} (encode : Nat → Option α) (c : Nat) (value : α)
-    (h : search encode encodingAttemptLimit 0 = some (c, value)) :
-    c < 2 ^ 32 ∧ (BitVec.ofNat counterBits c).toNat = c := by
-  have hc := (search_some_spec encode encodingAttemptLimit 0 c value h).2.1
+    (h : search encode attemptLimit 0 = some (c, value)) :
+    c < 2 ^ 32 ∧ (BitVec.ofNat 32 c).toNat = c := by
+  have hc := (search_some_spec encode attemptLimit 0 c value h).2.1
   refine ⟨hc, ?_⟩
   change c % 2 ^ 32 = c
   exact Nat.mod_eq_of_lt hc
 
-open KeyGenerationAndSigning Verification in
-/-- The bounded search plus chain opening is the statement's complete WOTS signer, including
-failure. This is a functional equality, not an oracle-cost or security-game equivalence. -/
-theorem search_eq_otsSignFrom
+theorem search_eq_wotsCounter
     (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
-    (key : KeyGenerationAndSigning.ExpandedKey) (layer : Layer) (tree : TreeIndex)
-    (leaf : TreeLeafIndex) (message : Digest) (attempts start : Nat) :
-    (search (fun c => encode (m := Id) π key.publicSeed layer tree leaf message
-      (BitVec.ofNat counterBits c)) attempts start).map (fun (c, digits) =>
-        let secrets := otsSecrets (m := Id) π key layer tree leaf
-        (BitVec.ofNat counterBits c, sequenceFin (m := Id) fun i =>
-          chainWalk (m := Id) π key.publicSeed layer tree leaf i 0 (digits i).val (secrets i))) =
-    otsSignFrom (m := Id) π key layer tree leaf message attempts start := by
+    (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts start : Nat) :
+    search (fun c => let ds := digits (m := Id) π P layer tree leaf M (bigEndian 4 c)
+      if ds.sum = targetSum then some ds else none) attempts start =
+      wotsCounter (m := Id) π P layer tree leaf M attempts start := by
   induction attempts generalizing start with
   | zero => rfl
-  | succ attempts ih =>
-    simp only [search, otsSignFrom]
-    cases h : encode (m := Id) π key.publicSeed layer tree leaf message (BitVec.ofNat counterBits start) with
-    | none => exact ih (start + 1)
-    | some digits => rfl
+  | succ n ih =>
+    simp only [search,wotsCounter,Bind.bind,Pure.pure]
+    by_cases h : (digits (m := Id) π P layer tree leaf M (bigEndian 4 start)).sum = targetSum <;> simp [h,ih]
+
+/-- Bounded signing retains the release's chain construction and counter encoding. -/
+def wotsSignWithLimit (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) (limit : Nat) : Option Bytes := do
+  let (c,x) ← wotsCounter (m := Id) π P layer tree leaf M limit 0
+  let starts := wotsSecrets (m := Id) π P S layer tree leaf
+  let values := starts.zipIdx.mapM (m := Id) fun (start,i) => chain (m := Id) π P layer tree leaf i start 0 (x.getD i 0)
+  return bigEndian 4 c ++ values.flatten
+
+theorem wotsSignWithLimit_default (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) :
+    wotsSignWithLimit π P S layer tree leaf M attemptLimit = wotsSign (m := Id) π P S layer tree leaf M := by
+  unfold wotsSignWithLimit wotsSign
+  simp only [Bind.bind,Pure.pure]
+  cases wotsCounter (m := Id) π P layer tree leaf M attemptLimit 0 with
+  | none => rfl
+  | some p =>
+    obtain ⟨c,x⟩ := p
+    rfl
+
+def digitsOfHash (hash : Bytes) : List Nat :=
+  (List.range chainCount).map fun i => toNat hash / 2 ^ (256 - 4 * (i + 1)) % 16
+
+theorem digits_eq (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (P : Bytes) (l t e : Nat) (M counter : Bytes) :
+    digits (m := Id) π P l t e M counter =
+      digitsOfHash (keccak (m := Id) π (P ++ address l t AddressType.encoding e ++ M ++ counter)) := rfl
+
+def digestFields (hash : Bytes) : Nat × List Nat :=
+  let bits := toNat (hash.take 20)
+  (toNat ((hash.drop 20).take 3) % 2^23 * 32 + (hash.getD 23 0).toNat % 32,
+   (List.range forsTreeCount).map fun c => bits / 2 ^ (160 - forsTreeHeight * (c + 1)) % 2 ^ forsTreeHeight)
+
+theorem messageDigest_eq (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (R P root M : Bytes) : messageDigest (m := Id) π R P root M =
+      digestFields (keccak (m := Id) π (messageDigestInput R P root M)) := rfl
 
 end Implementation

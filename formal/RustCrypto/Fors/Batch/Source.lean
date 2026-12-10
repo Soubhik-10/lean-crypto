@@ -3,19 +3,13 @@ public import RustCrypto.Fors.Batch.Walk
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsBatch
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.WotsChain
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
 
-def leafStep (address : Address) (opening : Aeneas.Std.Array U8 176#usize) (position : U32) : Node × Address :=
-  let current := positioned address 0#u32 position
-  let secret := readNode opening 0
-  (Aeneas.Std.Array.from ((RustCrypto.digest (current.val.take 48 ++ secret.val)).val.take 16) (by simp),
-    current.setSlice! 48 secret.val)
-
 /-- The entire extracted SIMD FORS batch is lane-wise leaf hashing followed by ten parent steps. -/
 @[step] theorem recover_batch_spec (addresses : Aeneas.Std.Array Address 2#usize)
-    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 176#usize) 2#usize)
+    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize) :
     lean_sphincs.fors.recover_batch addresses openings positions ⦃ out =>
       ∀ j < 2, (out.1[j]!,out.2[j]!) =

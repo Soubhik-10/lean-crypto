@@ -7,8 +7,8 @@ publish = false
 
 [dependencies]
 lean-sphincs = { path = "../../crates/lean-sphincs" }
-reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "6a828ecf5b17d0dde4a38bf21d4e14b81d2d7f3b" }
-reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "6a828ecf5b17d0dde4a38bf21d4e14b81d2d7f3b" }
+reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 alloy-primitives = { version = "1.7.3", default-features = false }
 evm2 = { git = "https://github.com/alloy-rs/evm2", rev = "e681662b6d9ec59edafd112f7c8d64f49f1e6dd1", default-features = false, features = ["std"] }
 secp256k1 = { version = "0.33.1", features = ["recovery"] }
@@ -24,16 +24,11 @@ default = ["secp256k1"]
 secp256k1 = ["evm2/secp256k1"]
 asm-keccak = ["lean-sphincs/asm-keccak", "evm2/asm-keccak"]
 tiny-keccak = ["alloy-primitives/tiny-keccak", "dep:tiny-keccak"]
-experimental-simd = []
 
 [[bench]]
 name = "verify"
 path = "verify.rs"
 harness = false
-
-[[test]]
-name = "batched"
-path = "batched_tests.rs"
 
 [[bench]]
 name = "codspeed"

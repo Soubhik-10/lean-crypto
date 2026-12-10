@@ -1,189 +1,94 @@
 # lean-crypto
 
-A Rust workspace for post-quantum signatures and aggregation, with Alloy types.
-All three crates support `no_std`; aggregation claims and the independent
-verifier use `alloc`. The `lean-aggregation` default `std` feature enables
-reference proof generation and verification.
+Rust implementations of leanSPHINCS signatures and leanVM aggregate verification,
+using Alloy types. The current scheme and aggregate format match
+[`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
+pinned to [`c61a17c`](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
 
-| Crate | Description |
+| Crate | Purpose |
 | --- | --- |
-| [lean-sphincs](crates/lean-sphincs) | leanSPHINCS key generation, deterministic signing and verification without heap allocation |
-| [lean-aggregation](crates/lean-aggregation) | leanSPHINCS proof aggregation and verification through the pinned leanVM backend |
-| [lean-verifier](crates/lean-verifier) | Independent, reference-derived `no_std` verification of the pinned leanVM aggregate protocol |
+| [lean-sphincs](crates/lean-sphincs) | Allocation-free key generation, deterministic signing and verification |
+| [lean-aggregation](crates/lean-aggregation) | Proof aggregation through the pinned leanVM backend |
+| [lean-verifier](crates/lean-verifier) | Independent native verification of the pinned aggregate protocol |
 
-See the [crate README](crates/lean-sphincs/README.md) for its API,
-parameters, features and validation guarantees.
+All three support `no_std`; aggregation claims and the independent verifier
+use `alloc`. The library workspace supports Rust 1.90. The aggregation reference
+backend requires `std` and Rust 1.97.1. The independent verifier requires
+fingerprint-checked program data; see its crate README for setup.
 
-The `no_std` workspace supports Rust 1.90. The `lean-aggregation` reference
-backend requires `std` and Rust 1.97.1. The independent `lean-verifier` needs
-prepared, fingerprint-checked program data; see its [README](crates/lean-verifier/README.md)
-for setup, compatibility and validation limits.
+## leanSPHINCS beta.3
 
-## Formal verification
-
-**The SPHINCS crate has completed deterministic source functional verification
-under documented models in five production configurations. The entire workspace
-is not formally verified, and this is not an unconditional cryptographic-security
-claim.**
-
-The source and proof inputs at
-[`ce0a851`](https://github.com/Soubhik-10/lean-crypto/commit/ce0a851ab1a1a989e1c26fd2401ef0f12af22bfc)
-passed fresh extraction, translation and the complete Lean source gate locally
-and in [hosted CI](https://github.com/Soubhik-10/lean-crypto/actions/runs/45950180717).
-That run checks scalar, SSE2, AVX2, SSE2 with assembly hashing, and AVX2 with
-assembly hashing. Scalar is extracted for `aarch64-unknown-linux-gnu`; this is not
-a claim about every possible compiler target or dependency configuration.
-
-### What formal verification means here
-
-A test checks particular inputs. A formal proof establishes a precise statement
-for every input in its stated domain, and Lean's kernel checks the proof.
-Our statement is **functional refinement**: the Rust implementation's observable
-results agree with the specified mathematical algorithms, including failure.
-
-This proof starts from the actual Rust function bodies, rather than only a
-separately written Lean model:
-
-```text
-Pinned Rust source -> Charon extraction -> Aeneas-generated Lean functions
-                                                   |
-Pinned EthLib specification + interface models -> Lean source contracts
-                                                   |
-                            Kernel checks, assumption audits and evidence
-```
-
-Charon extracts the Rust bodies into an intermediate representation. Aeneas
-translates them into Lean functions. Component proofs connect those translated
-functions to the pinned EthLib specification; whole-API proofs compose those
-results. The translation and the external interface models remain trusted parts
-of that connection. Alloy streaming hashes are modeled as hashing the
-accumulated bytes with EthLib Keccak; `wide` operations are modeled as ordered
-64-bit lanes. The proofs establish the crate behavior on top of those models.
-
-### Exactly what the SPHINCS proofs cover
-
-| Behavior | Established result |
+| Parameter | Value |
 | --- | --- |
-| Key generation | Every typed 32-byte seed produces the canonical public seed, top-tree root and public-key bytes. |
-| Signing and failure | Public `sign` and the private `sign_with_limit` helper return the specified signature bytes or exact counter-exhaustion error. The helper is covered for every `u64` limit; public signing uses `2^32` attempts. |
-| Decoding and verification | Public verification agrees with the reference decoder and verifier for every signature byte slice, including malformed lengths, invalid encodings and root mismatches. |
-| Serialization | Exact public-key and 7,740-byte signature layouts, field order, reader/writer updates and lossless typed encoding/decoding. |
-| Internal paths | Complete FORS openings, WOTS+C search/chains/recovery, Merkle construction/climbing, every hypertree layer and cached top-tree paths. |
-| SIMD batching | Ordered word lanes, all 24 source Keccak rounds, 64/80-byte hashing, gathers/scatters, queues, windows and scalar tails. Dependency implementations are covered by interface models, as explained below. |
-| Error methods | Extracted `SignError` Display, Debug, Clone, equality and Error supertrait behavior under the observable formatting model. The default `Error::source` body is a trusted boundary. |
-| End-to-end functional composition | Every successfully generated signature is accepted by public verification with the corresponding generated public key. |
+| Secret seed | 32 bytes |
+| Public key / message | 36 bytes each |
+| Signature | 5,646 bytes |
+| Hash | 18-byte truncated Keccak-256; SHAKE256 for secret derivation |
+| FORS | 16 trees, height 10 |
+| WOTS+C | 36 base-16 chains, target sum 340 |
+| Hypertree | Heights 5/5/18; 1,024 retained top-tree leaves |
+| Signing budget | 340,000 distinct messages per key |
+| Valid verification | 812 Keccak calls, 829 permutations |
 
-For example, the roundtrip theorem has this shape:
-
-```text
-for every typed seed and message:
-  if sign(seed, message) returns Ok(signature),
-  then verify(key_gen(seed), message, signature) returns true
-```
-
-The condition matters: signing performs a bounded search. We prove both its
-success and failure behavior, not that every seed/message must produce a
-signature. For example, the private helper with a zero attempt limit returns
-`CounterExhausted { layer: 0 }`. Public verification is proved for arbitrary
-signature bytes; it does not assume that incoming bytes already encode a valid
-signature. Key and message inputs retain their actual fixed-size Rust types.
-
-### How we checked it
-
-1. **Pin and extract the inputs.** The extraction compiler, Charon, Aeneas,
-   Lean and EthLib revisions are pinned. Each of the five configurations gets
-   its own extraction. The gate checks that local Rust function bodies are
-   present and non-opaque, and records their source and generated-file hashes.
-2. **Prove components and compose the APIs.** Lean checks the translated
-   arithmetic, memory accesses, serialization, complete SIMD permutation,
-   signing/search, decoding and verification contracts. These feed the actual
-   key-generation/signing/verification roundtrip proofs.
-3. **Audit the proof dependencies.** The audit requires the principal theorems
-   by name and checks their transitive assumptions. Only Lean's standard
-   foundations, `propext`, `Classical.choice` and `Quot.sound`, are allowed;
-   injected assumptions or missing required contracts fail the gate.
-4. **Check that corruption is rejected.** Negative controls exercise changed
-   serialization, incorrect SIMD rotation/chi, injected assumptions and missing
-   contracts. These controls complement the ordinary complete proofs; their
-   precise scope is recorded in the evidence and the detailed guide.
-5. **Bind the result to the checked files.** The gate checks input identity
-   before and after proof checking and writes per-configuration evidence with
-   source, proof, pipeline, tool and model identities. Extraction or translation
-   success alone does not count as proof success.
-
-The main theorem entry points and exact tool pins are in the
-[verification guide](formal/docs/verification.md#finding-the-proofs). Its
-[reproduction instructions](formal/docs/verification.md#reproducing-the-source-gate)
-include the complete Linux/WSL command sequence, and its
-[evidence instructions](formal/docs/verification.md#reading-and-checking-the-evidence)
-show how to check a certificate against the intended Git commit. The
-`full_crate_formally_verified` report field summarizes this documented functional
-scope; it does not expand it to the whole workspace or every security property.
-
-The [source workflow](.github/workflows/sphincs-source.yml) repeats the gate on
-relevant pull requests, relevant pushes to `main`, weekly and on manual dispatch.
-Changes to source, proofs, imports, models or tool pins require a fresh complete
-run. The earlier security/model proofs and finite Rust-versus-Lean comparisons
-run in a [separate workflow](.github/workflows/formal.yml). Tests and fuzzing
-provide additional evidence but do not replace the universal source proofs.
-
-AI assistance contributed to implementation and proof development. Acceptance
-rests on the pinned pipeline, Lean kernel checks and recorded audits. AI
-authorship does not establish correctness; the specifications and trusted models
-still need review.
-
-### What remains outside the completed proof
-
-| Area | Remaining gap or assumption |
-| --- | --- |
-| Cryptographic security transfer | The upstream strong-unforgeability result concerns its mathematical scheme in the random-permutation model, under stated assumptions and query bounds. We have not proved hash-query trace equivalence or transferred that security bound to Rust's different execution order and batching schedule. Functional output equality alone does not establish that transfer or concrete Keccak hardness. |
-| Aggregation and LeanVM | `lean-aggregation` and `lean-verifier` have separate model proofs and conformance checks, not a complete Rust-source refinement proof. The SPHINCS proof does not verify the whole aggregation system, VM prover or VM verifier. |
-| Side channels and secret handling | Constant-time execution, timing/memory-access leakage and broader secret-handling properties have not been proved. |
-| External dependencies and translation | The pinned Charon/Aeneas translation and documented Rust standard-library, Alloy Keccak and `wide` interface models are trusted. We do not prove those dependencies' complete implementations, unsafe internals or assembly machine code. Rust's default `Error::source` body is not extracted. |
-| Compiler and hardware | Rust/LLVM code generation and CPU correctness are outside these source proofs. |
-| Application requirements | Callers supply entropy and message digests and must enforce applicable signing budgets and domain separation. The functional proofs do not establish those application-level obligations. |
-
-For clarity, the workspace currently has these distinct levels of assurance:
-
-| Crate | Verification status |
-| --- | --- |
-| `lean-sphincs` | Complete deterministic source functional refinement in the five configurations above, under the stated models and trust boundary. |
-| `lean-aggregation` | Pinned LeanVM backend and reference conformance tests; no complete Rust-source correctness proof. |
-| `lean-verifier` | Pinned protocol and wire-model theorems plus finite Rust conformance tests; no complete proof that the Rust port implements that model for all inputs. |
-
-See the [trust-boundary discussion](formal/docs/verification.md#the-trust-boundary),
-[formal overview](formal/README.md) and
-[independent verifier's limits](crates/lean-verifier/README.md#reference-and-adaptations)
-for the exact assumptions and separate security/model/conformance claims.
+The [crate guide](crates/lean-sphincs/README.md) documents the API and caller
+requirements. The [canonical scheme](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
+and [release pins](formal/upstream.json) define compatibility.
 
 ## Benchmarks
 
-AMD Ryzen 9 8940HX, Linux/WSL2, Rust 1.97.1, native CPU flags,
-`asm-keccak`, thin LTO, one codegen unit and logical CPU 8; measured 23 November 2026.
+Measured 10 December 2026 on AMD Ryzen 9 8940HX, Rust 1.97.1, Thin LTO,
+one codegen unit and logical CPU 0. Production source is
+[`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5).
+Each cell is **ours / pinned beta.3**, using the same 11 shared inputs.
+Values are medians of all 88 batch samples per case across two fresh processes.
 
-| Workload | This workspace | Pinned leanVM reference | Speedup |
+| Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
 | --- | ---: | ---: | ---: |
-| leanSPHINCS verification | 38.56 µs | 128.86 µs | 3.34x |
-| leanSPHINCS signing | 93.23 ms | 127.25 ms | 1.36x |
-| leanSPHINCS key generation | 48.68 ms | 66.28 ms | 1.36x |
-| Aggregate leaf: decode + verify | 10.432 ms | 14.256 ms | 1.37x |
-| Aggregate recursive: decode + verify | 14.951 ms | 20.017 ms | 1.34x |
+| SSE2, RustCrypto | 126.00 / 212.33 | 96.95 / 145.11 | 80.66 / 127.20 |
+| SSE2, assembly | 121.90 / 207.52 | 94.05 / 144.54 | 80.09 / 127.15 |
+| AVX2, RustCrypto | 71.14 / 176.60 | 53.81 / 51.80 | 41.16 / 44.73 |
+| AVX2, assembly | 68.87 / 178.80 | 52.68 / 52.19 | 41.37 / 45.06 |
 
-Both campaigns use three fresh processes. Signature results retain 132 samples
-per operation over 11 shared fixtures; aggregate results retain 450 paired calls
-per workload/backend, summarized as medians of round means. The aggregate leaf
-contains two signatures; its recursive parent retains one claim, at log-inverse-rate 1.
-Preparation and proving are outside the timer. Native evm2 ecrecover measured
-26.69 µs in the signature campaign. These are host-specific CPU timings.
+Verification and key generation are faster in all four pooled comparisons;
+AVX2 signing is slightly slower. The full standalone suite covers 93 cases
+per configuration and retains all 32,736 sample batches. Reference SSE2
+RustCrypto wire-verification process medians vary by 7.15%; the
+[detailed report](benchmarks/README.md) records boundaries, variation and limits.
+These are host-specific elapsed-time measurements.
 
 ```sh
-bash benchmarks/compare.sh native --cpu 8 --cc clang --session benchmarks/results/signatures
-bash benchmarks/compare.sh verifier --cpu 8 --session benchmarks/results/verifier
+bash benchmarks/compare.sh sphincs-full --passes 2 \
+  --session benchmarks/results/sphincs-beta3-full
 ```
 
-[Full setup and raw results](benchmarks/README.md),
-[verifier default/assembly results](crates/lean-verifier/README.md#validation-and-benchmarks),
-and [benchmark commands](benchmarks/SUITE.md).
+Aggregation, aggregate verification and proving were not rerun. Their
+[retained results](benchmarks/README.md#historical-aggregation-results) use
+an older revision and proof format and are explicitly historical.
+
+## Formal verification
+
+The same production SPHINCS sources passed the
+[complete source-verification gate](https://github.com/Soubhik-10/lean-crypto/actions/runs/48570014460).
+The [current certificate guide](formal/Current/README.md) links the evidence
+binding 14 production sources and five checked configurations: scalar through
+AArch64 extraction, SSE2, AVX2, SSE2 with assembly hashing and AVX2 with
+assembly hashing.
+
+The proof establishes deterministic source functional refinement: translated
+Rust key generation, bounded/default signing, decoding and public verification
+agree with the canonical algorithms, including errors. It also covers the
+successful-signature roundtrip, scalar/SIMD internals and observable error
+methods. Lean kernel checks and negative controls audit the result.
+
+The pinned Charon/Aeneas translation and documented standard-library,
+Keccak, SHAKE256 and SIMD interface models remain trusted. Cryptographic
+hardness and security-bound transfer, side channels, compiler/dependency
+machine code, hardware correctness and performance are outside this proof.
+Aggregation and the independent verifier do not have a complete Rust-source
+refinement certificate. See the [formal overview](formal/README.md).
+
+AI assistance contributed to implementation and proofs. Acceptance rests on
+the specified claims, pinned pipeline and checked evidence.
 
 ## Development
 
@@ -197,24 +102,15 @@ cargo doc --workspace --no-deps --all-features --locked
 cargo fmt --all -- --check
 ```
 
-Crates live under `crates/` and share package metadata, dependency versions and
-lints from the root `Cargo.toml`. To add a crate, put its package in
-`crates/<name>/`, inherit the applicable workspace settings, and add an entry
-to the table above.
+The benchmark, differential-test and fuzz packages have separate manifests and
+lockfiles, keeping their dependencies out of the library workspace.
 
-The differential-test runner, fuzz targets and benchmark adapters are separate,
-unpublished tool packages. Their dependencies and lockfiles stay isolated from
-the library workspace.
-
-## Resources
-
-- [Scheme and implementation guide](docs/guide.md)
-- [Lean proofs and conformance CI](formal/README.md)
-- [Differential tests](testing/README.md) and [fuzzing](fuzz/README.md)
-- [Rust benchmark results and setup](benchmarks/README.md)
-- [Batching and performance](benchmarks/BATCHING.md)
-- [Shell benchmark commands](benchmarks/SUITE.md#compare-ours-leanvm-and-ecrecover)
+- [Implementation guide](docs/guide.md)
+- [Conformance tests](testing/README.md) and [fuzzing](fuzz/README.md)
+- [Benchmark setup and data](benchmarks/README.md)
+- [Batching implementation](benchmarks/BATCHING.md)
 
 ## License
 
-MIT OR Apache-2.0 for the implementation. EthLib-derived test data is CC0-1.0.
+MIT OR Apache-2.0. Current pinned leanVM fixtures retain the upstream
+MIT/Apache-2.0 licenses; see their [provenance](crates/lean-sphincs/tests/vectors/README.md).

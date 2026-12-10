@@ -15,12 +15,6 @@ assert (reference / "lean-toolchain").read_text().strip() == pin["toolchain"]
 assert "skipKernelTC" not in original and "debug." not in original
 shutil.copyfile(root / "formal/Implementation.lean", reference / "Implementation.lean")
 shutil.copytree(root / "formal/Implementation", reference / "Implementation", dirs_exist_ok=True)
-# Reuse the exact pinned CLI definitions and compiler-replacement proofs, excluding
-# only its global main, so the component executable can have its own entry point.
-cli = (reference / "cli/SignatureKat.lean").read_text(encoding="utf-8")
-entry = "open SignatureKat in\ndef main"
-assert cli.count(entry) == 1, "pinned CLI entry point changed"
-(reference / "Implementation/ReferenceCli.lean").write_text(cli.split(entry)[0], encoding="utf-8")
 
 config.write_text(original + marker + '''
 [[lean_lib]]
@@ -30,6 +24,10 @@ roots = ["Implementation", "Implementation.Axioms"]
 [[lean_exe]]
 name = "implementation-kat"
 root = "Implementation.Compare"
+
+[[lean_exe]]
+name = "native-kat"
+root = "Implementation.PublicCompare"
 ''', encoding="utf-8")
 files = sorted((root / "formal/Implementation").glob("*.lean")) + [root / "formal/Implementation.lean"]
 provenance = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}

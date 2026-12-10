@@ -1,11 +1,12 @@
 //! FORS signing and public-key recovery from serialized tree openings.
 
 use crate::{
+    Node,
     hash::{HashContext, truncate},
-    params::{FORS_HEIGHT, FORS_OPENING_BYTES, FORS_TREES, NODE_BYTES},
+    params::{DIGEST_BYTES, FORS_HEIGHT, FORS_OPENING_BYTES, FORS_TREES, NODE_BYTES},
     signature::Reader,
 };
-use alloy_primitives::{B128, B256, Keccak256};
+use alloy_primitives::{B256, Keccak256};
 
 // FIPS 205 address domains for FORS nodes and root compression.
 const FORS_TREE: u32 = 3;
@@ -14,9 +15,9 @@ const FORS_PUBLIC_KEY: u32 = 4;
 pub(crate) fn recover_fors(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
-    digest: &[u8; 34],
+    digest: &[u8; DIGEST_BYTES],
     key_pair: u32,
-) -> Option<B128> {
+) -> Option<Node> {
     address.set_domain(FORS_PUBLIC_KEY, key_pair);
     let mut roots = address.accumulator();
     address.set_domain(FORS_TREE, key_pair);
@@ -24,7 +25,7 @@ pub(crate) fn recover_fors(
     Some(truncate(roots.finalize()))
 }
 
-fn leaf_position(digest: &[u8; 34], tree_index: usize) -> u32 {
+fn leaf_position(digest: &[u8; DIGEST_BYTES], tree_index: usize) -> u32 {
     let bit = tree_index * FORS_HEIGHT as usize;
     let at = bit / 8;
     let field = u32::from_be_bytes([0, digest[at], digest[at + 1], digest[at + 2]]);
@@ -37,7 +38,7 @@ fn leaf_position(digest: &[u8; 34], tree_index: usize) -> u32 {
 fn recover_trees(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
-    digest: &[u8; 34],
+    digest: &[u8; DIGEST_BYTES],
     roots: &mut Keccak256,
 ) -> Option<()> {
     let mut tree_index = 0;
@@ -63,7 +64,7 @@ fn recover_trees(
 fn recover_trees(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
-    digest: &[u8; 34],
+    digest: &[u8; DIGEST_BYTES],
     roots: &mut Keccak256,
 ) -> Option<()> {
     use crate::hash::VERIFY_BATCH_WIDTH;
@@ -92,10 +93,10 @@ fn recover_batch(
     addresses: &mut [HashContext; crate::hash::VERIFY_BATCH_WIDTH],
     openings: &[[u8; FORS_OPENING_BYTES]; crate::hash::VERIFY_BATCH_WIDTH],
     mut positions: [u32; crate::hash::VERIFY_BATCH_WIDTH],
-) -> [B128; crate::hash::VERIFY_BATCH_WIDTH] {
+) -> [Node; crate::hash::VERIFY_BATCH_WIDTH] {
     HashContext::set_positions(addresses, 0, positions);
     let first =
-        core::array::from_fn(|lane| B128::new(openings[lane].as_chunks::<NODE_BYTES>().0[0]));
+        core::array::from_fn(|lane| Node::new(openings[lane].as_chunks::<NODE_BYTES>().0[0]));
     let mut nodes = HashContext::hash_nodes(addresses, first);
     let mut level = 0;
     while level < FORS_HEIGHT {
@@ -103,7 +104,7 @@ fn recover_batch(
         let parents = core::array::from_fn(|lane| positions[lane] >> 1);
         HashContext::set_positions(addresses, level, parents);
         let siblings = core::array::from_fn(|lane| {
-            B128::new(openings[lane].as_chunks::<NODE_BYTES>().0[level as usize])
+            Node::new(openings[lane].as_chunks::<NODE_BYTES>().0[level as usize])
         });
         nodes = HashContext::hash_parents(addresses, &nodes, siblings, positions);
         positions = parents;
@@ -114,10 +115,10 @@ fn recover_batch(
 pub(crate) fn sign(
     address: &mut HashContext,
     seed: &B256,
-    digest: &[u8; 34],
+    digest: &[u8; DIGEST_BYTES],
     key_pair: u32,
     output: &mut [u8],
-) -> B128 {
+) -> Node {
     address.set_domain(FORS_PUBLIC_KEY, key_pair);
     let mut roots = address.accumulator();
     let mut tree_index = 0;
@@ -126,13 +127,17 @@ pub(crate) fn sign(
         let at = bit / 8;
         let field = u32::from_be_bytes([0, digest[at], digest[at + 1], digest[at + 2]]);
         let selected = (field >> (24 - FORS_HEIGHT - (bit % 8) as u32)) & ((1 << FORS_HEIGHT) - 1);
-        let mut path = [B128::ZERO; FORS_HEIGHT as usize];
+        let mut path = [Node::ZERO; FORS_HEIGHT as usize];
+        address.set_domain(6, key_pair);
+        address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
+        let secrets = address.secrets(seed);
         let (root, secret) = crate::tree::build_tree(
             address,
             seed,
             crate::tree::TreeKind::Fors {
                 tree_index: tree_index as u32,
                 key_pair,
+                secrets,
             },
             FORS_HEIGHT,
             selected,

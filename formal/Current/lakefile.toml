@@ -1,0 +1,26 @@
+name = "lean_sphincs_current"
+version = "0.1.0"
+defaultTargets = ["Implementation", "native-kat", "implementation-kat"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+
+[[require]]
+name = "statement"
+path = "../.cache/leanVM/formal/Statement"
+
+[[lean_lib]]
+name = "Implementation"
+srcDir = ".."
+roots = ["Implementation", "Implementation.Axioms"]
+
+[[lean_exe]]
+name = "native-kat"
+srcDir = ".."
+root = "Implementation.PublicCompare"
+
+[[lean_exe]]
+name = "implementation-kat"
+srcDir = ".."
+root = "Implementation.Compare"

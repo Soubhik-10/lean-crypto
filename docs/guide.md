@@ -1,5 +1,10 @@
 # Understanding leanSPHINCS and our Rust implementation
 
+This guide records the earlier 128-bit configuration and its benchmarks. The
+updated source uses leanVM's 144-bit scheme; see the [current API and parameters](../crates/lean-sphincs/README.md)
+and [current formal status](../formal/Current/README.md). The old numerical
+examples and source certificate below do not describe the current source.
+
 leanSPHINCS is an experimental way to prove who authorized a message using hash functions. Our `lean-sphincs` crate implements its key generation, signing and verification in Rust, using the configuration defined by EthLib.
 
 The mathematics determines which signatures are valid. Our implementation concentrates on computing those rules efficiently and exposing a small API that Rust applications can use. It produces the same keys and signature bytes as the pinned specification; it does not introduce a different signature scheme.

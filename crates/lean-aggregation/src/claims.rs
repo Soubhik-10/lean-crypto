@@ -1,7 +1,7 @@
 //! Canonical leanSPHINCS claim sets in the reference's order.
 
 use alloc::vec::Vec;
-use lean_sphincs::B256;
+use lean_sphincs::{Message, PublicKey};
 
 #[cfg(feature = "std")]
 use lean_vm::{AggregateClaims, lean_sphincs::LeanSphincsPublicKey};
@@ -17,13 +17,13 @@ pub struct Claims {
     #[cfg(feature = "std")]
     pub(crate) inner: AggregateClaims,
     #[cfg(not(feature = "std"))]
-    inner: Vec<(B256, [u8; 32])>,
+    inner: Vec<(PublicKey, [u8; 36])>,
 }
 
 impl Claims {
     /// Canonicalizes claims in reference `(public_key, message)` order.
     /// Duplicate claims denote the same signature obligation and are removed.
-    pub fn new(claims: impl IntoIterator<Item = (B256, B256)>) -> Self {
+    pub fn new(claims: impl IntoIterator<Item = (PublicKey, Message)>) -> Self {
         #[cfg(feature = "std")]
         let mut lean_sphincs: Vec<_> = claims
             .into_iter()
@@ -67,18 +67,21 @@ impl Claims {
     }
 
     /// Iterates in canonical order without allocating a second claim list.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (B256, B256)> + '_ {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (PublicKey, Message)> + '_ {
         #[cfg(feature = "std")]
         {
             self.inner.lean_sphincs.iter().map(|(public_key, message)| {
-                (B256::new(public_key.to_bytes()), B256::new(*message))
+                (
+                    PublicKey::new(public_key.to_bytes()),
+                    Message::new(*message),
+                )
             })
         }
         #[cfg(not(feature = "std"))]
         {
             self.inner
                 .iter()
-                .map(|(public_key, message)| (*public_key, B256::new(*message)))
+                .map(|(public_key, message)| (*public_key, Message::new(*message)))
         }
     }
 }

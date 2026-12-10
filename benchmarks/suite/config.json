@@ -18,7 +18,7 @@
       "warmup_ms": 100,
       "passes": 3,
       "extra_cases": 8,
-      "groups": ["macro", "batched"],
+      "groups": ["macro"],
       "per_fixture": false,
       "cooldown_seconds": 2
     },

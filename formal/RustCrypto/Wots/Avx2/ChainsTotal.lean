@@ -1,52 +1,43 @@
 module
-public import RustCrypto.Wots.Avx2.ChainsShort
+public import RustCrypto.Wots.Backend
+public import RustCrypto.Wots.Avx2.Prefix
+public import RustCrypto.Wots.Avx2.ReadFull
+public import RustCrypto.Hash.Batch.AppendNodes
 @[expose] public section
 open Aeneas Aeneas.Std Result
-namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge RustCrypto.ForsRead
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
+namespace RustCrypto.WotsRecover
+open RustCrypto.WotsChain RustCrypto.WotsEthlib RustCrypto.TweakableBridge RustCrypto.WotsAvx2
 
-@[step] theorem chains_loop_total_spec (address : Address) (reader : Slice U8) (ends : List U8)
-    (addresses : Aeneas.Std.Array Address 4#usize) (digits : WotsRecover.Digits)
-    (word : EthLib.Cryptography.Sphincs.Codeword) (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hdigits : WotsRecover.digitRelation digits word) (hframe : keyFrame address seed key .wotsHash)
-    (hframes : ∀ j < 4, keyFrame (addresses[j]!) seed key .wotsHash) :
-    lean_sphincs.wots.recover_chains_loop address reader digits ends addresses 0#usize ⦃ out =>
-      out.1 = (if 1024 ≤ reader.val.length then some () else none) ∧ keyFrame out.2.1 seed key .wotsHash ∧
-      out.2.2.1.val = reader.val.drop (if 1024 ≤ reader.val.length then 1024 else 256*(reader.val.length/256)) ∧
-      (1024 ≤ reader.val.length → nativeBytes out.2.2.2 = nativeBytes ends ++ WotsRecover.endsBefore reader.val word seed key 64) ⦄ := by
-  by_cases hroom : 1024 ≤ reader.val.length
-  · apply WP.spec_mono (chains_loop_spec address reader ends addresses digits word seed key hroom hdigits hframe hframes)
-    rintro out ⟨hstatus,hnextFrame,hremaining,hends⟩
-    refine ⟨?_,hnextFrame,?_,?_⟩
-    · simpa only [ite_eq_left hroom] using hstatus
-    · simpa only [ite_eq_left hroom] using hremaining
-    · exact fun _ => hends
-  · apply WP.spec_mono (chains_short_loop_spec address reader ends addresses digits word seed key (by omega) hdigits hframe hframes)
-    rintro out ⟨hstatus,hnextFrame,hremaining⟩
-    refine ⟨?_,hnextFrame,?_,?_⟩
-    · simpa only [ite_eq_right hroom] using hstatus
-    · simpa only [ite_eq_right hroom] using hremaining
-    · exact fun h => False.elim (hroom h)
-
-/-- Full actual AVX2 recovery of all 64 chains, including every input length and the exact reader suffix. -/
-@[step] theorem avx2_chains_total_spec (address : Address) (reader : Slice U8) (ends : List U8)
-    (digits : WotsRecover.Digits) (word : EthLib.Cryptography.Sphincs.Codeword)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hdigits : WotsRecover.digitRelation digits word) (hframe : keyFrame address seed key .wotsHash) :
-    lean_sphincs.wots.recover_chains address reader digits ends ⦃ out =>
-      out.1 = (if 1024 ≤ reader.val.length then some () else none) ∧ keyFrame out.2.1 seed key .wotsHash ∧
-      out.2.2.1.val = reader.val.drop (if 1024 ≤ reader.val.length then 1024 else 256*(reader.val.length/256)) ∧
-      (1024 ≤ reader.val.length → nativeBytes out.2.2.2 = nativeBytes ends ++ WotsRecover.endsBefore reader.val word seed key 64) ⦄ := by
+/-- The native SIMD entry processes one 36-node window; a short read consumes only complete nodes. -/
+theorem simd_backend_contract : ChainsContract := by
+  intro address reader ends digits word seed layer tree leaf hd hf
   unfold lean_sphincs.wots.recover_chains
-  step with clone_array_spec address as ⟨addresses,haddresses⟩
-  have hframes : ∀ j < 4, keyFrame (addresses[j]!) seed key .wotsHash := by
-    intro j hj
-    rw [haddresses j hj]
-    exact hframe
-  step with chains_loop_total_spec address reader ends addresses digits word seed key hdigits hframe hframes
-    as ⟨status,nextAddress,remaining,nextEnds,hstatus,hnextFrame,hremaining,hends⟩
-  exact ⟨hstatus,hnextFrame,hremaining,hends⟩
+  step with clone_array_spec address as ⟨aa,hclones⟩
+  step with read_window_total_spec reader as ⟨found,r,hr,hfound⟩
+  cases he : found with
+  | none =>
+    rw [he] at hfound
+    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,bind_ok,
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual,WP.spec_ok]
+    have hshort : ¬648 ≤ reader.val.length := by omega
+    simp [hshort,hr]
+  | some vs =>
+    rw [he] at hfound
+    obtain ⟨room,input⟩ := hfound
+    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,bind_ok]
+    have ha (j : Nat) (hj : j < BatchNodes.width.val) : chainFrame (aa[j]!) seed layer tree leaf := by
+      rw [hclones j hj]
+      exact hf
+    step with recover_window_statement_spec address aa digits vs word seed layer tree leaf hd hf ha
+      as ⟨values,addr,contexts,frame,hvalues⟩
+    step with AppendNodes.append_nodes_spec values ends as ⟨bytes,hbytes⟩
+    refine ⟨by simp [room],frame.trans hf.symm,hr,?_⟩
+    intro _
+    rw [hbytes,List.map_append]
+    congr 1
+    apply endpoint_bytes
+    intro i
+    rw [hvalues i]
+    simp only [endVector,nativeNode,AddressBridge.native_list,input i.val i.isLt]
 
-end RustCrypto.WotsAvx2
+end RustCrypto.WotsRecover

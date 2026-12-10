@@ -1,23 +1,14 @@
 use alloy_primitives::{B256, keccak256};
 use lean_sphincs::{Signature, key_gen, sign, verify};
 use secp256k1::{Message, SecretKey, ecdsa::RecoverableSignature};
-use serde::Deserialize;
 
 use crate::reference;
-
-#[derive(Deserialize)]
-struct Vector {
-    name: String,
-    seed: String,
-    message: String,
-    expected: Option<String>,
-}
 
 pub struct Input {
     pub name: String,
     pub seed: B256,
-    pub message: B256,
-    pub key: B256,
+    pub message: lean_sphincs::Message,
+    pub key: lean_sphincs::PublicKey,
     pub signature: Signature,
     pub parsed_key: reference::PublicKey,
     pub parsed_signature: reference::ParsedSignature,
@@ -28,8 +19,8 @@ pub struct Fixtures {
     pub late: Signature,
     pub counter: Signature,
     pub fors: Signature,
-    pub wrong_key: B256,
-    pub wrong_message: B256,
+    pub wrong_key: lean_sphincs::PublicKey,
+    pub wrong_message: lean_sphincs::Message,
     pub overlong: Vec<u8>,
     pub ec_message: B256,
     pub ec_signature: [u8; 64],
@@ -40,18 +31,13 @@ pub struct Fixtures {
 
 impl Fixtures {
     pub fn new(extra_cases: usize) -> Self {
-        let vectors: Vec<Vector> = serde_json::from_str(include_str!(
-            "../../../crates/lean-sphincs/tests/vectors/sign.json"
-        ))
-        .unwrap();
         let mut inputs = Vec::new();
-        for vector in vectors.into_iter().filter(|v| v.expected.is_some()) {
-            let message = vector.message.parse().unwrap();
+        for (index, (seed, message, expected)) in reference::fixtures().into_iter().enumerate() {
             inputs.push(Self::input(
-                vector.name,
-                vector.seed.parse().unwrap(),
+                format!("known-{index}"),
+                seed,
                 message,
-                vector.expected,
+                Some(expected),
             ));
         }
         assert_eq!(
@@ -61,7 +47,9 @@ impl Fixtures {
         );
         for index in 0..extra_cases {
             let seed = keccak256(format!("lean-sphincs benchmark seed {index}").as_bytes());
-            let message = keccak256(format!("lean-sphincs benchmark message {index}").as_bytes());
+            let message = lean_sphincs::Message::new(core::array::from_fn(|i| {
+                keccak256(format!("lean-sphincs benchmark message {index} byte {i}").as_bytes())[0]
+            }));
             inputs.push(Self::input(
                 format!("corpus_{index:02}"),
                 seed,
@@ -73,9 +61,9 @@ impl Fixtures {
         let mut late = first.signature;
         *late.last_mut().unwrap() ^= 1;
         let mut counter = first.signature;
-        counter[16 + 24 * 11 * 16] ^= 1;
+        counter[3186] ^= 1;
         let mut fors = first.signature;
-        fors[16] ^= 1;
+        fors[18] ^= 1;
         let mut wrong_key = first.key;
         wrong_key[0] ^= 1;
         let mut wrong_message = first.message;
@@ -89,7 +77,11 @@ impl Fixtures {
             (&wrong_key, &first.message, first.signature.as_slice()),
             (&first.key, &wrong_message, first.signature.as_slice()),
             (&first.key, &first.message, &overlong),
-            (&first.key, &first.message, &first.signature[..7739]),
+            (
+                &first.key,
+                &first.message,
+                &first.signature[..first.signature.len() - 1],
+            ),
             (&first.key, &first.message, &[]),
         ] {
             assert!(!verify(key, message, signature));
@@ -129,11 +121,16 @@ impl Fixtures {
         }
     }
 
-    fn input(name: String, seed: B256, message: B256, expected: Option<String>) -> Input {
+    fn input(
+        name: String,
+        seed: B256,
+        message: lean_sphincs::Message,
+        expected: Option<Signature>,
+    ) -> Input {
         let key = key_gen(&seed);
         let signature = sign(&seed, &message).unwrap();
         if let Some(expected) = expected {
-            assert_eq!(signature, expected.parse::<Signature>().unwrap(), "{name}");
+            assert_eq!(signature, expected, "{name}");
         }
         assert_eq!(reference::key_gen(&seed), key, "{name}");
         assert_eq!(reference::sign(&seed, &message), signature, "{name}");

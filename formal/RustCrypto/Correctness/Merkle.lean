@@ -1,70 +1,75 @@
 module
-public import RustCrypto.Tree.MerkleBuilt
+public import RustCrypto.Tree.Build.Levels
+public import RustCrypto.Tree.Build.Coverage
 @[expose] public section
 namespace RustCrypto.CanonicalCorrectness
-set_option maxHeartbeats 1000000
-set_option maxRecDepth 8192
-open EthLib.Cryptography.Merkle
+open Sphincs RustCrypto.BuildRoot
 
-theorem node_parent {α : Type} (hash : Position → α → α → Id α) (leaves : Nat → Id α)
-    (level index : Nat) :
-    hash (Position.parent ⟨level,index⟩)
-      (ordered ⟨level,index⟩ (node hash leaves ⟨level,index⟩) (node hash leaves (Position.sibling ⟨level,index⟩))).1
-      (ordered ⟨level,index⟩ (node hash leaves ⟨level,index⟩) (node hash leaves (Position.sibling ⟨level,index⟩))).2 =
-      node hash leaves (Position.parent ⟨level,index⟩) := by
-  by_cases he : index % 2 = 0
-  · have hi : index = 2*(index/2) := by omega
-    have hx : index ^^^ 1 = 2*(index/2)+1 := by
-      calc
-        index ^^^ 1 = (2*(index/2)) ^^^ 1 := congrArg (fun n => n ^^^ 1) hi
-        _ = _ := RustCrypto.MerklePath.xor_even _
-    simp only [ordered,Position.isLeft,he,decide_true,ite_true,Position.parent,Position.sibling,node,node.go]
-    rw [hx]
-    conv_lhs => arg 2; rw [hi]
-    rfl
-  · have hi : index = 2*(index/2)+1 := by omega
-    have hx : index ^^^ 1 = 2*(index/2) := by
-      calc
-        index ^^^ 1 = (2*(index/2)+1) ^^^ 1 := congrArg (fun n => n ^^^ 1) hi
-        _ = _ := RustCrypto.MerklePath.xor_odd _
-    simp only [ordered,Position.isLeft,he,decide_false,Bool.false_eq_true,ite_false,Position.parent,Position.sibling,node,node.go]
-    rw [hx]
-    conv_lhs => arg 3; rw [hi]
-    rfl
+theorem hash_length (P a x : Bytes) : (tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 P a x).length = 18 := by
+  simp [tweakableHash,keccak,Functor.map,valueBytes,LeanVM.Protocol.KeccakHash.digestBytes,
+    LeanVM.Protocol.KeccakHash.wordBytes,List.length_flatMap]
 
-theorem climb_siblings {α : Type} (hash : Position → α → α → Id α) (leaves : Nat → Id α)
-    (height level index : Nat) :
-    climb hash ⟨level,index⟩ (node hash leaves ⟨level,index⟩)
-      (siblings hash leaves ⟨level,index⟩ height).toList =
-      node hash leaves ⟨level+height,index/2^height⟩ := by
-  induction height generalizing level index with
-  | zero =>
-    change node hash leaves ⟨level,index⟩ = node hash leaves ⟨level+0,index/2^0⟩
-    simp only [Nat.add_zero,Nat.pow_zero,Nat.div_one]
-  | succ height ih =>
-    simp only [siblings,Bind.bind,Pure.pure,Vector.toList_cast,Vector.toList_append]
-    change climb hash ⟨level,index⟩ (node hash leaves ⟨level,index⟩)
-      ((node hash leaves (Position.sibling ⟨level,index⟩)) ::
-        (siblings hash leaves (Position.parent ⟨level,index⟩) height).toList) = _
-    rw [climb]
-    change climb hash (Position.parent ⟨level,index⟩)
-      (hash (Position.parent ⟨level,index⟩)
-        (ordered ⟨level,index⟩ (node hash leaves ⟨level,index⟩) (node hash leaves (Position.sibling ⟨level,index⟩))).1
-        (ordered ⟨level,index⟩ (node hash leaves ⟨level,index⟩) (node hash leaves (Position.sibling ⟨level,index⟩))).2)
-      (siblings hash leaves (Position.parent ⟨level,index⟩) height).toList = _
-    rw [node_parent hash leaves level index]
-    rw [show Position.parent ⟨level,index⟩ = ⟨level+1,index/2⟩ from rfl,ih]
-    congr 1
-    apply Position.ext
-    · dsimp only; omega
-    · dsimp only
-      rw [Nat.div_div_eq_div_mul,Nat.pow_succ,Nat.mul_comm (2^height) 2]
+theorem fields_length (fields : List Bytes) (size : Nat) (hw : ∀ x ∈ fields, x.length = size) :
+    fields.flatten.length = size * fields.length := by
+  induction fields with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.flatten_cons,List.length_append,List.length_cons,Nat.mul_succ]
+    rw [hw x (by simp),ih (by intro y hy; exact hw y (by simp [hy])),Nat.add_comm]
 
-theorem climb_path {α : Type} (hash : Position → α → α → Id α) (leaves : Nat → Id α)
-    (height index : Nat) (hindex : index < 2^height) :
-    climb hash ⟨0,index⟩ (leaves index) (path hash leaves height index).toList =
-      root hash leaves height := by
-  have h := climb_siblings hash leaves height 0 index
-  simpa only [path,node,node.go,Nat.zero_add,Nat.div_eq_of_lt hindex,root] using h
+/-- Fixed-size signature fields survive concatenation and release chunk decoding. -/
+theorem chunks_flatten (fields : List Bytes) (size : Nat) (hs : 0 < size)
+    (hw : ∀ x ∈ fields, x.length = size) : Sphincs.chunks fields.flatten size = fields := by
+  have hlen := fields_length fields size hw
+  have hc : (fields.flatten.length + size - 1)/size = fields.length := by
+    rw [hlen,show size * fields.length + size - 1 = size * fields.length + (size-1) by omega,
+      Nat.mul_add_div hs,Nat.div_eq_of_lt (by omega),Nat.add_zero]
+  unfold Sphincs.chunks
+  rw [hc]
+  clear hc hlen
+  apply List.ext_getElem
+  · simp
+  · intro i _ hi
+    simp only [List.getElem_map,List.getElem_range]
+    induction fields generalizing i with
+    | nil => simp at hi
+    | cons x xs ih =>
+      have hx := hw x (List.mem_cons_self ..)
+      cases i with
+      | zero => simp [hx]
+      | succ i =>
+        simp only [List.flatten_cons,List.drop_append,Nat.mul_succ,hx,Nat.add_sub_cancel_right,
+          List.drop_eq_nil_iff.mpr (show x.length ≤ size*i+size by omega),List.nil_append,List.getElem_cons_succ]
+        apply ih (by intro y hy; exact hw y (List.mem_cons_of_mem _ hy)) i
+        simpa using hi
+
+/-- A leaf and its sibling at each level climb to their canonical Merkle ancestor. -/
+theorem climb_path (leaf : Nat → Bytes) (parent : Nat → Nat → Bytes → Bytes) (index height : Nat) :
+    climb (m := Id) parent (leaf index) index ((List.range height).map
+      (fun z => merkleNode leaf parent z (siblingIndex index z))) =
+      merkleNode leaf parent height (index/2^height) := by
+  induction height with
+  | zero => simp [climb,merkleNode]
+  | succ z ih =>
+    let i := index/2^z
+    have hpar : index/2^(z+1) = i/2 := by rw [Nat.pow_succ,←Nat.div_div_eq_div_mul]
+    have hd : (i ^^^ 1) / 2 = i / 2 := by simp [Nat.xor_div_two]
+    have hm : (i ^^^ 1) % 2 = 1 ↔ i % 2 ≠ 1 := by simp; omega
+    unfold climb at ih ⊢
+    rw [List.range_succ,List.map_append,List.zipIdx_append,List.foldlM_append]
+    simp only [List.map_cons,List.map_nil,List.length_map,List.length_range,Nat.zero_add,List.zipIdx_cons,
+      List.zipIdx_nil,List.foldlM_cons,List.foldlM_nil,Bind.bind,Pure.pure,merkleNode,hpar,siblingIndex]
+    change parent (z+1) (i/2) (if i%2=0 then _ else _) = _
+    by_cases h : i%2=0
+    · have hi : i = 2*(i/2) := by omega
+      have hs : i ^^^ 1 = 2*(i/2)+1 := by omega
+      simp only [h,ite_true,show index/2^z = i from rfl,hs]
+      rw [←hi]
+      exact congrArg (fun v => parent (z+1) (i/2) (v ++ merkleNode leaf parent z (i+1))) ih
+    · have hi : i = 2*(i/2)+1 := by omega
+      have hs : i ^^^ 1 = 2*(i/2) := by omega
+      simp only [h,ite_false,show index/2^z = i from rfl,hs]
+      rw [←hi]
+      exact congrArg (fun v => parent (z+1) (i/2) (merkleNode leaf parent z (2*(i/2)) ++ v)) ih
 
 end RustCrypto.CanonicalCorrectness

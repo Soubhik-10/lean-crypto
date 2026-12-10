@@ -1,6 +1,5 @@
 module
 public import RustCrypto.Tree.Cache.Model
-public import RustCrypto.Tree.MerkleBuilt
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.TopCache
@@ -9,17 +8,13 @@ set_option maxRecDepth 8192
 
 /-- Toggling bit zero commutes with adding any even block offset. -/
 theorem xor_one_even_add (block index : Nat) : (2*block+index) ^^^ 1 = 2*block+(index ^^^ 1) := by
-  by_cases he : index%2 = 0
-  · have hi : index = 2*(index/2) := by omega
-    rw [hi]
-    have hs : 2*block+2*(index/2) = 2*(block+index/2) := by omega
-    rw [hs,RustCrypto.MerklePath.xor_even,RustCrypto.MerklePath.xor_even]
+  have hq : ((2*block+index) ^^^ 1)/2 = block+(index ^^^ 1)/2 := by
+    simp [Nat.xor_div_two]
     omega
-  · have hi : index = 2*(index/2)+1 := by omega
-    rw [hi]
-    have hs : 2*block+(2*(index/2)+1) = 2*(block+index/2)+1 := by omega
-    rw [hs,RustCrypto.MerklePath.xor_odd,RustCrypto.MerklePath.xor_odd]
+  have hr : ((2*block+index) ^^^ 1)%2 = 1 ↔ (index ^^^ 1)%2 = 1 := by
+    rw [Nat.xor_mod_two_eq_one, Nat.xor_mod_two_eq_one]
     omega
+  omega
 
 theorem sibling_bound (leaf level : Nat) (hleaf : leaf < 1024) (hlevel : level < 10) :
     (leaf/2^level) ^^^ 1 < width level := by

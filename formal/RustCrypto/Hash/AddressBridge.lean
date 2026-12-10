@@ -1,13 +1,10 @@
 module
-public import RustCrypto.Common.BigEndian
-public import RustCrypto.Wots.Source
-public import EthLib.Cryptography.Sphincs.TweakableHash
+public import Aeneas
+public import Statement.LeanSphincs
+public import Common.Codec
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.AddressBridge
-open RustCrypto.WotsChain
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
 
 def native {n : Usize} (values : Aeneas.Std.Array U8 n) : Vector UInt8 n.val :=
   ⟨(values.val.map (fun b => UInt8.ofBitVec b.bv)).toArray, by simp⟩
@@ -15,47 +12,67 @@ def native {n : Usize} (values : Aeneas.Std.Array U8 n) : Vector UInt8 n.val :=
 @[simp] theorem native_list {n : Usize} (values : Aeneas.Std.Array U8 n) :
     (native values).toList = values.val.map (fun b => UInt8.ofBitVec b.bv) := by rfl
 
-def headBytes (seed : Aeneas.Std.Array U8 16#usize) (layer : U32) (tree : U64)
-    (tag pair word2 word3 : U32) : List U8 :=
-  seed.val ++ (core.num.U32.to_be_bytes layer).val ++ List.replicate 4 0#u8 ++
-    (core.num.U64.to_be_bytes tree).val ++ (core.num.U32.to_be_bytes tag).val ++
-    (core.num.U32.to_be_bytes pair).val ++ (core.num.U32.to_be_bytes word2).val ++
-    (core.num.U32.to_be_bytes word3).val
+def asBits {n : Usize} (value : Aeneas.Std.Array U8 n) : BitVec (8*n.val) :=
+  HashSig.ofLittleEndianBytes n.val (native value).toList
 
-@[simp] theorem head_length (seed : Aeneas.Std.Array U8 16#usize) (layer : U32) (tree : U64)
-    (tag pair word2 word3 : U32) : (headBytes seed layer tree tag pair word2 word3).length = 48 := by
+@[simp] theorem asBits_bytes {n : Usize} (value : Aeneas.Std.Array U8 n) :
+    HashSig.littleEndianBytes n.val (asBits value) = (native value).toList :=
+  HashSig.littleEndianBytes_ofLittleEndianBytes (by simp)
+
+theorem be32 (x : U32) :
+    (native (core.num.U32.to_be_bytes x)).toList = Sphincs.bigEndian 4 x.val := by
+  have bound : x.bv.toNat < 4294967296 := x.bv.isLt
+  simp [native, core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, Sphincs.bigEndian, List.range_succ]
+  repeat' constructor
+  all_goals apply UInt8.toNat_inj.1
+  all_goals simp only [UInt8.toNat_ofBitVec, UInt8.toNat_ofNat', BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, UScalar.val]
+  all_goals norm_num1
+  all_goals simp only [U32.bv] at *
+  all_goals omega
+
+theorem be64 (x : U64) :
+    (native (core.num.U64.to_be_bytes x)).toList = Sphincs.bigEndian 8 x.val := by
+  have bound : x.bv.toNat < 18446744073709551616 := x.bv.isLt
+  simp [native, core.num.U64.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, Sphincs.bigEndian, List.range_succ]
+  repeat' constructor
+  all_goals apply UInt8.toNat_inj.1
+  all_goals simp only [UInt8.toNat_ofBitVec, UInt8.toNat_ofNat', BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, UScalar.val]
+  all_goals norm_num1
+  all_goals simp only [U64.bv] at *
+  all_goals omega
+
+def headBytes (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
+    (tag pair word2 word3 : U32) : List U8 :=
+  seed.val ++ [UScalar.cast .U8 layer] ++ (core.num.U64.to_be_bytes tree).val ++
+    [UScalar.cast .U8 tag] ++ (core.num.U32.to_be_bytes pair).val ++
+    (core.num.U32.to_be_bytes word2).val ++ (core.num.U32.to_be_bytes word3).val
+
+@[simp] theorem head_length (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
+    (tag pair word2 word3 : U32) : (headBytes seed layer tree tag pair word2 word3).length = 40 := by
   simp [headBytes]
 
-theorem adrs_array (layer : UInt32) (tree : UInt64) (tag pair word2 word3 : UInt32) :
-    (EthLib.Cryptography.Sphincs.encodeAdrs layer tree tag pair word2 word3).toArray =
-      (EthLib.Cryptography.Sphincs.toByte 4 layer.toNat).toArray ++
-      (EthLib.Cryptography.Sphincs.toByte 12 tree.toNat).toArray ++
-      (EthLib.Cryptography.Sphincs.toByte 4 tag.toNat).toArray ++
-      (EthLib.Cryptography.Sphincs.toByte 4 pair.toNat).toArray ++
-      (EthLib.Cryptography.Sphincs.toByte 4 word2.toNat).toArray ++
-      (EthLib.Cryptography.Sphincs.toByte 4 word3.toNat).toArray := by rfl
-
-/-- The source 48-byte hash prefix is exactly PK.seed followed by EthLib's FIPS address. -/
-theorem canonical_prefix (seed : Aeneas.Std.Array U8 16#usize) (layer : U32) (tree : U64)
+theorem canonical_prefix (seed : Aeneas.Std.Array U8 18#usize) (layer : U32) (tree : U64)
     (tag pair word2 word3 : U32) :
     (headBytes seed layer tree tag pair word2 word3).map (fun b => UInt8.ofBitVec b.bv) =
-      (native seed).toList ++ (EthLib.Cryptography.Sphincs.encodeAdrs
-        (UInt32.ofBitVec layer.bv) (UInt64.ofBitVec tree.bv)
-        (UInt32.ofBitVec tag.bv) (UInt32.ofBitVec pair.bv)
-        (UInt32.ofBitVec word2.bv) (UInt32.ofBitVec word3.bv)).toList := by
-  change _ = (native seed).toList ++
-    (EthLib.Cryptography.Sphincs.encodeAdrs
-      (UInt32.ofBitVec layer.bv) (UInt64.ofBitVec tree.bv)
-      (UInt32.ofBitVec tag.bv) (UInt32.ofBitVec pair.bv)
-      (UInt32.ofBitVec word2.bv) (UInt32.ofBitVec word3.bv)).toArray.toList
-  rw [adrs_array]
-  simp [headBytes, native_list, ByteBridge.encode32, ByteBridge.encode64,
-    List.append_assoc]
-  simpa only [Vector.toList, List.append_assoc, List.cons_append, List.nil_append] using
-    congrArg (fun middle => (EthLib.Cryptography.Sphincs.toByte 4 layer.val).toList ++ middle ++
-      (EthLib.Cryptography.Sphincs.toByte 4 tag.val).toList ++
-      (EthLib.Cryptography.Sphincs.toByte 4 pair.val).toList ++
-      (EthLib.Cryptography.Sphincs.toByte 4 word2.val).toList ++
-      (EthLib.Cryptography.Sphincs.toByte 4 word3.val).toList) (ByteBridge.tree96 tree).symm
+      (native seed).toList ++ Sphincs.address layer.val tree.val tag.val pair.val word2.val word3.val := by
+  have one (x : U32) : Sphincs.bigEndian 1 x.val = [UInt8.ofBitVec (UScalar.cast .U8 x).bv] := by
+    simp [Sphincs.bigEndian, List.range_succ]
+    rfl
+  simp only [Sphincs.address, one, ←be32, ←be64, native_list, headBytes, List.map_append,
+    List.map_cons, List.map_nil, List.append_assoc]
+
+theorem bigEndian_mod (x width bound : Nat) (h : width ≤ bound) :
+    Sphincs.bigEndian width (x % 256^bound) = Sphincs.bigEndian width x := by
+  unfold Sphincs.bigEndian
+  apply List.map_congr_left
+  intro i hi
+  have hi' : i < width := by simpa using hi
+  have hp : (256:Nat)^bound = 256^i * (256^(bound-i-1)*256) := by
+    calc
+      _ = 256^(i+(bound-i-1+1)) := congrArg (fun k : Nat => 256^k) (by omega)
+      _ = _ := by rw [Nat.pow_add, Nat.pow_succ]
+  apply UInt8.toNat_inj.1
+  change x % 256^bound / 256^i % 256 = x / 256^i % 256
+  rw [hp, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ (Nat.dvd_mul_left 256 _)]
 
 end RustCrypto.AddressBridge

@@ -1,114 +1,100 @@
 module
-public import RustCrypto.Common.OrderedVector
-public import RustCrypto.Wots.Signing.Bridge
+public import RustCrypto.Correctness.Merkle
+public import RustCrypto.Wots.Prf
+public import Implementation.Algorithms
 @[expose] public section
 namespace RustCrypto.CanonicalCorrectness
-set_option maxHeartbeats 1000000
-set_option maxRecDepth 8192
-open EthLib.Cryptography
-open EthLib.Cryptography.Sphincs
+open Sphincs RustCrypto.WotsEthlib
+local notation "π" => LeanVM.Semantics.keccakF1600
 
-/-- A successful bounded first-success search returned a value actually accepted by its test. -/
-theorem findFirst_sound {κ β : Type} (trial : Nat → κ) (test : κ → Id (Option β))
-    (fuel : Nat) : ∀ (start : Nat) (chosen : κ) (value : β),
-    Wots.findFirst trial test start fuel = some (chosen,value) → test chosen = some value := by
-  induction fuel with
-  | zero =>
-    intro start chosen value found
-    simp [Wots.findFirst] at found
-  | succ fuel ih =>
-    intro start chosen value found
-    cases tested : test (trial start) with
-    | none =>
-      apply ih (start+1) chosen value
-      simpa [Wots.findFirst,tested,Bind.bind,Pure.pure] using found
-    | some actual =>
-      have pair : (trial start,actual) = (chosen,value) := by
-        apply Option.some.inj
-        simpa only [Wots.findFirst,tested,Bind.bind,Pure.pure] using found
-      have sameTrial : trial start = chosen := congrArg Prod.fst pair
-      have sameValue : actual = value := congrArg Prod.snd pair
-      simpa only [sameTrial,sameValue] using tested
-
-/-- Splitting a deterministic chain at any intermediate position preserves its final value. -/
-theorem chain_append {α : Type} {n : Nat} (step : Fin n → α → Id α)
-    (start first : Nat) : ∀ (last : Nat) (bound : start+first+last ≤ n) (value : α),
-    Wots.chain step (start+first) last (by omega)
-      (Wots.chain step start first (by omega) value) =
-        Wots.chain step start (first+last) (by omega) value := by
-  intro last
-  induction last with
-  | zero => intro bound value; rfl
-  | succ last ih =>
-    intro bound value
-    change step ⟨start+first+last,by omega⟩
-        (Wots.chain step (start+first) last (by omega)
-          (Wots.chain step start first (by omega) value)) =
-      step ⟨start+(first+last),by omega⟩ (Wots.chain step start (first+last) (by omega) value)
-    simpa only [Nat.add_assoc] using
-      congrArg (step ⟨start+first+last,by omega⟩) (ih (by omega) value)
-
-variable (hash : ByteArray → Id (Vector UInt8 32))
-
-/-- Every selected counter recomputes exactly the selected WOTS codeword. -/
-theorem findCounter_sound (seed : PkSeed) (key : OtsKey) (msg : Digest)
-    (start fuel : Nat) (counter : UInt32) (code : Codeword)
-    (found : Internal.findCounter hash seed key msg start fuel = some (counter,code)) :
-    encode hash seed key msg counter = some code :=
-  findFirst_sound UInt32.ofNat (encode hash seed key msg) fuel start counter code found
-
-theorem chain_to_end (seed : PkSeed) (key : OtsKey) (chainIndex : Fin Constants.V)
-    (digit : Fin Constants.CHAIN_LENGTH) (value : Digest) :
-    chain hash seed key chainIndex digit.val (Constants.CHAIN_LENGTH-1-digit.val)
-        (by have := digit.isLt; omega)
-        (chain hash seed key chainIndex 0 digit.val (by simp) value) =
-      chain hash seed key chainIndex 0 (Constants.CHAIN_LENGTH-1) (by decide) value := by
-  have digitBound := digit.isLt
-  have sum : digit.val+(Constants.CHAIN_LENGTH-1-digit.val) = Constants.CHAIN_LENGTH-1 := by omega
+theorem chain_append (P : Bytes) (l t e i : Nat) (x : Bytes) (d : Nat) (hd : d ≤ 15) :
+    chain (m := Id) π P l t e i (chain (m := Id) π P l t e i x 0 d) d 15 =
+      chain (m := Id) π P l t e i x 0 15 := by
   unfold chain
-  simpa only [Nat.zero_add,sum] using
-    chain_append (chainStep hash seed key chainIndex) 0 digit.val
-      (Constants.CHAIN_LENGTH-1-digit.val) (by omega) value
+  rw [Nat.sub_zero,Nat.sub_zero,← Nat.add_sub_of_le hd,← List.range'_append_1 (s := 0)]
+  simp
 
-/-- An accepted codeword reveals precisely enough of each chain to recover the public leaf. -/
-theorem otsLeaf_signed_code (seed : PkSeed) (prf : Prf Id) (key : OtsKey) (msg : Digest)
-    (counter : UInt32) (code : Codeword)
-    (encoded : encode hash seed key msg counter = some code) :
-    otsLeaf hash seed key msg counter
-      (Vector.ofFn fun i => chain hash seed key i 0 (code[i]).val (by simp) (prf (adrsPrf key i))) =
-      some (otsPublicLeaf hash seed prf key) := by
-  simp only [otsLeaf,encoded,otsPublicLeaf,chainStarts,RustCrypto.OrderedVector.ofFnInOrder_id,Bind.bind,Pure.pure]
-  apply congrArg (fun ends => some (otsLeafHash hash seed key ends))
-  apply Vector.ext
-  intro i hi
-  simp only [Vector.getElem_ofFn,Fin.getElem_fin]
-  exact chain_to_end hash seed key ⟨i,hi⟩ code[i] (prf (adrsPrf key ⟨i,hi⟩))
+private theorem signed_length (P S : Bytes) (l t e : Nat) (stop : Nat → Nat) (i : Fin 36) :
+    (signedNode P S l t e stop i).length = 18 := by
+  have hm := Implementation.Shake256.read_secret π P S (address l t AddressType.wotsPrf e) 36 i
+  have h : ((wotsSecrets (m := Id) π P S l t e).getD i.val []).length = 18 := by
+    rw [wotsSecrets,show chainCount = 36 from rfl,←hm]
+    exact Implementation.Shake256.read_length _ _ _
+  unfold signedNode chain
+  rw [Nat.sub_zero]
+  cases stop i.val with
+  | zero => exact h
+  | succ n =>
+    rw [List.range'_1_concat,List.foldlM_append]
+    exact hash_length _ _ _
 
-/-- The bounded counter search and deterministic signing chain values always verify to their public leaf. -/
-theorem otsLeaf_findCounter (seed : PkSeed) (prf : Prf Id) (key : OtsKey) (msg : Digest)
-    (start fuel : Nat) (counter : UInt32) (code : Codeword)
-    (found : Internal.findCounter hash seed key msg start fuel = some (counter,code)) :
-    otsLeaf hash seed key msg counter
-      (Vector.ofFn fun i => chain hash seed key i 0 (code[i]).val (by simp) (prf (adrsPrf key i))) =
-      some (otsPublicLeaf hash seed prf key) :=
-  otsLeaf_signed_code hash seed prf key msg counter code
-    (findCounter_sound hash seed key msg start fuel counter code found)
+attribute [local irreducible] digits wotsCounter chain tweakableHash
 
-open Aeneas Aeneas.Std
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
+private theorem counter_valid (P : Bytes) (l t e : Nat) (M : Bytes) (tries start c : Nat) (ds : List Nat)
+    (hs : wotsCounter (m := Id) π P l t e M tries start = some (c,ds)) :
+    digits (m := Id) π P l t e M (bigEndian 4 c) = ds ∧ ds.sum = targetSum := by
+  rw [←Implementation.search_eq_wotsCounter] at hs
+  have hv := (Implementation.search_some_spec _ _ _ _ _ hs).2.2.1
+  dsimp only at hv
+  split at hv
+  · simp only [Option.some.injEq] at hv
+    exact ⟨hv,hv ▸ ‹_ = targetSum›⟩
+  · contradiction
 
-/-- The source signing-value model, at every accepted counter, recovers its actual public leaf. -/
-theorem otsLeaf_signatureValue (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : OtsKey) (msg : Digest) (start fuel : Nat) (counter : UInt32) (code : Codeword)
-    (found : Internal.findCounter hashId (nativeNode seed) key msg start fuel = some (counter,code)) :
-    otsLeaf hashId (nativeNode seed) key msg counter
-      (Vector.ofFn (RustCrypto.WotsEthlib.signatureValue seed secret key code)) =
-      some (otsPublicLeaf hashId (nativeNode seed)
-        (EthLib.Cryptography.Sphincs.prf hashId (nativeNode seed) (nativeSeed secret)) key) := by
-  unfold RustCrypto.WotsEthlib.signatureValue
-  exact otsLeaf_findCounter hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.prf hashId (nativeNode seed) (nativeSeed secret))
-    key msg start fuel counter code found
+private theorem under_end (P : Bytes) (l t e i : Nat) (M c : Bytes) :
+    (digits (m := Id) π P l t e M c).getD i 0 ≤ 15 := by
+  rw [Implementation.digits_eq]
+  simp only [Implementation.digitsOfHash,List.getD_eq_getElem?_getD,List.getElem?_map]
+  by_cases hi : i < chainCount
+  · simp only [List.getElem?_range hi,Option.map_some,Option.getD_some]
+    omega
+  · simp [List.getElem?_eq_none (by simpa using Nat.le_of_not_gt hi : (List.range chainCount).length ≤ i)]
 
+/-- A successful bounded WOTS search opens every chain at the digit encoded by the counter. -/
+theorem otsLeaf_findCounter (P S : Bytes) (l t e : Nat) (M : Bytes) (limit : Nat) (sig : Bytes)
+    (h : Implementation.wotsSignWithLimit π P S l t e M limit = some sig) :
+    sig.length = 652 ∧ wotsPublicKeyFromSignature (m := Id) π P l t e M sig =
+      some (wotsPublicKey (m := Id) π P S l t e) := by
+  unfold Implementation.wotsSignWithLimit at h
+  cases hs : wotsCounter (m := Id) π P l t e M limit 0 with
+  | none => simp [hs] at h
+  | some pair =>
+    rcases pair with ⟨c,ds⟩
+    obtain ⟨hd,hgood⟩ := counter_valid P l t e M limit 0 c ds hs
+    let opened := signedNode P S l t e (fun i => ds.getD i 0)
+    let values := List.ofFn opened
+    have hv : ∀ x ∈ values, x.length = 18 := by
+      intro x hx
+      obtain ⟨i,rfl⟩ := List.mem_ofFn.mp hx
+      exact signed_length _ _ _ _ _ _ _
+    have hl : ∀ i, (opened i).length = 18 := signed_length _ _ _ _ _ _
+    have hfour : (bigEndian 4 c).length = 4 := by simp [bigEndian]
+    rw [hs] at h
+    have hk := key_values P S l t e (fun i => ds.getD i 0)
+    change some (bigEndian 4 c ++ List.flatten _) = some sig at h
+    replace h := Option.some.inj h
+    rw [hk] at h
+    change bigEndian 4 c ++ values.flatten = sig at h
+    subst sig
+    constructor
+    · simp only [List.length_append,hfour,values,List.length_flatten,List.map_ofFn,Function.comp_def,hl]
+      decide
+    · have htake : (bigEndian 4 c ++ values.flatten).take 4 = bigEndian 4 c := by simp [hfour]
+      have hdrop : (bigEndian 4 c ++ values.flatten).drop 4 = values.flatten := by simp [hfour]
+      unfold wotsPublicKeyFromSignature wotsPublicKey
+      simp only [Bind.bind,Pure.pure,Functor.map,htake,hd,hgood,ne_eq,not_true_eq_false,ite_false,hdrop,
+        valueBytes,chunks_flatten values 18 (by decide) hv]
+      rw [key_values P S l t e (fun _ => chainLength - 1)]
+      apply congrArg some
+      apply congrArg (tweakableHash (m := Id) π P (address l t AddressType.wotsPublicKey e))
+      apply congrArg List.flatten
+      rw [show (values.zipIdx.mapM (m := Id) _) = _ from List.idRun_mapM]
+      apply List.ext_getElem
+      · simp [values]
+      · intro i hi hj
+        simp only [List.getElem_map,List.getElem_zipIdx,Nat.zero_add,values,List.getElem_ofFn,Id.run,opened,signedNode]
+        apply chain_append
+        rw [←hd]
+        exact under_end _ _ _ _ _ _ _
 
 end RustCrypto.CanonicalCorrectness

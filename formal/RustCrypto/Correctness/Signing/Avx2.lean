@@ -6,14 +6,14 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.CanonicalCorrectness
 
 /-- Actual key generation, bounded signing, and verification roundtrip on the avx2 source path. -/
-@[step] theorem sign_with_limit_roundtrip_avx2 (secret message : Aeneas.Std.Array U8 32#usize) (limit : U64) :
+@[step] theorem sign_with_limit_roundtrip_avx2 (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
     signVerifyWithLimit secret message limit ⦃ out => match out with
       | .Err _ => True
       | .Ok accepted => accepted = true ⦄ :=
   sign_with_limit_roundtrip_with_contract WholeVerifier.recover_root_avx2_contract secret message limit
 
 /-- Actual default signing and verification roundtrip on the avx2 source path. -/
-@[step] theorem sign_roundtrip_avx2 (secret message : Aeneas.Std.Array U8 32#usize) :
+@[step] theorem sign_roundtrip_avx2 (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) :
     signVerify secret message ⦃ out => match out with
       | .Err _ => True
       | .Ok accepted => accepted = true ⦄ :=

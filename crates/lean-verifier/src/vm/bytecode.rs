@@ -1,19 +1,17 @@
 //! The program a proof is about, prepared once so that verifying many proofs of it hashes its bytecode once.
 
-use alloc::vec::Vec;
-
-use crate::vm::field::{E, K};
-use crate::vm::hash::Digest;
-use crate::vm::layout::{BUS_BITS, MAX_LOG_BYTECODE, OP_DEREF, OP_KECCAK, TAG};
-use crate::vm::multilinear::eq_kernel;
-use crate::vm::{VerifierError, require};
-use alloc::collections::BTreeMap;
+use super::field::{E, K};
+use super::hash::Digest;
+use super::layout::*;
+use super::multilinear::eq_kernel;
+use super::{VerifierError, require};
+use alloc::{collections::BTreeMap, vec::Vec};
 
 /// The stacked bytecode multilinear, prepared to be evaluated, and the Fiat-Shamir IV it gives every transcript.
 ///
 /// The multilinear is fixed while the points vary, so its values on the hypercube are grouped once (`blocks`).
 #[derive(Clone, Debug)]
-pub(crate) struct Bytecode {
+pub struct Bytecode {
     len: usize,
     pub(crate) fiat_shamir_iv: Digest,
     /// The values cut into blocks of `2^BLOCK_LOG` consecutive ones: a block's index is the high coordinates, a
@@ -31,13 +29,13 @@ const _: () = assert!(
 
 impl Bytecode {
     /// The Fiat-Shamir IV every transcript of this program starts from.
-    pub(crate) fn fiat_shamir_iv(&self) -> [u8; 32] {
+    pub fn fiat_shamir_iv(&self) -> [u8; 32] {
         self.fiat_shamir_iv.0
     }
 
     /// From the multilinear's values on the hypercube, LSB-first: what `isa::Program::stacked_bytecode` returns.
     /// Rejects a bytecode that is not the encoding of a program (`is_valid_encoding_of_a_leanisa_program`).
-    pub(crate) fn new(
+    pub fn new(
         stacked_bytecode: &[u64],
         expected_iv: Option<[u8; 32]>,
     ) -> Result<Self, VerifierError> {
@@ -45,16 +43,14 @@ impl Bytecode {
             is_valid_encoding_of_a_leanisa_program(stacked_bytecode),
             VerifierError::BytecodeShape,
         )?;
-        let mut hasher = alloy_primitives::Keccak256::new();
-        hasher.update(TAG);
-        let mut buffer = [0u8; 1024];
-        for words in stacked_bytecode.chunks(128) {
-            for (bytes, word) in buffer.chunks_exact_mut(8).zip(words) {
-                bytes.copy_from_slice(&word.to_le_bytes());
+        let fiat_shamir_iv = {
+            let mut hash = alloy_primitives::Keccak256::new();
+            hash.update(TAG);
+            for word in stacked_bytecode {
+                hash.update(word.to_le_bytes());
             }
-            hasher.update(&buffer[..words.len() * 8]);
-        }
-        let fiat_shamir_iv = Digest(hasher.finalize().0);
+            Digest(hash.finalize().0)
+        };
         require(
             expected_iv.is_none_or(|expected| expected == fiat_shamir_iv.0),
             VerifierError::BytecodeShape,
@@ -83,7 +79,7 @@ impl Bytecode {
         })
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len
     }
 
@@ -91,7 +87,7 @@ impl Bytecode {
     ///
     /// The low coordinates' eq table weighs the values of a block, and the high coordinates' weighs the blocks. Within
     /// a block, the weights of a value's positions are summed before it multiplies them, once per distinct value.
-    pub(crate) fn evaluate(&self, point: &[E]) -> Result<E, VerifierError> {
+    pub fn evaluate(&self, point: &[E]) -> Result<E, VerifierError> {
         require(
             point.len() < 64 && self.len == 1 << point.len(),
             VerifierError::MultilinearSize,
@@ -99,18 +95,17 @@ impl Bytecode {
         let (low, high) = point.split_at(point.len().min(BLOCK_LOG));
         let (low_weights, high_weights) = (eq_kernel(low), eq_kernel(high));
         let block_value = |block: &Vec<(K, Vec<u16>)>| {
-            E::sum(
-                block
-                    .iter()
-                    .map(|(word, at)| E::sum(at.iter().map(|&i| low_weights[i as usize])) * *word),
-            )
-        };
-        Ok(E::sum(
-            self.blocks
+            block
                 .iter()
-                .zip(&high_weights)
-                .map(|(block, &weight)| weight * block_value(block)),
-        ))
+                .map(|(word, at)| at.iter().map(|&i| low_weights[i as usize]).sum::<E>() * *word)
+                .sum::<E>()
+        };
+        Ok(self
+            .blocks
+            .iter()
+            .zip(&high_weights)
+            .map(|(block, &weight)| weight * block_value(block))
+            .sum())
     }
 }
 
@@ -120,15 +115,11 @@ fn is_valid_encoding_of_a_leanisa_program(stacked_bytecode: &[u64]) -> bool {
         let slot = |s: usize| stacked_bytecode[s * n + pc];
         let zero_from = |first: usize| (first..1 << BUS_BITS).all(|s| slot(s) == 0);
         (0..3).all(|s| slot(s) == 0)
-            && match (0..=OP_KECCAK).find(|&op| slot(3) == 1 << op) {
+            && match (0..N_TABLES).find(|&op| slot(3) == 1 << op) {
                 Some(OP_DEREF) => {
                     matches!((slot(7), slot(8)), (0, 0) | (1, 0) | (0, 1)) && zero_from(9)
                 }
-                Some(OP_KECCAK) => {
-                    slot(12) <= 1
-                        && slot(13) <= 1
-                        && matches!((slot(14), slot(15)), (0, 0) | (1, 0) | (1, 1))
-                }
+                Some(OP_KECCAK) => keccak_flags_are_valid(slot(14)),
                 Some(_) => zero_from(7),
                 None => false,
             }
@@ -137,6 +128,47 @@ fn is_valid_encoding_of_a_leanisa_program(stacked_bytecode: &[u64]) -> bool {
         && stacked_bytecode.len() == n << BUS_BITS
         && n <= 1 << MAX_LOG_BYTECODE
         && (0..n).all(instruction)
+}
+
+/// A `KECCAK`'s flag operand, bit `k` its flag `k` (`g = x`): a continued block read in its own layout, which leaves at
+/// most one way of continuing, and the truncated output in the second cell. At most one value source (`start`, `chain`,
+/// `nodeL`, `nodeR`), each a fresh odd row; a shift only on a node or a start; at most one stream write, which writes
+/// both cells and nothing else; the key pair word on a fresh odd row; the digest a fresh even row; an encoding's
+/// counter on a chained row.
+pub fn keccak_flags_are_valid(word: u64) -> bool {
+    let flag = |k: usize| word >> k & 1 == 1;
+    let odd = flag(KECCAK_FLAG_IN_ODD);
+    let cont = flag(KECCAK_FLAG_CONT_EVEN) || flag(KECCAK_FLAG_CONT_ODD);
+    let sources = [
+        KECCAK_FLAG_START,
+        KECCAK_FLAG_CHAIN,
+        KECCAK_FLAG_NODE_L,
+        KECCAK_FLAG_NODE_R,
+    ]
+    .map(flag);
+    let source = sources.iter().filter(|&&f| f).count();
+    let node = flag(KECCAK_FLAG_NODE_L) || flag(KECCAK_FLAG_NODE_R);
+    let shifts = (word >> KECCAK_FLAG_SH & 0xff).count_ones();
+    let writes = (word >> KECCAK_FLAG_SW & 0xff).count_ones();
+    word >> KECCAK_FLAGS == 0
+        && (!flag(KECCAK_FLAG_CONT_EVEN) || !odd)
+        && (!flag(KECCAK_FLAG_CONT_ODD) || odd)
+        && (!flag(KECCAK_FLAG_TRUNC) || flag(KECCAK_FLAG_W1))
+        && source <= 1
+        && (source == 0 || (odd && !cont))
+        && shifts <= 1
+        && (shifts == 0 || node || flag(KECCAK_FLAG_START))
+        && writes <= 1
+        && (writes == 0
+            || (flag(KECCAK_FLAG_W0)
+                && flag(KECCAK_FLAG_W1)
+                && !flag(KECCAK_FLAG_TRUNC)
+                && !flag(KECCAK_FLAG_MORE)
+                && odd
+                && !cont))
+        && (!flag(KECCAK_FLAG_KP) || (odd && !cont))
+        && (!flag(KECCAK_FLAG_ENC) || flag(KECCAK_FLAG_CHAIN))
+        && (!flag(KECCAK_FLAG_DIG) || (!odd && !cont && source == 0))
 }
 
 #[cfg(test)]
@@ -167,5 +199,13 @@ mod tests {
             let bytecode = Bytecode::new(&stacked_bytecode, None).expect("a program");
             assert_eq!(bytecode.evaluate(&point), multilinear_eval(&words, &point));
         }
+    }
+
+    #[test]
+    fn key_pair_word_only_on_a_fresh_row() {
+        // `kp` on an odd row (0x81), and with the odd layout's continuation (0xC1), which every executor applies
+        // before continuing the state.
+        assert!(keccak_flags_are_valid(0x81));
+        assert!(!keccak_flags_are_valid(0xC1));
     }
 }

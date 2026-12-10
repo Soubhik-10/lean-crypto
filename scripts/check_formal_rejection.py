@@ -32,11 +32,17 @@ def check(binary, corpus, manifest_name, kinds, log, public):
         replacement = "false" if "output: 'true'" in original else "true" if public else "0x00"
         changed, count = re.subn(r"^output:.*$", "output: '" + replacement + "'", original, flags=re.M)
         assert count == 1 and changed != original
-        path.write_text(changed)
+        path.write_bytes(changed.replace("\n", "\r\n").encode())
+        # A malformed input and a missing expectation must never count as agreement.
+        malformed = next(case for case in selected if case["kind"] != target_kind)
+        (root / source_root / malformed["kind"] / malformed["name"] / "data.yaml").write_text("")
         result = subprocess.run([str(binary.resolve()), str(root)] + (["--sphincs"] if public else []),
                                 capture_output=True, text=True, check=False)
         log.write_text(result.stdout + result.stderr)
-        if result.returncode == 0 or ": MISMATCH" not in result.stdout:
+        if result.returncode == 0 or any(
+            f"sphincs {case['kind']} {case['name']}: MISMATCH" not in result.stdout
+            for case in (target, malformed)
+        ):
             raise RuntimeError("the real Lean executable did not reject the wrong expectation")
         try:
             check_output(mini, result.stdout, kinds)

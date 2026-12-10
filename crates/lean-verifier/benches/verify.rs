@@ -1,6 +1,6 @@
 //! Matched full verification, including deferred evaluation, against the pinned reference.
 
-use lean_verifier::{AggregateClaims, AggregateProof, B256, Verifier};
+use lean_verifier::{AggregateClaims, AggregateProof, B256, Message, PublicKey, Verifier};
 use lean_vm::{AggregateClaims as ReferenceClaims, AggregateProof as ReferenceProof, OutputClaims};
 use std::{hint::black_box, time::Instant};
 
@@ -8,11 +8,11 @@ fn signature(
     message: u8,
 ) -> (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 32],
+    [u8; 36],
     lean_vm::lean_sphincs::LeanSphincsSignature,
 ) {
     let seed = B256::repeat_byte(61);
-    let message = B256::repeat_byte(message);
+    let message = Message::repeat_byte(message);
     let key = lean_sphincs::key_gen(&seed);
     let sig = lean_sphincs::sign(&seed, &message).unwrap();
     (
@@ -170,7 +170,7 @@ fn run_case(
         lean_sphincs: expected
             .lean_sphincs
             .iter()
-            .map(|(key, message)| (B256::new(key.to_bytes()), B256::new(*message)))
+            .map(|(key, message)| (PublicKey::new(key.to_bytes()), Message::new(*message)))
             .collect(),
         ..Default::default()
     };

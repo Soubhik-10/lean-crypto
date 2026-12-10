@@ -30,7 +30,9 @@ def lean_hashes(root):
 
 def mathlib_imports(source):
     paths = [*source.rglob("*.lean"), *(ROOT / "formal/RustCrypto").rglob("*.lean"),
-             *(ROOT / "formal/Runtime").rglob("*.lean")]
+             *(ROOT / "formal/Runtime").rglob("*.lean"),
+             *(ROOT / "formal/.cache/ethlib-proofs").rglob("*.lean"),
+             *(ROOT / "formal/.cache/leanVM/formal/common/Common").glob("Codec.lean")]
     return sorted({module for path in paths if ".lake" not in path.parts
                    for module in IMPORT.findall(path.read_text(encoding="utf-8"))
                    if module.startswith("Mathlib.")})

@@ -1,6 +1,8 @@
 //! Full aggregate verdicts and canonical decoding against the pinned reference.
 
-use lean_verifier::{AggregateClaims, AggregateProof, B256, Verifier, VerifyError};
+use lean_verifier::{
+    AggregateClaims, AggregateProof, B256, Message, PublicKey, Verifier, VerifyError,
+};
 use lean_vm::{AggregateClaims as ReferenceClaims, AggregateProof as ReferenceProof, OutputClaims};
 use std::sync::OnceLock;
 
@@ -21,11 +23,11 @@ fn signature(
     message: u8,
 ) -> (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 32],
+    [u8; 36],
     lean_vm::lean_sphincs::LeanSphincsSignature,
 ) {
     let seed = B256::repeat_byte(seed);
-    let message = B256::repeat_byte(message);
+    let message = Message::repeat_byte(message);
     let key = lean_sphincs::key_gen(&seed);
     let signature = lean_sphincs::sign(&seed, &message).unwrap();
     (
@@ -40,12 +42,12 @@ fn claims(reference: &ReferenceClaims) -> AggregateClaims {
         lean_xmss: reference
             .lean_xmss
             .iter()
-            .map(|(key, message)| (B256::new(key.to_bytes()), B256::new(*message)))
+            .map(|(key, message)| (PublicKey::new(key.to_bytes()), Message::new(*message)))
             .collect(),
         lean_sphincs: reference
             .lean_sphincs
             .iter()
-            .map(|(key, message)| (B256::new(key.to_bytes()), B256::new(*message)))
+            .map(|(key, message)| (PublicKey::new(key.to_bytes()), Message::new(*message)))
             .collect(),
         da_commitment: reference.da_commitment.map(B256::new),
     }
@@ -103,7 +105,7 @@ fn compare(expected: &AggregateClaims, bytes: &[u8]) -> bool {
 fn aggregate(
     raw: Vec<(
         lean_vm::lean_sphincs::LeanSphincsPublicKey,
-        [u8; 32],
+        [u8; 36],
         lean_vm::lean_sphincs::LeanSphincsSignature,
     )>,
     rate: usize,
@@ -114,9 +116,8 @@ fn aggregate(
 
 #[test]
 fn empty_execution_with_nonzero_deferred_point_is_rejected() {
-    let mut bytes = vec![0; 8 + lean_verifier::BYTECODE_VARIABLES * 16 + 8];
-    bytes[..8].copy_from_slice(&(lean_verifier::BYTECODE_VARIABLES as u64).to_le_bytes());
-    bytes[8] = 1;
+    let mut bytes = vec![0; (lean_verifier::BYTECODE_VARIABLES + 1) * 16];
+    bytes[0] = 1;
     let proof = AggregateProof::from_bytes(&bytes).unwrap();
     assert_eq!(proof.to_bytes(), bytes);
     assert_eq!(
@@ -146,7 +147,7 @@ fn recursive_merge_and_pruning_without_original_signatures() {
                 .0
                 .lean_sphincs
                 .iter()
-                .find(|(_, message)| *message == [3; 32])
+                .find(|(_, message)| *message == [3; 36])
                 .unwrap(),
         ],
         ..Default::default()
@@ -166,7 +167,7 @@ fn recursive_merge_and_pruning_without_original_signatures() {
     assert_eq!(root_claims, expected);
     let bytes = root.to_bytes();
     assert!(
-        bytes[8..8 + lean_verifier::BYTECODE_VARIABLES * 16]
+        bytes[..lean_verifier::BYTECODE_VARIABLES * 16]
             .iter()
             .any(|byte| *byte != 0)
     );
@@ -197,9 +198,9 @@ fn recursive_merge_and_pruning_without_original_signatures() {
 #[test]
 fn both_signature_schemes_and_da_bind_the_complete_statement() {
     setup();
-    let (secret, key) = lean_vm::lean_xmss::key_gen(&[41; 32]);
-    secret.prepare(7);
-    let message = [42; 32];
+    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[41; 32], 7..=7).unwrap();
+    let key = secret.public_key();
+    let message = [42; 36];
     let sig = lean_vm::lean_xmss::sign(&secret, &message, 7);
     let blob: lean_vm::lean_da::Blob = core::array::from_fn(|i| (i as u128).wrapping_mul(13));
     let matrix = lean_vm::lean_da::BlobMatrix::build(&[blob]).unwrap();
@@ -249,43 +250,28 @@ fn malformed_proofs_and_wrong_claims_match_reference_rejection() {
     for count in [0, 1, 22, 24, u32::MAX as u64, u64::MAX] {
         let mut changed = bytes.clone();
         changed[..8].copy_from_slice(&count.to_le_bytes());
-        assert!(!compare(&expected, &changed));
+        if changed != bytes {
+            assert!(!compare(&expected, &changed), "deferred coordinate {count}");
+        }
     }
-    let stream = 8 + lean_verifier::BYTECODE_VARIABLES * 16;
-    for count in [0, u32::MAX] {
-        let mut changed = bytes.clone();
-        changed[stream..stream + 4].copy_from_slice(&count.to_le_bytes());
-        assert!(!compare(&expected, &changed));
-    }
+    let stream = (lean_verifier::BYTECODE_VARIABLES + 1) * 16;
     // Announced memory/table sizes and rate are untrusted field elements.
     for index in 0..8 {
         for (low, high) in [(0u64, 0u64), (u64::MAX, 0), (1, u64::MAX)] {
             let mut changed = bytes.clone();
-            let start = stream + 4 + index * 16;
+            let start = stream + index * 16;
             changed[start..start + 8].copy_from_slice(&low.to_le_bytes());
             changed[start + 8..start + 16].copy_from_slice(&high.to_le_bytes());
-            assert!(!compare(&expected, &changed));
+            if changed != bytes {
+                assert!(!compare(&expected, &changed), "announced field {index}");
+            }
         }
     }
-    // Exercise the wire decoder's independent Merkle size/shape bounds.
-    let scalar_count = u32::from_le_bytes(bytes[stream..stream + 4].try_into().unwrap()) as usize;
-    let phases = stream + 4 + scalar_count * 16;
-    let queries = phases + 4;
-    let query_count = u32::from_le_bytes(bytes[queries..queries + 4].try_into().unwrap()) as usize;
-    let dimensions = queries + 4 + query_count * 4;
-    for field in [
-        phases,
-        queries,
-        queries + 4,
-        dimensions,
-        dimensions + 4,
-        dimensions + 8,
-    ] {
-        for value in [0u32, u32::MAX] {
-            let mut changed = bytes.clone();
-            changed[field..field + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(!compare(&expected, &changed));
-        }
+    // Compact Merkle openings are read from the end of the proof.
+    for offset in bytes.len() - 64..bytes.len() {
+        let mut changed = bytes.clone();
+        changed[offset] ^= 1;
+        assert!(!compare(&expected, &changed));
     }
     let mut state = 0x72a0_986b_634e_d125u64;
     for _ in 0..64 {

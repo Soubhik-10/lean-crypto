@@ -38,8 +38,8 @@ jobs:
           bash benchmarks/compare.sh verifier plan > /dev/null
       - name: Check adapters and report analysis
         run: |
-          cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --bench matrix --test batched --no-default-features -- -D warnings
-          cargo +1.97.1 test --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --test batched --no-default-features -- --test-threads=1
+          cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --bench matrix --no-default-features -- -D warnings
+          cargo +1.97.1 test --locked --release -p lean-sphincs --test leanvm
       - name: Check the aggregate verifier benchmark end to end
         if: matrix.cpu == 'native'
         shell: bash

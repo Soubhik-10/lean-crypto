@@ -1,53 +1,55 @@
 module
-public import RustCrypto.Wots.Avx2.ScanLoop
-public import RustCrypto.Wots.Avx2.TailLoop
 public import RustCrypto.Wots.Avx2.RoundValue
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.BatchNodes (width)
 set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
 
-@[step] theorem round_body_spec (address : Address) (addresses : Aeneas.Std.Array Address 4#usize)
-    (nodes : Aeneas.Std.Array Node 16#usize) (digits : WotsRecover.Digits) (offset : Usize) (step : U8)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hstep : step.val < 3) (hoffset : offset.val+16 ≤ 64)
-    (hframe : keyFrame address seed key .wotsHash)
-    (hframes : ∀ j < 4, keyFrame (addresses[j]!) seed key .wotsHash) :
-    lean_sphincs.wots.recover_window_loop0.body digits offset address addresses nodes step ⦃ out =>
+@[step] theorem round_body_spec (seed : Node) (layer tree leaf : Nat) (word : List Nat)
+    (initial : Fin 36 → Sphincs.Bytes) (digits : WotsRecover.Digits) (hd : WotsRecover.digitRelation digits word)
+    (phase : U8) (a : Address) (aa : Aeneas.Std.Array Address width) (nodes : Aeneas.Std.Array Node 36#usize)
+    (chains : Aeneas.Std.Array Usize width) (steps : Aeneas.Std.Array U8 width) (carry : Bool) (count : Usize)
+    (hs : ScanState seed layer tree leaf word initial phase.val 0 aa nodes chains steps count.val carry)
+    (hf : chainFrame a seed layer tree leaf) (hb : phase.val < 15) :
+    lean_sphincs.wots.recover_window_loop0.body digits a aa nodes chains steps carry count phase ⦃ out =>
       match out with
       | .done _ => False
-      | .cont (nextAddress,nextAddresses,nextNodes,nextStep) =>
-          nextStep.val = step.val+1 ∧ keyFrame nextAddress seed key .wotsHash ∧
-          (∀ j < 4, keyFrame (nextAddresses[j]!) seed key .wotsHash) ∧
-          ∀ j < 16, nativeNode (nextNodes[j]!) =
-            if eligible digits offset step j then chainHash seed key (offset.val+j) step.val (nativeNode (nodes[j]!))
-            else nativeNode (nodes[j]!) ⦄ := by
-  classical
+      | .cont (na,naa,nv,nc,ns,flag,num,p) =>
+          p.val = phase.val+1 ∧ chainFrame na seed layer tree leaf ∧
+          ScanState seed layer tree leaf word initial p.val 0 naa nv nc ns num.val flag ∧
+          (p.val = 15 → num.val = 0) ⦄ := by
   unfold lean_sphincs.wots.recover_window_loop0.body
-  have hrun : step < lean_sphincs.params.CHAIN_END := by
-    simp only [lean_sphincs.params.CHAIN_END]
-    scalar_tac
-  simp only [ite_eq_left hrun]
-  let chains : Aeneas.Std.Array Usize 4#usize := Aeneas.Std.Array.repeat 4#usize 0#usize
-  have hchains : ∀ j < 4, (chains[j]!).val < 16 := by
-    intro j hj
-    have hz : chains[j]! = 0#usize := by
-      simp only [chains,Aeneas.Std.Array.getElem!_Nat_eq,Aeneas.Std.Array.repeat_val]
-      change (List.replicate 4 (0#usize))[j]! = 0#usize
-      rw [getElem!_pos _ j (by simpa only [List.length_replicate] using hj)]
-      exact List.getElem_replicate (by simpa only [List.length_replicate] using hj)
-    rw [hz]
-    decide
-  have hinitial := initial_scan_invariant nodes digits offset step chains seed key hchains
-  step with scan_loop_spec nodes nodes addresses digits offset step chains 0#usize 0#usize seed key hoffset hinitial hframes
-    as ⟨nextAddresses,scannedNodes,nextChains,count,hscanned,hscanFrames⟩
-  step with tail_zero_spec scannedNodes address offset step nextChains count seed key
-    (by have hb := hscanned.2.1; omega) hoffset hscanned.2.2.1 hscanned.2.2.2.2.1 hframe
-    as ⟨nextAddress,nextNodes,hnextFrame,hnextValues⟩
-  step as ⟨nextStep,hnextStep⟩
-  refine ⟨hnextStep,hnextFrame,hscanFrames,?_⟩
-  exact scan_tail_values nodes scannedNodes nextNodes digits offset step nextChains count seed key hscanned hnextValues
+  have active : phase < lean_sphincs.params.CHAIN_END := by simp only [lean_sphincs.params.CHAIN_END]; scalar_tac
+  simp only [ite_eq_left active]
+  step with scan_loop_spec seed layer tree leaf word initial digits hd phase aa nodes chains steps carry count hs
+    as ⟨addresses,values,cs,st,c,n,scan⟩
+  have tail := tail_zero_spec values a cs st n seed layer tree leaf _ (Nat.le_of_lt scan.queue.bound)
+    scan.indices scan.queue.distinct hf scan.values_ok
+  cases hc : c with
+  | false =>
+    simp only [ite_false,Bool.false_eq_true,tail_loops_eq]
+    step with tail as ⟨a',v',frame,settled⟩
+    step as ⟨p,hp⟩
+    refine ⟨hp,frame,?_,fun _ => rfl⟩
+    rw [hp]
+    simpa only [hc,show (0#usize).val = 0 from rfl] using flush_round scan v' settled
+  | true =>
+    simp only [ite_true]
+    step as ⟨p,hp⟩
+    by_cases endRound : p = lean_sphincs.params.CHAIN_END
+    · simp only [ite_eq_left endRound]
+      step with tail as ⟨a',v',frame,settled⟩
+      step as ⟨p',hp'⟩
+      refine ⟨hp',frame,?_,fun _ => rfl⟩
+      rw [hp']
+      simpa only [hc,show (0#usize).val = 0 from rfl] using flush_round scan v' settled
+    · simp only [ite_eq_right endRound,WP.spec_ok]
+      refine ⟨hp,hf,?_,?_⟩
+      · rw [hp]
+        simpa only [hc] using retain_round scan hc
+      · intro h
+        exact False.elim (endRound (UScalar.eq_of_val_eq (by simpa only [lean_sphincs.params.CHAIN_END,show (15#u8).val = 15 from rfl] using h)))
 
 end RustCrypto.WotsAvx2

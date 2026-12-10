@@ -1,26 +1,16 @@
 module
 public import RustCrypto.Fors.Batch.FromFn
+public import RustCrypto.Hash.Batch.Positions
+public import RustCrypto.Hash.Batch.Parents
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsBatch
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.WotsChain
 set_option maxHeartbeats 100000
 set_option maxRecDepth 8192
 
-def nodeAt (opening : Aeneas.Std.Array U8 176#usize) (level : Nat) (hlevel : level < 11) : Node :=
-  Aeneas.Std.Array.from (openingNode opening level) (by
-    change (openingNode opening level).length = 16
-    simp only [openingNode,List.length_take,List.length_drop]
-    have hl : opening.val.length = 176 := by scalar_tac
-    rw [hl]
-    omega)
-
-@[simp] theorem nodeAt_val (opening : Aeneas.Std.Array U8 176#usize) (level : Nat) (hlevel : level < 11) :
-    (nodeAt opening level hlevel).val = openingNode opening level := by
-  simp only [nodeAt,Aeneas.Std.Array.from_val]
-
 @[step] theorem batch_body_spec (addresses : Aeneas.Std.Array Address 2#usize)
-    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 176#usize) 2#usize)
+    (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize) (nodes : Aeneas.Std.Array Node 2#usize)
     (level : U32) (hlevel : level.val < 10) :
     lean_sphincs.fors.recover_batch_loop.body openings addresses positions nodes level ⦃ out =>

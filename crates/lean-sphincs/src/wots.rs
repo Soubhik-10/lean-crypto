@@ -1,11 +1,12 @@
 //! WOTS+C signing, codeword validation and public-key recovery.
 
 use crate::{
-    hash::{HashContext, truncate},
+    Node,
+    hash::{HashContext, SecretReader, truncate},
     params::{CHAIN_END, NODE_BYTES, TARGET_SUM, WOTS_CHAINS},
     signature::Reader,
 };
-use alloy_primitives::{B128, B256, Keccak256};
+use alloy_primitives::{B256, Keccak256};
 
 // FIPS 205 chain/key domains and leanSPHINCS's WOTS+C encoding domain.
 const WOTS_CHAIN: u32 = 0;
@@ -13,15 +14,12 @@ const WOTS_PUBLIC_KEY: u32 = 1;
 const WOTS_ENCODING: u32 = 7;
 const WOTS_PRF: u32 = 5;
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-const CHAINS_PER_WINDOW: usize = 16;
-
 pub(crate) fn recover_wots(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
     key_pair: u32,
-    message: B128,
-) -> Option<B128> {
+    message: Node,
+) -> Option<Node> {
     address.set_domain(WOTS_ENCODING, key_pair);
     let code = address.encode(&message, reader.take()?);
     let digits = codeword(&code)?;
@@ -33,7 +31,7 @@ pub(crate) fn recover_wots(
     Some(truncate(ends.finalize()))
 }
 
-#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
 fn recover_chains(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
@@ -42,7 +40,7 @@ fn recover_chains(
 ) -> Option<()> {
     let mut chain = 0;
     while chain < WOTS_CHAINS {
-        let value = B128::new(*reader.take()?);
+        let value = Node::new(*reader.take()?);
         let value = walk_chain(address, chain as u32, digits[chain], CHAIN_END, value);
         ends.update(value);
         chain += 1;
@@ -50,85 +48,86 @@ fn recover_chains(
     Some(())
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn recover_chains(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
     digits: &[u8; WOTS_CHAINS],
     ends: &mut Keccak256,
 ) -> Option<()> {
-    const { assert!(WOTS_CHAINS.is_multiple_of(CHAINS_PER_WINDOW)) };
     let mut addresses = core::array::from_fn(|_| address.clone());
-    let mut window = 0;
-    while window < WOTS_CHAINS / CHAINS_PER_WINDOW {
-        let offset = window * CHAINS_PER_WINDOW;
-        let nodes = read_window(reader)?;
-        let nodes = recover_window(address, &mut addresses, digits, offset, nodes);
-        crate::hash::append_nodes(ends, &nodes);
-        window += 1;
-    }
+    let nodes = read_window(reader)?;
+    let nodes = recover_window(address, &mut addresses, digits, nodes);
+    crate::hash::append_nodes(ends, &nodes);
     Some(())
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-fn read_window(reader: &mut Reader<'_>) -> Option<[B128; CHAINS_PER_WINDOW]> {
-    const WINDOW_BYTES: usize = CHAINS_PER_WINDOW * NODE_BYTES;
-    let input = reader
-        .take::<WINDOW_BYTES>()?
-        .as_chunks::<NODE_BYTES>()
-        .0
-        .first_chunk::<CHAINS_PER_WINDOW>()?;
-    Some(core::array::from_fn(|i| B128::new(input[i])))
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+fn read_window(reader: &mut Reader<'_>) -> Option<[Node; WOTS_CHAINS]> {
+    let mut nodes = [Node::ZERO; WOTS_CHAINS];
+    let mut lane = 0;
+    while lane < WOTS_CHAINS {
+        nodes[lane] = Node::new(*reader.take()?);
+        lane += 1;
+    }
+    Some(nodes)
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn recover_window(
     address: &mut HashContext,
     addresses: &mut [HashContext; crate::hash::VERIFY_BATCH_WIDTH],
     digits: &[u8; WOTS_CHAINS],
-    offset: usize,
-    mut nodes: [B128; CHAINS_PER_WINDOW],
-) -> [B128; CHAINS_PER_WINDOW] {
+    mut nodes: [Node; WOTS_CHAINS],
+) -> [Node; WOTS_CHAINS] {
     use crate::hash::VERIFY_BATCH_WIDTH;
+    let mut chains = [0; VERIFY_BATCH_WIDTH];
+    let mut steps = [0; VERIFY_BATCH_WIDTH];
+    let mut can_carry = false;
+    let mut count = 0;
     let mut step = 0;
     while step < CHAIN_END {
-        let mut chains = [0; VERIFY_BATCH_WIDTH];
-        let mut count = 0;
         let mut chain = 0;
-        while chain < CHAINS_PER_WINDOW {
-            if digits[offset + chain] <= step {
+        while chain < WOTS_CHAINS {
+            if digits[chain] <= step {
                 chains[count] = chain;
+                steps[count] = step;
                 count += 1;
                 if count == VERIFY_BATCH_WIDTH {
-                    recover_group(addresses, &mut nodes, chains, offset, step);
+                    recover_group(addresses, &mut nodes, chains, steps);
                     count = 0;
+                    can_carry = true;
                 }
             }
             chain += 1;
         }
-        let mut tail = 0;
-        while tail < count {
-            let chain = chains[tail];
-            address.set_position((offset + chain) as u32, u32::from(step));
-            nodes[chain] = address.hash_node(&nodes[chain].0);
-            tail += 1;
+        // Active chains stay active. Once a step fills a group, its queued suffix
+        // is disjoint from the next step's prefix that completes that group.
+        if !can_carry || step + 1 == CHAIN_END {
+            let mut tail = 0;
+            while tail < count {
+                let chain = chains[tail];
+                address.set_position(chain as u32, u32::from(steps[tail]));
+                nodes[chain] = address.hash_node(&nodes[chain].0);
+                tail += 1;
+            }
+            count = 0;
         }
         step += 1;
     }
     nodes
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn recover_group(
     addresses: &mut [HashContext; crate::hash::VERIFY_BATCH_WIDTH],
-    nodes: &mut [B128; CHAINS_PER_WINDOW],
+    nodes: &mut [Node; WOTS_CHAINS],
     chains: [usize; crate::hash::VERIFY_BATCH_WIDTH],
-    offset: usize,
-    step: u8,
+    steps: [u8; crate::hash::VERIFY_BATCH_WIDTH],
 ) {
     let mut lane = 0;
     while lane < crate::hash::VERIFY_BATCH_WIDTH {
-        addresses[lane].set_position((offset + chains[lane]) as u32, u32::from(step));
+        addresses[lane].set_position(chains[lane] as u32, u32::from(steps[lane]));
         lane += 1;
     }
     let values = core::array::from_fn(|lane| nodes[chains[lane]]);
@@ -140,8 +139,8 @@ fn recover_group(
     }
 }
 
-fn codeword(code: &B128) -> Option<[u8; WOTS_CHAINS]> {
-    let digits = core::array::from_fn(|i| (code[i / 4] >> (6 - 2 * (i % 4))) & 3);
+fn codeword(code: &Node) -> Option<[u8; WOTS_CHAINS]> {
+    let digits = core::array::from_fn(|i| (code[i / 2] >> (4 - 4 * (i % 2))) & 15);
     let mut sum = 0u16;
     let mut i = 0;
     while i < WOTS_CHAINS {
@@ -155,7 +154,7 @@ fn codeword(code: &B128) -> Option<[u8; WOTS_CHAINS]> {
     }
 }
 
-fn walk_chain(address: &mut HashContext, chain: u32, start: u8, end: u8, mut node: B128) -> B128 {
+fn walk_chain(address: &mut HashContext, chain: u32, start: u8, end: u8, mut node: Node) -> Node {
     let mut step = start;
     while step < end {
         address.set_position(chain, u32::from(step));
@@ -167,7 +166,7 @@ fn walk_chain(address: &mut HashContext, chain: u32, start: u8, end: u8, mut nod
 
 fn find_encoding(
     address: &mut HashContext,
-    message: &B128,
+    message: &Node,
     counter_limit: u64,
 ) -> Option<(u32, [u8; WOTS_CHAINS])> {
     let mut counter = 0u64;
@@ -180,23 +179,54 @@ fn find_encoding(
     None
 }
 
-fn chain_start(address: &mut HashContext, seed: &B256, key_pair: u32, chain: u32) -> B128 {
+fn chain_secrets(address: &mut HashContext, seed: &B256, key_pair: u32) -> SecretReader {
     address.set_domain(WOTS_PRF, key_pair);
-    address.set_position(chain, 0);
-    let secret = address.derive_secret(seed);
+    address.set_position(0, 0);
+    let secrets = address.secrets(seed);
     address.set_domain(WOTS_CHAIN, key_pair);
-    secret
+    secrets
 }
 
-pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32) -> B128 {
+pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32) -> Node {
     address.set_domain(WOTS_PUBLIC_KEY, key_pair);
     let mut ends = address.accumulator();
-    let mut chain = 0;
-    while chain < WOTS_CHAINS {
-        let node = chain_start(address, seed, key_pair, chain as u32);
-        let node = walk_chain(address, chain as u32, 0, CHAIN_END, node);
-        ends.update(node);
-        chain += 1;
+    let mut secrets = chain_secrets(address, seed, key_pair);
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
+        use crate::hash::VERIFY_BATCH_WIDTH as WIDTH;
+        const { assert!(WOTS_CHAINS.is_multiple_of(WIDTH)) };
+        let mut addresses = core::array::from_fn(|_| address.clone());
+        let mut chain = 0;
+        while chain < WOTS_CHAINS {
+            let mut values = [Node::ZERO; WIDTH];
+            let mut lane = 0;
+            while lane < WIDTH {
+                values[lane] = Node::new(secrets.take());
+                lane += 1;
+            }
+            let mut step = 0;
+            while step < CHAIN_END {
+                let mut lane = 0;
+                while lane < WIDTH {
+                    addresses[lane].set_position((chain + lane) as u32, u32::from(step));
+                    lane += 1;
+                }
+                values = HashContext::hash_nodes(&mut addresses, values);
+                step += 1;
+            }
+            crate::hash::append_nodes(&mut ends, &values);
+            chain += WIDTH;
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    {
+        let mut chain = 0;
+        while chain < WOTS_CHAINS {
+            let node = Node::new(secrets.take());
+            let node = walk_chain(address, chain as u32, 0, CHAIN_END, node);
+            ends.update(node);
+            chain += 1;
+        }
     }
     truncate(ends.finalize())
 }
@@ -205,7 +235,7 @@ pub(crate) fn sign(
     address: &mut HashContext,
     seed: &B256,
     key_pair: u32,
-    message: &B128,
+    message: &Node,
     output: &mut [u8],
     counter_limit: u64,
 ) -> Option<()> {
@@ -213,9 +243,10 @@ pub(crate) fn sign(
     // The least admissible counter is required for deterministic signing.
     let (counter, digits) = find_encoding(address, message, counter_limit)?;
     output[..4].copy_from_slice(&counter.to_be_bytes());
+    let mut secrets = chain_secrets(address, seed, key_pair);
     let mut chain = 0;
     while chain < WOTS_CHAINS {
-        let node = chain_start(address, seed, key_pair, chain as u32);
+        let node = Node::new(secrets.take());
         let node = walk_chain(address, chain as u32, 0, digits[chain], node);
         output[4 + chain * NODE_BYTES..4 + (chain + 1) * NODE_BYTES]
             .copy_from_slice(node.as_slice());

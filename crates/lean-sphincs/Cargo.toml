@@ -12,12 +12,13 @@ categories = ["cryptography", "no-std"]
 
 [dependencies]
 alloy-primitives.workspace = true
+sha3.workspace = true
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 wide.workspace = true
 
 [dev-dependencies]
-serde.workspace = true
+reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 serde_json.workspace = true
 
 [features]

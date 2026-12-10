@@ -2,35 +2,28 @@
 
 mod common;
 
-use alloy_primitives::{B256, hex};
-use lean_sphincs::{SIGNATURE_BYTES, verify};
+use alloy_primitives::hex;
+use lean_sphincs::{Message, PublicKey, SIGNATURE_BYTES, verify};
 
 #[test]
-fn pinned_ethlib_vectors() {
-    let vectors = common::vectors();
-    assert_eq!(vectors.len(), 26);
-    for case in vectors {
-        let public_key = hex::decode(&case.public_key).unwrap();
-        let message = hex::decode(&case.message).unwrap();
-        let signature = hex::decode(&case.signature).unwrap();
-        if let (Ok(public_key), Ok(message)) = (
-            B256::try_from(public_key.as_slice()),
-            B256::try_from(message.as_slice()),
-        ) {
-            // EthLib uses null for malformed lengths; this API returns false.
-            assert_eq!(
-                verify(&public_key, &message, &signature),
-                case.expected.unwrap_or(false),
-                "{}",
-                case.name
-            );
-        } else {
-            assert_eq!(
-                case.expected, None,
-                "{} must reject malformed typed inputs",
-                case.name
-            );
-        }
+fn pinned_reference_vectors() {
+    let (key, message, signature) = common::known_answer();
+    assert!(verify(&key, &message, &signature));
+    let cases = include_str!("vectors/known_answer_rejects.hex");
+    assert_eq!(cases.lines().count(), 21);
+    for line in cases.lines() {
+        let (name, fields) = line.split_once(' ').unwrap();
+        let bytes = hex::decode(fields.replace(' ', "")).unwrap();
+        let (key, rest) = bytes.split_at(36);
+        let (message, signature) = rest.split_at(36);
+        assert!(
+            !verify(
+                &PublicKey::try_from(key).unwrap(),
+                &Message::try_from(message).unwrap(),
+                signature,
+            ),
+            "{name}"
+        );
     }
 }
 
@@ -51,7 +44,7 @@ fn every_signature_byte_is_authenticated() {
 #[test]
 fn every_key_and_message_byte_is_authenticated() {
     let (public_key, message, signature) = common::known_answer();
-    for offset in 0..32 {
+    for offset in 0..message.len() {
         let mut altered_key = public_key;
         altered_key[offset] ^= 1;
         assert!(
@@ -93,8 +86,8 @@ fn rejects_arbitrary_full_length_encodings_without_panicking() {
             state ^= state << 17;
             *byte = state as u8;
         }
-        let public_key = B256::repeat_byte(state as u8);
-        let message = B256::repeat_byte((state >> 8) as u8);
+        let public_key = PublicKey::repeat_byte(state as u8);
+        let message = Message::repeat_byte((state >> 8) as u8);
         assert!(!verify(&public_key, &message, &signature));
     }
 }

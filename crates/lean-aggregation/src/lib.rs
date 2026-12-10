@@ -35,7 +35,7 @@ mod aggregate;
 mod prover;
 
 pub use claims::Claims;
-pub use lean_sphincs::B256;
+pub use lean_sphincs::{B256, Message, PublicKey};
 
 #[cfg(feature = "std")]
 pub use aggregate::Aggregate;

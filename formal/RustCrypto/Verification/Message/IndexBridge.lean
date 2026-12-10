@@ -1,61 +1,30 @@
 module
-public import RustCrypto.Verification.Message.Bridge
+public import RustCrypto.Hash.AddressBridge
+public import RustCrypto.Fors.Digest
+public import Implementation.Algorithms
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.MessageHashBridge
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
 
-def rawTree (digest : Aeneas.Std.Array U8 34#usize) : Nat :=
-  (65536*(digest.val[30]!).val+256*(digest.val[31]!).val+(digest.val[32]!).val)%262144
+def rawTree (d : Aeneas.Std.Array U8 32#usize) : Nat :=
+  (65536*d.val[20]!.val + 256*d.val[21]!.val + d.val[22]!.val) % 2^23
 
-def rawLeaf (digest : Aeneas.Std.Array U8 34#usize) : Nat := (digest.val[33]!).val
+def rawLeaf (d : Aeneas.Std.Array U8 32#usize) : Nat := d.val[23]!.val % 32
 
-theorem tail_four (digest : Aeneas.Std.Array U8 34#usize) : digest.val.drop 30 =
-    [digest.val[30]!,digest.val[31]!,digest.val[32]!,digest.val[33]!] := by
-  have hl : digest.val.length = 34 := digest.property
-  apply List.ext_getElem
-  · simp only [List.length_drop,hl]
+/-- Three big-endian tree bytes and five leaf bits select the deployed 28-bit index. -/
+theorem digest_index_native (d : Aeneas.Std.Array U8 32#usize) :
+    (Implementation.digestFields (AddressBridge.native d).toList).1 = rawTree d * 32 + rawLeaf d := by
+  let bs := (AddressBridge.native d).toList
+  have len : bs.length = 32 := by simp [bs]
+  have bytes : (bs.drop 20).take 3 = [bs[20],bs[21],bs[22]] := by
+    rw [List.drop_eq_getElem_cons (show 20 < bs.length by omega),
+      List.drop_eq_getElem_cons (show 21 < bs.length by omega),
+      List.drop_eq_getElem_cons (show 22 < bs.length by omega)]
     rfl
-  · intro j hj hother
-    have hj4 : j < 4 := by simpa only [List.length_drop,hl] using hj
-    interval_cases j <;> simp (disch := omega) [getElem!_pos]
-
-theorem digest_tree_native (digest : Aeneas.Std.Array U8 34#usize) :
-    EthLib.Cryptography.Sphincs.digestTree (ForsDigest.nativeDigest digest) = rawTree digest := by
-  unfold EthLib.Cryptography.Sphincs.digestTree
-  rw [native_digest_list]
-  change EthLib.Base.ByteOrder.ofBE (((digest.val.map (fun b => UInt8.ofBitVec b.bv)).drop 30).take 3)%262144 = _
-  rw [←List.map_drop]
-  rw [tail_four]
-  simp only [List.map_cons,List.map_nil,List.take_succ_cons,List.take_zero]
-  simp only [EthLib.Base.ByteOrder.ofBE,EthLib.Base.ByteOrder.ofBE.go,EthLib.Base.ByteOrder.ofBE.horner,
-    List.foldl_cons,List.foldl_nil,UInt8.toNat_ofBitVec,Nat.shiftLeft_eq,Nat.zero_mul,Nat.mul_zero,Nat.zero_add]
-  unfold rawTree
-  simp only [U8.bv_toNat]
-  congr 1
+  change Sphincs.toNat ((bs.drop 20).take 3) % 2^23 * 32 + (bs.getD 23 0).toNat % 32 = _
+  rw [bytes]
+  simp [bs, Sphincs.toNat, rawTree, rawLeaf, AddressBridge.native_list, List.getD_eq_getElem?_getD,
+    getElem!_pos]
   omega
-
-theorem digest_leaf_native (digest : Aeneas.Std.Array U8 34#usize) :
-    EthLib.Cryptography.Sphincs.digestLeaf (ForsDigest.nativeDigest digest) = rawLeaf digest := by
-  unfold EthLib.Cryptography.Sphincs.digestLeaf
-  rw [native_digest_list]
-  have hd : digest.val.drop 33 = [digest.val[33]!] := by
-    have ht := congrArg (List.drop 3) (tail_four digest)
-    simpa [List.drop_drop] using ht
-  change EthLib.Base.ByteOrder.ofBE (((digest.val.map (fun b => UInt8.ofBitVec b.bv)).drop 33).take 1)%256 = _
-  rw [←List.map_drop]
-  rw [hd]
-  simp only [List.map_cons,List.map_nil,List.take_succ_cons,List.take_zero,
-    EthLib.Base.ByteOrder.ofBE,EthLib.Base.ByteOrder.ofBE.go,EthLib.Base.ByteOrder.ofBE.horner,
-    List.foldl_cons,List.foldl_nil,UInt8.toNat_ofBitVec,Nat.shiftLeft_eq,Nat.zero_mul,Nat.mul_zero,Nat.zero_add]
-  have hb : (digest.val[33]!).bv.toNat < 256 := by
-    simpa only [UScalar.val] using (show (digest.val[33]!).val < 256 by scalar_tac)
-  simpa only [rawLeaf,UScalar.val] using Nat.mod_eq_of_lt hb
-
-theorem digest_index_native (digest : Aeneas.Std.Array U8 34#usize) :
-    EthLib.Cryptography.Sphincs.digestIndex (ForsDigest.nativeDigest digest) = rawTree digest*256+rawLeaf digest := by
-  simp only [EthLib.Cryptography.Sphincs.digestIndex,digest_tree_native,digest_leaf_native,
-    EthLib.Cryptography.Sphincs.Constants.LOWER_HEIGHT]
 
 end RustCrypto.MessageHashBridge

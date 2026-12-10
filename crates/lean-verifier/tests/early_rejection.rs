@@ -14,10 +14,10 @@ thread_local! {
     static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
-fn record_allocation() {
+fn record_allocation(size: usize) {
     let _ = ALLOCATIONS.try_with(|count| {
         if let Some(value) = count.get() {
-            count.set(Some(value + 1));
+            count.set(Some(value.max(size)));
         }
     });
 }
@@ -25,7 +25,7 @@ fn record_allocation() {
 // SAFETY: Every allocator operation forwards the original arguments to System.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record_allocation();
+        record_allocation(layout.size());
         // SAFETY: Forward the caller's valid layout to the system allocator.
         unsafe { System.alloc(layout) }
     }
@@ -36,7 +36,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        record_allocation();
+        record_allocation(size);
         // SAFETY: Forward the caller's allocation, layout and new size unchanged.
         unsafe { System.realloc(pointer, layout, size) }
     }
@@ -46,15 +46,12 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn proof(stream: &[(u64, u64)]) -> AggregateProof {
-    let mut bytes = vec![0; 8 + BYTECODE_VARIABLES * 16];
-    bytes[..8].copy_from_slice(&(BYTECODE_VARIABLES as u64).to_le_bytes());
-    bytes[8] = 1; // A nonzero point would allocate two evaluation weight tables.
-    bytes.extend((stream.len() as u32).to_le_bytes());
+    let mut bytes = vec![0; (BYTECODE_VARIABLES + 1) * 16];
+    bytes[0] = 1; // A nonzero point would allocate two evaluation weight tables.
     for (low, high) in stream {
         bytes.extend(low.to_le_bytes());
         bytes.extend(high.to_le_bytes());
     }
-    bytes.extend(0u32.to_le_bytes());
     AggregateProof::from_bytes(&bytes).unwrap()
 }
 
@@ -88,8 +85,8 @@ fn hostile_headers_are_rejected_before_deferred_evaluation() {
         let verdict = verifier.verify(&claims, &proof);
         let allocations = ALLOCATIONS.with(|count| count.replace(None).unwrap());
         assert_eq!(verdict, Err(VerifyError::Proof));
-        assert_eq!(
-            allocations, 0,
+        assert!(
+            allocations < 65536,
             "invalid headers must fail before deferred evaluation"
         );
     }

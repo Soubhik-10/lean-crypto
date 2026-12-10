@@ -20,7 +20,7 @@ from previous runs. Generated corpora and crash artifacts stay out of Git.
 On Linux or another supported sanitizer environment:
 
     cargo +nightly-2026-10-20 install cargo-fuzz --version 0.13.2 --locked
-    python3 scripts/seed_fuzz.py
+    sh scripts/seed_fuzz.sh
     cargo +nightly-2026-10-20 fuzz run verify_wire fuzz/corpus/verify_wire -- -max_total_time=600 -max_len=7805 -timeout=120 -print_final_stats=1
     cargo +nightly-2026-10-20 fuzz run mutate_valid fuzz/corpus/mutate_valid -- -max_total_time=600 -max_len=257 -timeout=120 -print_final_stats=1
     cargo +nightly-2026-10-20 fuzz run sign_differential fuzz/corpus/sign_differential -- -max_total_time=600 -max_len=64 -timeout=120 -print_final_stats=1

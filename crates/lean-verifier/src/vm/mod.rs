@@ -1,58 +1,58 @@
 //! Reference-derived checked execution verification with `no_std` and `alloc`.
 //!
-//! Protocol order and constants follow the pinned executable verifier and its
-//! Lean transcription. Prover reporting, unchecked replay and the standalone
+//! Kept close enough to the Lean transcription (`formal/Statement/Verifier/`, a file per file of this crate, its constants in `formal/Statement/LeanVmVerifier.lean`) to read side by side: the same functions, in the same order, with the same constants.
+//!
+//! What the transcription has no counterpart for sits in modules of its own: the prepared [`Bytecode`] and what the statement of an aggregate adds, [`da`].
+//!
+//! The port retains checked execution verification. Prover replay and the standalone
 //! Keccak-component proof entry point are omitted.
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
 mod bus;
 mod bytecode;
-pub(crate) mod da;
+pub mod da;
 mod field;
 mod hash;
-pub(crate) mod keccak;
-pub(crate) mod layout;
-pub(crate) mod merkle;
+pub mod keccak;
+pub mod layout;
+mod merkle;
 mod multilinear;
 mod ring_switch;
 mod transcript;
 mod whir;
-mod wire;
 
 pub(crate) use bytecode::Bytecode;
-pub(crate) use field::{E, K};
+pub use field::{E, K};
 pub(crate) use layout::{MAX_STACKED_LOG, MIN_STACKED_LOG};
-pub(crate) use transcript::{Proof, grinding_bits};
-pub(crate) use whir::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE, OOD_GRINDING_BITS};
+pub(crate) use transcript::{Read, grinding_bits};
+pub use whir::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE, OOD_GRINDING_BITS};
 
-pub(crate) use hash::Digest;
+// What the provers and the aggregation's guest constants and witness read of the protocol.
+pub use hash::Digest;
 
 use bus::{ColumnClaim, N_TREES, table_sumcheck, verify_bus_balance};
-use field::{ZERO, powers};
-use hash::STATE_LANES;
-use keccak::verify_keccak;
+use core::ops::Range;
+use field::powers;
+use keccak::{INPUT_WORDS, OUTPUT_WORDS, PREV_WORDS, output_weights, verify_keccak};
 use layout::{
-    GLOBAL_COLUMN_BASES, KECCAK_OUT, MEMORY_0, MEMORY_1, N_TABLES, OP_KECCAK, QKECCAK, build_layout,
+    GLOBAL_COLUMN_BASES, KECCAK_INW, KECCAK_OUT, KECCAK_PREV, MEMORY_0, MEMORY_1, N_TABLES,
+    OP_KECCAK, QKECCAK, build_layout,
 };
-use multilinear::{dot, eq_eval, multilinear_eval};
+use multilinear::{dot, eq_eval, eq_kernel, multilinear_eval, next_eval};
 use ring_switch::ring_switch;
-use transcript::Transcript;
+use transcript::{Transcript, sumcheck};
 use whir::verify_whir;
 
 /// Why a proof was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VerifierError {
+pub enum VerifierError {
     MultilinearSize,
     NotPowerOfTwo,
-    StreamExhausted,
+    ProofExhausted,
     GrindingNonce,
-    MerkleOpeningMissing,
-    MerkleOpeningShape,
-    MerkleOpeningPosition,
     MerkleRootMismatch,
-    StreamNotConsumed,
-    MerkleNotConsumed,
+    ProofNotConsumed,
     /// The GKR layer whose children do not match its sumcheck.
     GkrLayer(usize),
     BusCountZero,
@@ -68,8 +68,7 @@ pub(crate) enum VerifierError {
     WhirNoTerminalLevel,
     KeccakProduct,
     KeccakLayer,
-    KeccakOutputOpening,
-    KeccakInputOpening,
+    KeccakOpening,
     AnnouncedHighLimb,
     PcsInverseRate,
     CommittedSize,
@@ -82,14 +81,10 @@ impl core::fmt::Display for VerifierError {
         let message = match self {
             Self::MultilinearSize => "multilinear table has the wrong size",
             Self::NotPowerOfTwo => "expected a power of two",
-            Self::StreamExhausted => "proof stream exhausted",
+            Self::ProofExhausted => "proof too short",
             Self::GrindingNonce => "invalid grinding nonce",
-            Self::MerkleOpeningMissing => "Merkle opening missing",
-            Self::MerkleOpeningShape => "Merkle opening has the wrong shape",
-            Self::MerkleOpeningPosition => "Merkle opening at the wrong position",
             Self::MerkleRootMismatch => "Merkle root mismatch",
-            Self::StreamNotConsumed => "proof stream not fully consumed",
-            Self::MerkleNotConsumed => "Merkle openings not fully consumed",
+            Self::ProofNotConsumed => "proof longer than the protocol reads",
             Self::GkrLayer(layer) => {
                 return write!(f, "GKR layer {layer}: children do not match the sumcheck");
             }
@@ -106,8 +101,7 @@ impl core::fmt::Display for VerifierError {
             Self::WhirNoTerminalLevel => "WHIR verification ended without a terminal level",
             Self::KeccakProduct => "Keccak product polynomial does not carry the claim",
             Self::KeccakLayer => "Keccak layer evaluations do not match the sumcheck",
-            Self::KeccakOutputOpening => "Keccak output opening ends on the wrong value",
-            Self::KeccakInputOpening => "Keccak input opening ends on the wrong value",
+            Self::KeccakOpening => "Keccak opening ends on the wrong value",
             Self::AnnouncedHighLimb => "announced size has a nonzero high limb",
             Self::PcsInverseRate => "invalid PCS inverse rate",
             Self::CommittedSize => "committed size outside the PCS window",
@@ -125,8 +119,8 @@ fn require(condition: bool, error: VerifierError) -> Result<(), VerifierError> {
 }
 
 /// The stacked opening's batching is accounted for up to this many claims, the ring-switched one included. The count
-/// follows from the announced shape, and is checked before opening, like the committed size.
-pub(crate) const MAX_STACKED_CLAIMS: usize = 512;
+/// follows from the announced shape, so a replay checks it too, like the committed size.
+pub const MAX_STACKED_CLAIMS: usize = 512;
 
 /// The weight a claim puts on the stack, and the value it claims for it.
 type StackClaim<'a> = (Box<dyn Fn(&[E]) -> E + 'a>, E);
@@ -140,6 +134,7 @@ fn verify_stacked_opening(
     transcript: &mut Transcript,
     root: Digest,
     stack_log: usize,
+    lanes: usize,
     log_inv_rate: usize,
     claims: &[StackClaim],
 ) -> Result<(), VerifierError> {
@@ -157,6 +152,7 @@ fn verify_stacked_opening(
     verify_whir(
         transcript,
         stack_log,
+        lanes,
         log_inv_rate,
         target,
         root,
@@ -177,41 +173,92 @@ fn read_ood(
     Ok((Box::new(move |x| eq_eval(&z, x)), value))
 }
 
-/// Allocation-free screening before statement hashing and deferred evaluation.
-/// These are necessary conditions only; the complete transcript checks still run.
-pub(crate) fn preflight(bytecode: &Bytecode, proof: &Proof) -> Result<(), VerifierError> {
-    let announced = proof
-        .stream
-        .get(..2 + N_TABLES)
-        .ok_or(VerifierError::StreamExhausted)?;
-    require(
-        announced.iter().all(|value| value.c1 == 0),
-        VerifierError::AnnouncedHighLimb,
-    )?;
-    let table_rows: [u64; N_TABLES] = core::array::from_fn(|i| announced[1 + i].c0);
-    layout::validate_announced_sizes(bytecode, announced[0].c0, &table_rows)?;
-    require(
-        (MIN_LOG_INV_RATE as u64..=MAX_LOG_INV_RATE as u64).contains(&announced[1 + N_TABLES].c0),
-        VerifierError::PcsInverseRate,
-    )?;
-    require(
-        !proof.merkle_openings.is_empty(),
-        VerifierError::MerkleOpeningMissing,
-    )
+/// What a walk of the proof leaves behind, for a prover that proves this verification in turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    /// The announced sizes: the memory's log size and each table's row count.
+    pub log_memory: usize,
+    pub table_rows: Vec<u64>,
+    pub log_inv_rate: usize,
+    /// Where the bus's bytecode sumcheck leaves the stacked bytecode, `(zeta_low, r)`. Its value there is the claim an aggregate defers.
+    pub bytecode_point: Vec<E>,
+    /// The positions of the scalars the Keccak reduction reads, in [`Read::scalars`].
+    pub keccak_scalars: Range<usize>,
+    /// What the walk read of the proof.
+    pub read: Read,
 }
 
 /// Verify that `proof` shows an execution of `bytecode` (the stacked bytecode multilinear) on the 256-bit `public_input`.
-pub(crate) fn verify_execution(
+pub fn verify_execution(
     bytecode: &Bytecode,
     public_input: &[u8; 32],
-    proof: &Proof,
-) -> Result<(), VerifierError> {
-    walk(bytecode, public_input, proof)
+    proof: &[u8],
+) -> Result<Summary, VerifierError> {
+    walk(bytecode, public_input, proof, true)
 }
 
-fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &Proof) -> Result<(), VerifierError> {
+/// Variables of the word index the shift sumcheck batches its claims with: the output words at 0, the input words
+/// from [`SHIFT_INPUT_BASE`], the previous row's words from [`SHIFT_PREV_BASE`].
+pub const SHIFT_WORD_BITS: usize = 7;
+pub const SHIFT_INPUT_BASE: usize = 48;
+pub const SHIFT_PREV_BASE: usize = 96;
+const _: () = assert!(
+    OUTPUT_WORDS <= SHIFT_INPUT_BASE
+        && SHIFT_INPUT_BASE + INPUT_WORDS <= SHIFT_PREV_BASE
+        && SHIFT_PREV_BASE + PREV_WORDS.len() <= 1 << SHIFT_WORD_BITS
+);
+
+/// The KECCAK table's claims at its point `tau` on the output words, `out`, the input words, `input`, and the previous
+/// row's words, `prev`, become one claim on the output words and one on the input words at a fresh point: what the
+/// Keccak reduction takes.
+///
+/// `prev(r) = out(r - 1)`, zero at row 0, so `prev(tau) = sum_r next(r, tau) out(r)`, `next` the successor multilinear.
+/// An `eq` table `e` over [`SHIFT_WORD_BITS`] challenges batches the claims, degree 7 in them. A sumcheck over the row
+/// binds `sum_r eq(tau, r) O(r) + next(r, tau) P(r)`, `O` and `P` the two weighted sums of words, degree 2 a round. It
+/// ends at `rho` on `eq(tau, rho) (sum_w e_w out_w(rho) + I) + next(rho, tau) sum_p e_p out_(w(p))(rho)`, where the
+/// prover sends `I = sum_v e_v in_v(rho)`: what is left is linear in the output words.
+fn verify_shift(
+    transcript: &mut Transcript,
+    tau: &[E],
+    out: &[E],
+    input: &[E],
+    prev: &[E],
+) -> Result<ShiftClaims, VerifierError> {
+    let weights = eq_kernel(&transcript.samples(SHIFT_WORD_BITS));
+    let (w_in, w_prev) = (&weights[SHIFT_INPUT_BASE..], &weights[SHIFT_PREV_BASE..]);
+    let claim = dot(&weights[..OUTPUT_WORDS], out)
+        + dot(&w_in[..INPUT_WORDS], input)
+        + dot(&w_prev[..PREV_WORDS.len()], prev);
+    let (point, value) = sumcheck(transcript, claim, 3, &vec![None; tau.len()])?;
+    let input_value = transcript.next_scalar()?;
+    let (eq, next) = (eq_eval(tau, &point), next_eval(&point, tau));
+    let mut words: Vec<E> = weights[..OUTPUT_WORDS].iter().map(|&e| eq * e).collect();
+    for (&w, &e) in PREV_WORDS.iter().zip(w_prev) {
+        words[w] += next * e;
+    }
+    Ok(ShiftClaims {
+        output: (output_weights(&words), value + eq * input_value),
+        inputs: (w_in[..INPUT_WORDS].to_vec(), input_value),
+        point,
+    })
+}
+
+/// The shift sumcheck's two claims at `point`: the output's, a weight per bit and its value, and the input words', a
+/// weight per word and its value.
+struct ShiftClaims {
+    point: Vec<E>,
+    output: (Vec<E>, E),
+    inputs: (Vec<E>, E),
+}
+
+fn walk(
+    bytecode: &Bytecode,
+    public_input: &[u8; 32],
+    proof: &[u8],
+    checked: bool,
+) -> Result<Summary, VerifierError> {
     let public_input = Digest(*public_input);
-    let mut transcript = Transcript::new(proof, bytecode.fiat_shamir_iv, public_input);
+    let mut transcript = Transcript::new(proof, bytecode.fiat_shamir_iv, public_input, checked);
 
     // 1] memory log-size, table row counts, and log-inv-rate in WHIR
     let announced = transcript.next_scalars(2 + N_TABLES)?;
@@ -244,7 +291,7 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &Proof) -> Result<(
     // a degree-2 claim per tree.
     let bus = verify_bus_balance(&layout, &mut transcript)?;
 
-    // 4] One batched (back-loaded) "table sumcheck" over all six tables, at the bus point, proving the target the
+    // 4] One batched (back-loaded) "table sumcheck" over every table, at the bus point, proving the target the
     // trees' leaf claims derive and that constraints vanish. Every table takes a disjoint range of xi powers for its
     // constraints, then one power per bus tree, shared by every table. The batch is degree n_powers - 1 in xi.
     let n_constraints: usize = layout
@@ -287,7 +334,7 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &Proof) -> Result<(
     let public_challenge = transcript.sample();
     let (first, second) = public_input.halves();
     let mut public_point = vec![
-        ZERO;
+        E::ZERO;
         layout.placements[MEMORY_0]
             .expect("memory is committed")
             .variables
@@ -302,133 +349,61 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &Proof) -> Result<(
         });
     }
 
-    // 6] KECCAK validity, by GKR over the rounds. The table's claims on its output lanes are the reduction's claim on
-    // the permutation's output: they leave the batch, their columns having no placement.
+    // 6] KECCAK validity. The table's claims on its output, input and previous words become a claim on the output and
+    // one on the input words at a fresh point (`verify_shift`), which the reduction takes: they leave the batch, their
+    // columns having no placement.
     let (point, values) = &evaluations[OP_KECCAK];
-    let openings = verify_keccak(
+    let keccak_start = transcript.scalars_read();
+    let shift = verify_shift(
+        &mut transcript,
+        point,
+        &values[KECCAK_OUT..KECCAK_OUT + OUTPUT_WORDS],
+        &values[KECCAK_INW..KECCAK_INW + INPUT_WORDS],
+        &values[KECCAK_PREV..KECCAK_PREV + PREV_WORDS.len()],
+    )?;
+    let (output, inputs) = (&shift.output, &shift.inputs);
+    let (opening, slices) = verify_keccak(
         &mut transcript,
         layout.keccak,
-        point,
-        &values[KECCAK_OUT..KECCAK_OUT + STATE_LANES],
+        &shift.point,
+        (&output.0, output.1),
+        (&inputs.0, inputs.1),
     )?;
-    if let Some((point, value)) = openings.outputs {
-        claims.push(ColumnClaim {
-            column: QKECCAK,
-            point,
-            value,
-        });
-    }
+    let keccak_scalars = keccak_start..transcript.scalars_read();
 
-    // 7] Ring-switching
-    let (point, slices) = openings.inputs;
-    let (ringswitch_target, ringswitch_weight) = ring_switch(point, &slices, &mut transcript)?;
-    // That claim is supported on q_keccak's region of the stack, so its weight carries the
-    // placement's selector, and it leads the batch, taking the first power.
+    // 7] Ring-switching: the opening's slices. Its claim is supported on q_keccak's region of the stack, so its weight
+    // carries the placement's selector, and it leads the batch, taking the first power.
     let qkeccak = layout.placements[QKECCAK].expect("q_keccak is committed");
-    let ringswitch: StackClaim = (
-        Box::new(move |x| qkeccak.eq_above(x) * ringswitch_weight(&x[..qkeccak.variables])),
-        ringswitch_target,
-    );
-    let mut stack_claims = vec![ringswitch];
+    let (target, weight) = ring_switch(opening, &slices, &mut transcript)?;
+    let mut stack_claims: Vec<StackClaim> = vec![(
+        Box::new(move |x| qkeccak.eq_above(x) * weight(&x[..qkeccak.variables])),
+        target,
+    )];
     stack_claims.extend(claims.iter().filter_map(|claim| claim.on_stack(&layout)));
     stack_claims.push(ood);
     verify_stacked_opening(
         &mut transcript,
         root,
         layout.stack_log,
+        layout.stack_lanes,
         log_inverse_rate as usize,
         &stack_claims,
     )?;
-    transcript.finish()?;
-    Ok(())
-}
 
-#[cfg(test)]
-mod preflight_tests {
-    use super::*;
-
-    fn inputs() -> (Bytecode, Proof) {
-        let mut program = [0; 16];
-        program[3] = 1 << layout::OP_XOR;
-        let bytecode = Bytecode::new(&program, None).unwrap();
-        let mut stream = vec![ZERO; 2 + N_TABLES];
-        stream[0] = E::new(1, 0);
-        stream[1 + N_TABLES] = E::new(1, 0);
-        let proof = Proof {
-            stream,
-            merkle_openings: vec![vec![]],
-            merkle_roots: vec![None],
-        };
-        (bytecode, proof)
+    // 8] The bus's bytecode claim, last: a pass over the bytecode.
+    if transcript.checked() {
+        require(
+            layout.bytecode.evaluate(&bus.bytecode_point)? == bus.bytecode_value,
+            VerifierError::BytecodeValue,
+        )?;
     }
-
-    #[test]
-    fn preflight_rejects_missing_stream_and_openings() {
-        let (bytecode, proof) = inputs();
-        assert_eq!(preflight(&bytecode, &proof), Ok(()));
-        for length in 0..2 + N_TABLES {
-            let mut changed = proof.clone();
-            changed.stream.truncate(length);
-            assert_eq!(
-                preflight(&bytecode, &changed),
-                Err(VerifierError::StreamExhausted)
-            );
-        }
-        let mut changed = proof;
-        changed.merkle_openings.clear();
-        assert_eq!(
-            preflight(&bytecode, &changed),
-            Err(VerifierError::MerkleOpeningMissing)
-        );
-    }
-
-    #[test]
-    fn preflight_bounds_every_announced_header_field() {
-        let (bytecode, proof) = inputs();
-        for i in 0..2 + N_TABLES {
-            let mut changed = proof.clone();
-            changed.stream[i].c1 = 1;
-            assert_eq!(
-                preflight(&bytecode, &changed),
-                Err(VerifierError::AnnouncedHighLimb)
-            );
-        }
-        for memory in [0, 31, u64::MAX] {
-            let mut changed = proof.clone();
-            changed.stream[0].c0 = memory;
-            assert_eq!(
-                preflight(&bytecode, &changed),
-                Err(VerifierError::AnnouncedTableSizes)
-            );
-        }
-        for i in 1..=N_TABLES {
-            for rows in [(1 << 30) + 1, u64::MAX] {
-                let mut changed = proof.clone();
-                changed.stream[i].c0 = rows;
-                assert_eq!(
-                    preflight(&bytecode, &changed),
-                    Err(VerifierError::AnnouncedTableSizes)
-                );
-            }
-        }
-        for rate in [0, 5, u64::MAX] {
-            let mut changed = proof.clone();
-            changed.stream[1 + N_TABLES].c0 = rate;
-            assert_eq!(
-                preflight(&bytecode, &changed),
-                Err(VerifierError::PcsInverseRate)
-            );
-        }
-        for memory in [1, 30] {
-            for rate in 1..=4 {
-                let mut changed = proof.clone();
-                changed.stream[0].c0 = memory;
-                changed.stream[1 + N_TABLES].c0 = rate;
-                for field in &mut changed.stream[1..=N_TABLES] {
-                    field.c0 = 1 << 30;
-                }
-                assert_eq!(preflight(&bytecode, &changed), Ok(()));
-            }
-        }
-    }
+    let read = transcript.finish()?;
+    Ok(Summary {
+        log_memory: layout.log_memory,
+        table_rows,
+        log_inv_rate: log_inverse_rate as usize,
+        bytecode_point: bus.bytecode_point,
+        keccak_scalars,
+        read,
+    })
 }

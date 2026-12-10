@@ -4,15 +4,15 @@
 //! normalized subspace polynomial of degree `2^j` (doc/leanvm annex D). The guest builds `L` from `z`; the verifier
 //! derives `z` from the root here, outside the SNARK.
 
-use crate::vm::field::E;
-use crate::vm::hash::{Digest, keccak_hash};
-use crate::vm::merkle::hash_pair;
-use crate::vm::transcript::{Sponge, grinding_bits};
+use super::field::E;
+use super::hash::{Digest, keccak_hash};
+use super::merkle::hash_pair;
+use super::transcript::{Sponge, grinding_bits};
 
 const LABEL: &[u8] = b"leanDA/rs-membership/v1";
 
 /// `log2(k)`, `k` the blob's symbols.
-pub(crate) const LOG_BLOB_SYMBOLS: usize = 13;
+pub const LOG_BLOB_SYMBOLS: usize = 13;
 
 /// A non-codeword passes for at most `k - 1` values of `z`: the error numerator the grind is for.
 const MEMBERSHIP_GRINDING_BITS: u32 = grinding_bits((1 << LOG_BLOB_SYMBOLS) - 1);
@@ -22,7 +22,7 @@ const MEMBERSHIP_GRINDING_BITS: u32 = grinding_bits((1 << LOG_BLOB_SYMBOLS) - 1)
 ///
 /// The nonce search is the grind: anyone trying roots for a bad `z` pays `2^MEMBERSHIP_GRINDING_BITS` permutations a
 /// root, and so does the verifier, about that many per blob root.
-pub(crate) fn membership_challenge(root: &[u8; 32]) -> E {
+pub fn membership_challenge(root: &[u8; 32]) -> E {
     let sponge = Sponge::new(keccak_hash(LABEL), Digest(*root));
     let mask = (1u64 << MEMBERSHIP_GRINDING_BITS) - 1;
     (0..)
@@ -35,7 +35,7 @@ pub(crate) fn membership_challenge(root: &[u8; 32]) -> E {
 
 /// What the statement of an aggregate carries for its DA root: `H(root ‖ z)`, `z` as its two little-endian limbs
 /// and two zero words, or zeros without a root.
-pub(crate) fn digest(root: Option<[u8; 32]>) -> [u8; 32] {
+pub fn digest(root: Option<[u8; 32]>) -> [u8; 32] {
     root.map_or([0; 32], |root| {
         let z = membership_challenge(&root);
         hash_pair(
