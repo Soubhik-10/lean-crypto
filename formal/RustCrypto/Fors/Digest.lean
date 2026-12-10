@@ -1,6 +1,6 @@
 module
 public import RustCrypto.Fors.Positions
-public import EthLib.Cryptography.Sphincs.Digest
+public import Mathlib.Tactic.IntervalCases
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsDigest
@@ -30,14 +30,14 @@ theorem field24_val (a b c : U8) :
   simp only [lift,WP.spec_ok]
   exact field24_val a b c
 
-def selected (digest : Aeneas.Std.Array U8 34#usize) (kappa : Nat) : Nat :=
+def selected (digest : Aeneas.Std.Array U8 39#usize) (kappa : Nat) : Nat :=
   let bit := kappa*10
   let offset := bit/8
   ((65536*(digest.val[offset]!).val+256*(digest.val[offset+1]!).val+(digest.val[offset+2]!).val)
     >>> (14-bit%8)) % 1024
 
-@[step] theorem leaf_position_spec (digest : Aeneas.Std.Array U8 34#usize) (kappa : Usize)
-    (hkappa : kappa.val < 24) :
+@[step] theorem leaf_position_spec (digest : Aeneas.Std.Array U8 39#usize) (kappa : Usize)
+    (hkappa : kappa.val < 28) :
     lean_sphincs.fors.leaf_position digest kappa ⦃ out =>
       out.val = kappa.val*1024+selected digest kappa.val ⦄ := by
   unfold lean_sphincs.fors.leaf_position

@@ -1,6 +1,7 @@
 module
 public import RustCrypto.Hash.Core
 public import Statement.LeanSphincs
+public import Common.Codec
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.AddressBridge
@@ -10,6 +11,13 @@ def native {n : Usize} (values : Aeneas.Std.Array U8 n) : Vector UInt8 n.val :=
 
 @[simp] theorem native_list {n : Usize} (values : Aeneas.Std.Array U8 n) :
     (native values).toList = values.val.map (fun b => UInt8.ofBitVec b.bv) := by rfl
+
+def asBits {n : Usize} (value : Aeneas.Std.Array U8 n) : BitVec (8*n.val) :=
+  HashSig.ofLittleEndianBytes n.val (native value).toList
+
+@[simp] theorem asBits_bytes {n : Usize} (value : Aeneas.Std.Array U8 n) :
+    HashSig.littleEndianBytes n.val (asBits value) = (native value).toList :=
+  HashSig.littleEndianBytes_ofLittleEndianBytes (by simp)
 
 private theorem be32 (x : U32) :
     (native (core.num.U32.to_be_bytes x)).toList = HashSig.bigEndianBytes 4 x.bv := by

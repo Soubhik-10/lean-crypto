@@ -1,47 +1,37 @@
 module
-public import RustCrypto.Wots.Signing.Full
+public import RustCrypto.Hash.TweakableBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.TweakableBridge
-open RustCrypto.WotsChain RustCrypto.AddressBridge
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+open RustCrypto.AddressBridge
 
-def parentPayload (value sibling : Node) (right : Bool) : ByteArray :=
-  if right then EthLib.Base.packBytes (nativeNode sibling) ++ EthLib.Base.packBytes (nativeNode value)
-  else EthLib.Base.packBytes (nativeNode value) ++ EthLib.Base.packBytes (nativeNode sibling)
+theorem parent_input_layout (address : lean_sphincs.hash.HashContext) (value sibling : Aeneas.Std.Array U8 18#usize)
+    (right : Bool) :
+    ((address.val.setSlice! 40 (if right then sibling.val else value.val)).setSlice!
+      58 (if right then value.val else sibling.val)) =
+      address.val.take 40 ++ (if right then sibling.val else value.val) ++ (if right then value.val else sibling.val) := by
+  cases right <;> simp [List.setSlice!, List.take_append, List.append_assoc, List.take_of_length_le]
 
-theorem parent_input_layout (address : Address) (value sibling : Node) (right : Bool) :
-    ((address.val.setSlice! 48 (if right then sibling.val else value.val)).setSlice!
-      64 (if right then value.val else sibling.val)) =
-      address.val.take 48 ++ (if right then sibling.val else value.val) ++
-        (if right then value.val else sibling.val) := by
-  cases right <;> simp [List.setSlice!,List.take_append,List.append_assoc,List.take_of_length_le]
-
-theorem parent_preimage (address : Address) (value sibling : Node) (right : Bool)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
-    RustCrypto.bytes (address.val.take 48 ++ (if right then sibling.val else value.val) ++
-      (if right then value.val else sibling.val)) =
-      EthLib.Cryptography.Sphincs.thInput seed adrs (parentPayload value sibling right) := by
-  cases right <;> apply ByteArray.ext <;> apply _root_.Array.toList_inj.1 <;>
-    simp_all [parentPayload,EthLib.Cryptography.Sphincs.thInput,EthLib.Base.packBytes,
-      source_bytes_list,nativeNode,Vector.toList,List.map_append,List.append_assoc]
-
-/-- Actual source parent hashing equals the canonical addressed hash in either sibling order. -/
-@[step] theorem hash_parent_ethlib_spec (address : Address) (value sibling : Node) (right : Bool)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
+/-- The translated Merkle step hashes the ordered children at the release address. -/
+@[step] theorem hash_parent_statement_spec (address : lean_sphincs.hash.HashContext) (value sibling : Aeneas.Std.Array U8 18#usize)
+    (right : Bool) (seed : Sphincs.PublicParameter) (adr : Sphincs.Address)
+    (hprefix : (address.val.take 40).map (fun b => UInt8.ofBitVec b.bv) =
+      HashSig.littleEndianBytes 18 seed ++ adr.toBytes) :
     lean_sphincs.hash.HashContext.hash_parent address value sibling right ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId seed adrs
-        (parentPayload value sibling right) ∧ out.2.val.take 48 = address.val.take 48 ⦄ := by
+      nativeNode out.1 = Sphincs.Verification.addressedHash (m := Id) LeanVM.Semantics.keccakF1600 seed adr
+        (if right then Sphincs.nodePayload (nativeNode sibling) (nativeNode value)
+         else Sphincs.nodePayload (nativeNode value) (nativeNode sibling)) ∧
+        out.2.val.take 40 = address.val.take 40 ⦄ := by
   apply WP.spec_mono (RustCrypto.hash_parent_spec address value sibling right)
-  rintro ⟨result,next⟩ ⟨hout,hnext⟩
+  rintro ⟨node,next⟩ ⟨hout,hnext⟩
+  rw [parent_input_layout] at hout hnext
   constructor
-  · apply Vector.toList_inj.1
-    rw [native_node_list,hout,parent_input_layout,List.map_take,ByteBridge.digest_native,
-      th_pure_list,parent_preimage address value sibling right seed adrs hprefix]
-  · rw [hnext,parent_input_layout]
-    cases right <;> simp
+  · have hb (x : Aeneas.Std.Array U8 18#usize) : HashSig.littleEndianBytes 18 (nativeNode x) = (native x).toList := asBits_bytes x
+    change HashSig.ofLittleEndianBytes 18 (native node).toList = _
+    rw [native_list, hout, truncated_digest]
+    cases right <;>
+      simp only [Bool.false_eq_true, ite_false, ite_true, List.map_append, hprefix, Sphincs.Verification.addressedHash,
+        Sphincs.addressedHashInput, Sphincs.nodePayload, hb, native_list, List.append_assoc, Bind.bind, Pure.pure] <;> rfl
+  · simp [hnext]
 
 end RustCrypto.TweakableBridge

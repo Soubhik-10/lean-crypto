@@ -23,13 +23,19 @@ def prepare(offline=False):
         prepare_modules(pin["repository"], source, offline)
 
 
-def prepare_modules(repository, pin, offline):
+    proof_cache = ROOT / "formal/.cache/ethlib-proofs"
+    prepare_modules(pin["repository"], {"revision": pin["revision"], "files": pin["proof_files"]}, offline, proof_cache)
+    prepare_modules("Verified-zkEVM/PolyFun", pin["polyfun"], offline, proof_cache)
+
+
+def prepare_modules(repository, pin, offline, cache=None):
     if not re.fullmatch(r"[0-9a-f]{40}", pin["revision"]):
         raise ValueError("invalid EthLib revision")
-    cache = ROOT / "formal/.cache/ethlib-models"
+    cache = cache or ROOT / "formal/.cache/ethlib-models"
+    namespace = repository.split("/")[-1] + "/"
     for name, expected in pin["files"].items():
         path = Path(name)
-        if path.is_absolute() or ".." in path.parts or not name.startswith("EthLib/") or path.suffix != ".lean":
+        if path.is_absolute() or ".." in path.parts or not name.startswith(namespace) or path.suffix != ".lean":
             raise ValueError("unexpected specification path: " + name)
         if not re.fullmatch(r"[0-9a-f]{64}", expected):
             raise ValueError("invalid specification digest: " + name)
@@ -47,7 +53,7 @@ def prepare_modules(repository, pin, offline):
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             target.write_bytes(data)
-    print("Verified", len(pin["files"]), "unchanged EthLib modules at", pin["revision"])
+    print("Verified", len(pin["files"]), "unchanged", repository, "modules at", pin["revision"])
 
 
 if __name__ == "__main__":

@@ -8,13 +8,13 @@ set_option maxHeartbeats 2000000
 
 def parentBytes (address : Address) (value sibling : Node) (position : U32) : List U8 :=
   let right := (position &&& 1#u32) != 0#u32
-  (address.val.setSlice! 48 (if right then sibling.val else value.val)).setSlice!
-    64 (if right then value.val else sibling.val)
+  (address.val.setSlice! 40 (if right then sibling.val else value.val)).setSlice!
+    58 (if right then value.val else sibling.val)
 
 @[step] theorem parent_body_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (values siblings : Aeneas.Std.Array Node 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize)
-    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 80#usize) 2#usize)
+    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 76#usize) 2#usize)
     (lane : Usize) (hlane : lane.val < 2) :
     lean_sphincs.hash.HashContext.hash_parents_loop.body values siblings positions addresses inputs lane ⦃ result =>
       match result with
@@ -68,7 +68,7 @@ def parentBytes (address : Address) (value sibling : Node) (position : U32) : Li
 @[step] theorem parent_loop_spec (original addresses : Aeneas.Std.Array Address 2#usize)
     (values siblings : Aeneas.Std.Array Node 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize)
-    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 80#usize) 2#usize)
+    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 76#usize) 2#usize)
     (lane : Usize) (hlane : lane.val ≤ 2)
     (ha : ∀ j < 2, (addresses[j]!).val = if j < lane.val then
       parentBytes (original[j]!) (values[j]!) (siblings[j]!) (positions[j]!) else (original[j]!).val)
@@ -80,9 +80,9 @@ def parentBytes (address : Address) (value sibling : Node) (position : U32) : Li
   unfold lean_sphincs.hash.HashContext.hash_parents_loop
   apply loop.spec_decr_nat
     (fun state : Aeneas.Std.Array Address 2#usize ×
-      Aeneas.Std.Array (Aeneas.Std.Array U8 80#usize) 2#usize × Usize => 2-state.2.2.val)
+      Aeneas.Std.Array (Aeneas.Std.Array U8 76#usize) 2#usize × Usize => 2-state.2.2.val)
     (fun state : Aeneas.Std.Array Address 2#usize ×
-      Aeneas.Std.Array (Aeneas.Std.Array U8 80#usize) 2#usize × Usize =>
+      Aeneas.Std.Array (Aeneas.Std.Array U8 76#usize) 2#usize × Usize =>
       state.2.2.val ≤ 2 ∧
       (∀ j < 2, (state.1[j]!).val = if j < state.2.2.val then
         parentBytes (original[j]!) (values[j]!) (siblings[j]!) (positions[j]!) else (original[j]!).val) ∧
@@ -142,13 +142,13 @@ def parentBytes (address : Address) (value sibling : Node) (position : U32) : Li
     (positions : Aeneas.Std.Array U32 2#usize) :
     lean_sphincs.hash.HashContext.hash_parents addresses values siblings positions ⦃ out =>
       (∀ j < 2, (out.1[j]!).val = (RustCrypto.digest
-        (parentBytes (addresses[j]!) (values[j]!) (siblings[j]!) (positions[j]!))).val.take 16) ∧
+        (parentBytes (addresses[j]!) (values[j]!) (siblings[j]!) (positions[j]!))).val.take 18) ∧
       (∀ j < 2, (out.2[j]!).val =
         parentBytes (addresses[j]!) (values[j]!) (siblings[j]!) (positions[j]!)) ⦄ := by
   unfold lean_sphincs.hash.HashContext.hash_parents
   step with parent_loop_spec addresses addresses values siblings positions _ 0#usize (by decide)
     (by intro j hj; simp) (by intro j hj; scalar_tac)
-  step with RustCrypto.ShortHash.hash_80_bytes_spec
+  step with RustCrypto.ShortHash.hash_76_bytes_spec
   constructor
   · intro j hj
     simpa only [out_post1 j hj] using a1_post ⟨j,hj⟩

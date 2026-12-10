@@ -1,11 +1,10 @@
 module
-public import RustCrypto.Wots.Ethlib
+public import RustCrypto.Wots.Source
+public import RustCrypto.Hash.AddressBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsEthlib
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge
 
 @[simp] theorem zero_word_bytes : (core.num.U32.to_be_bytes 0#u32).val = List.replicate 4 0#u8 := by
   simp [core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes]
@@ -13,36 +12,37 @@ set_option maxRecDepth 8192
   rfl
 
 theorem domain_head (address : Address) (tag pair : U32) :
-    (WotsSource.domain address tag pair).val.take 48 = address.val.take 32 ++
-      (core.num.U32.to_be_bytes tag).val ++ (core.num.U32.to_be_bytes pair).val ++
-      List.replicate 8 0#u8 := by
-  simp [WotsSource.domain, List.setSlice!, List.take_append, List.drop_append,
-    List.append_assoc, List.take_of_length_le]
+    (WotsSource.domain address tag pair).val.take 40 = address.val.take 27 ++
+      [UScalar.cast .U8 tag] ++ (core.num.U32.to_be_bytes pair).val ++ List.replicate 8 0#u8 := by
+  simp [WotsSource.domain, List.set_eq_take_append_cons_drop, List.setSlice!, List.take_append,
+    List.drop_append, List.append_assoc, List.take_of_length_le]
 
 theorem domain_frame (address : Address) (seed : Node) (layer : U32) (tree : U64)
     (oldTag oldPair old2 old3 tag pair : U32)
-    (hhead : address.val.take 48 = headBytes seed layer tree oldTag oldPair old2 old3) :
-    (WotsSource.domain address tag pair).val.take 48 = headBytes seed layer tree tag pair 0#u32 0#u32 := by
-  have h32 := congrArg (List.take 32) hhead
-  have h32' : address.val.take 32 = (headBytes seed layer tree oldTag oldPair old2 old3).take 32 := by
-    simpa only [List.take_take, show min 32 48 = 32 by decide] using h32
-  rw [domain_head, h32']
+    (hhead : address.val.take 40 = headBytes seed layer tree oldTag oldPair old2 old3) :
+    (WotsSource.domain address tag pair).val.take 40 = headBytes seed layer tree tag pair 0#u32 0#u32 := by
+  have h27 := congrArg (List.take 27) hhead
+  rw [List.take_take] at h27
+  rw [domain_head, show address.val.take 27 = _ from h27]
   simp [headBytes, List.take_append, List.take_of_length_le, List.append_assoc]
 
-def typedKeyHead (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (tag : U32) (word2 word3 : Nat) : List U8 :=
-  headBytes seed (stepWord key.layer.toNat) (treeWord key.tree) tag
-    (stepWord key.leaf) (stepWord word2) (stepWord word3)
+def typedKeyHead (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (leaf : Sphincs.TreeLeafIndex) (tag : Sphincs.AddressType) (word2 word3 : Nat) : List U8 :=
+  headBytes seed (stepWord layer.val) ⟨BitVec.ofNat 64 tree.val⟩ (stepWord tag.word)
+    (stepWord leaf.val) (stepWord word2) (stepWord word3)
 
-theorem prf_head_native (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) :
-    (typedKeyHead seed key 5#u32 chain.val 0).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsPrf key chain).toList := by
-  have h := canonical_prefix seed (stepWord key.layer.toNat) (treeWord key.tree) 5#u32
-    (stepWord key.leaf) (stepWord chain.val) (stepWord 0)
-  have hfive : UInt32.ofBitVec (5#u32).bv = 5 := by rfl
-  simpa only [typedKeyHead, native_list, native_node_list, native_step_word, native_tree_word, hfive,
-    EthLib.Cryptography.Sphincs.adrsPrf, EthLib.Cryptography.Sphincs.keyAdrs,
-    EthLib.Cryptography.Sphincs.adrs, EthLib.Cryptography.Sphincs.AdrsType.code] using h
+theorem key_head_native (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (leaf : Sphincs.TreeLeafIndex) (tag : Sphincs.AddressType) (word2 word3 : Nat) :
+    (typedKeyHead seed layer tree leaf tag word2 word3).map (fun b => UInt8.ofBitVec b.bv) =
+      (native seed).toList ++ (Sphincs.keyAddress tag layer tree leaf word2 word3).toBytes := by
+  have h := canonical_prefix seed (stepWord layer.val) ⟨BitVec.ofNat 64 tree.val⟩ tag
+    (stepWord leaf.val) (stepWord word2) (stepWord word3)
+  have hl : ((stepWord layer.val).bv.setWidth 8) = BitVec.ofNat 8 layer.val := by
+    apply BitVec.eq_of_toNat_eq
+    change ((BitVec.ofNat 32 layer.val).setWidth 8).toNat = (BitVec.ofNat 8 layer.val).toNat
+    simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+    omega
+  rw [hl] at h
+  simpa only [typedKeyHead, Sphincs.keyAddress, Sphincs.makeAddress, stepWord] using h
 
 end RustCrypto.WotsEthlib

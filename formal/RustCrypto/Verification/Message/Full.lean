@@ -1,55 +1,49 @@
 module
 public import RustCrypto.Verification.Message.Bridge
-public import RustCrypto.Fors.Scalar.Layout
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.MessageHashBridge
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
+open RustCrypto.AddressBridge
 
-theorem message_input (publicKey message : Aeneas.Std.Array U8 32#usize) (rho seed root : Node)
-    (counter : List U8) (hkey : publicKey.val = seed.val ++ root.val) :
-    RustCrypto.bytes (rho.val ++ publicKey.val ++ message.val ++ counter) =
-      EthLib.Base.packBytes (nativeNode rho) ++ EthLib.Base.packBytes (nativeNode seed) ++
-        EthLib.Base.packBytes (nativeNode root) ++ EthLib.Base.packBytes (nativeSeed message) ++ RustCrypto.bytes counter := by
-  apply ByteArray.ext
-  apply _root_.Array.toList_inj.1
-  simp [source_bytes_list,EthLib.Base.packBytes,nativeSeed,nativeNode,hkey,List.map_append,List.append_assoc]
+def keySeed (key : Aeneas.Std.Array U8 36#usize) : Aeneas.Std.Array U8 18#usize :=
+  Aeneas.Std.Array.from (key.val.take 18) (by simp)
 
-/-- The actual 34-byte source digest is exactly EthLib's ordered H_msg expansion. -/
-@[step] theorem message_digest_ethlib_spec (publicKey message : Aeneas.Std.Array U8 32#usize) (rho seed root : Node)
-    (hkey : publicKey.val = seed.val ++ root.val) :
-    lean_sphincs.hash.message_digest publicKey message rho ⦃ out => ForsDigest.nativeDigest out =
-      EthLib.Cryptography.Sphincs.hMsg EthLib.Cryptography.Sphincs.hashId (nativeNode rho) (nativeNode seed)
-        (nativeNode root) (nativeSeed message) ⦄ := by
-  apply WP.spec_mono (RustCrypto.message_digest_spec publicKey message rho)
+def keyRoot (key : Aeneas.Std.Array U8 36#usize) : Aeneas.Std.Array U8 18#usize :=
+  Aeneas.Std.Array.from (key.val.drop 18) (by simp)
+
+theorem public_key_parts (key : Aeneas.Std.Array U8 36#usize) :
+    key.val = (keySeed key).val ++ (keyRoot key).val := by
+  simpa only [keySeed, keyRoot, Aeneas.Std.Array.from_val] using (List.take_append_drop 18 key.val).symm
+
+def digestInput (key message : Aeneas.Std.Array U8 36#usize) (rho : Aeneas.Std.Array U8 18#usize) :=
+  Sphincs.Verification.messageDigestInput (asBits rho) (asBits (keySeed key)) (asBits (keyRoot key)) (asMessage message)
+
+theorem message_input (key message : Aeneas.Std.Array U8 36#usize) (rho : Aeneas.Std.Array U8 18#usize) :
+    (rho.val ++ key.val ++ [0#u8,40#u8] ++ lean_sphincs.params.CONTEXT.val ++ message.val).map
+      (fun b => UInt8.ofBitVec b.bv) = digestInput key message rho := by
+  unfold digestInput Sphincs.Verification.messageDigestInput
+  have hb (x : Aeneas.Std.Array U8 18#usize) : HashSig.littleEndianBytes 18 (asBits x) = (native x).toList := asBits_bytes x
+  rw [← framed_message, hb, hb, hb,
+    public_key_parts key]
+  simp only [List.map_append, native_list, List.append_assoc]
+
+/-- The two production calls use X and X ++ [1], in order, and contribute 32 and 7 bytes. -/
+@[step] theorem message_digest_keccak_spec (key message : Aeneas.Std.Array U8 36#usize)
+    (rho : Aeneas.Std.Array U8 18#usize) :
+    lean_sphincs.hash.message_digest key message rho ⦃ out =>
+      let x := digestInput key message rho
+      (native out).toList = (EthLib.Cryptography.Hash.Keccak.keccak256 ⟨x.toArray⟩).toList ++
+        (EthLib.Cryptography.Hash.Keccak.keccak256 ⟨(x ++ [1]).toArray⟩).toList.take 7 ⦄ := by
+  apply WP.spec_mono (RustCrypto.message_digest_spec key message rho)
   intro out hout
-  apply Vector.toList_inj.1
-  rw [native_digest_list,hout,List.map_append,List.map_take,ByteBridge.digest_native,ByteBridge.digest_native]
-  rw [message_input publicKey message rho seed root [0#u8,0#u8,0#u8,0#u8] hkey,
-      message_input publicKey message rho seed root [0#u8,0#u8,0#u8,1#u8] hkey]
-  exact (hmsg_list EthLib.Cryptography.Sphincs.hashId (nativeNode rho) (nativeNode seed)
-    (nativeNode root) (nativeSeed message)).symm
-
-def keySeed (publicKey : Aeneas.Std.Array U8 32#usize) : Node := ForsRead.nodeAt publicKey.val 0
-
-def keyRoot (publicKey : Aeneas.Std.Array U8 32#usize) : Node := ForsRead.nodeAt publicKey.val 16
-
-theorem public_key_parts (publicKey : Aeneas.Std.Array U8 32#usize) :
-    publicKey.val = (keySeed publicKey).val ++ (keyRoot publicKey).val := by
-  have hl : publicKey.val.length = 32 := publicKey.property
-  unfold keySeed keyRoot
-  rw [ForsRead.nodeAt_val publicKey.val 0 (by omega),ForsRead.nodeAt_val publicKey.val 16 (by omega)]
-  simp only [List.drop_zero]
-  rw [List.take_of_length_le (show (publicKey.val.drop 16).length ≤ 16 by simp only [List.length_drop]; omega)]
-  exact (List.take_append_drop 16 publicKey.val).symm
-
-/-- Canonical digest refinement for every public-key byte string, with its exact seed/root split. -/
-@[step] theorem message_digest_bytes_ethlib_spec (publicKey message : Aeneas.Std.Array U8 32#usize) (rho : Node) :
-    lean_sphincs.hash.message_digest publicKey message rho ⦃ out => ForsDigest.nativeDigest out =
-      EthLib.Cryptography.Sphincs.hMsg EthLib.Cryptography.Sphincs.hashId (nativeNode rho) (nativeNode (keySeed publicKey))
-        (nativeNode (keyRoot publicKey)) (nativeSeed message) ⦄ := by
-  exact message_digest_ethlib_spec publicKey message rho (keySeed publicKey) (keyRoot publicKey) (public_key_parts publicKey)
+  let input := rho.val ++ key.val ++ [0#u8,40#u8] ++ lean_sphincs.params.CONTEXT.val ++ message.val
+  change out.val = (digest input).val ++ (digest (input ++ [1#u8])).val.take 7 at hout
+  have h := message_input key message rho
+  change input.map (fun b => UInt8.ofBitVec b.bv) = _ at h
+  have pack (xs : List U8) : RustCrypto.bytes xs = ⟨(xs.map (fun b => UInt8.ofBitVec b.bv)).toArray⟩ := by
+    simp [RustCrypto.bytes, ByteBridge.byte_native_eq]
+  rw [native_list, hout, List.map_append, List.map_take, ByteBridge.digest_native, ByteBridge.digest_native]
+  simp only [pack, List.map_append, h, List.map_cons, List.map_nil]
+  rfl
 
 end RustCrypto.MessageHashBridge

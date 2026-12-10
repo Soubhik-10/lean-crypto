@@ -1,5 +1,7 @@
 module
 import all LeanSphincs.Funs
+import all RustCrypto.Hash.Statement
+import all RustCrypto.Fors.Signing.Secrets
 import all RustCrypto.Keygen.Material
 import all RustCrypto.Hash.ContextFrame
 import all RustCrypto.Keygen.KeyGen
@@ -24,7 +26,9 @@ import all RustCrypto.Verification.Layer.Model
 import all RustCrypto.Verification.Layer.Short
 import all LeanSphincs.Types
 import all LeanSphincs.TypesExternal
-import all LeanSphincs.FunsExternal
+import all LeanSphincs.Funs
+import all RustCrypto.Hash.Statement
+import all RustCrypto.Fors.Signing.SecretsExternal
 import all RustCrypto.Common.Chunks
 import all RustCrypto.Models.Simd
 import all RustCrypto.Models.Compat
@@ -151,6 +155,10 @@ open Lean Elab Command
 run_cmd do
   let env ← getEnv
   let required : List Name := [
+    `Batching.KeccakModel.keccak256_bytes,
+    `RustCrypto.tree_leaf_fors_stream,
+    `RustCrypto.ForsStream.subtree_cursor,
+    `RustCrypto.ForsStream.build_tree_secret,
     `RustCrypto.FullSign.sign_with_limit_ethlib_spec,
     `RustCrypto.FullSign.sign_ethlib_spec,
     `RustCrypto.FullSign.layer_signature_bytes,
@@ -194,9 +202,9 @@ run_cmd do
     `RustCrypto.LayerInput.recover_layer_short_with_backend,
     `RustCrypto.LayerInput.recover_layer_total_with_backend,
     `RustCrypto.MessageHashBridge.native_digest_list,
-    `RustCrypto.MessageHashBridge.randomizer_ethlib_spec,
+    `RustCrypto.MessageHashBridge.randomizer_statement_spec,
     `RustCrypto.MessageHashBridge.hmsg_list,
-    `RustCrypto.MessageHashBridge.message_digest_bytes_ethlib_spec,
+    `RustCrypto.MessageHashBridge.message_digest_keccak_spec,
     `RustCrypto.MessageHashBridge.digest_index_native,
     `RustCrypto.MessageHashBridge.masked_tree_val,
     `RustCrypto.MessageHashBridge.merge_index_spec,
@@ -243,7 +251,7 @@ run_cmd do
     `RustCrypto.BuildRoot.build_xmss_opening_ethlib_spec,
     `RustCrypto.ForsDigest.window_field_eq,
     `RustCrypto.ForsDigest.leaf_position_spec,
-    `RustCrypto.ForsDigest.leaf_position_ethlib_spec,
+    `RustCrypto.ForsDigest.leaf_position_statement_spec,
     `RustCrypto.BuildRoot.finish_spec,
     `RustCrypto.BuildRoot.build_subtree_root_spec,
     `RustCrypto.BuildRoot.build_fors_root_ethlib_spec,
@@ -311,17 +319,17 @@ run_cmd do
     `RustCrypto.WotsSource.chain_secrets_spec,
     `RustCrypto.WotsSource.public_leaf_spec,
     `RustCrypto.AddressBridge.canonical_prefix,
-    `RustCrypto.TweakableBridge.hash_node_ethlib_spec,
+    `RustCrypto.TweakableBridge.hash_node_statement_spec,
     `RustCrypto.WotsSignSource.sign_spec,
-    `RustCrypto.WotsEthlib.derive_secret_ethlib_spec,
+    `RustCrypto.WotsSource.streamNode_otsSecrets,
     `RustCrypto.WotsEthlib.walk_chain_ethlib_spec,
-    `RustCrypto.WotsEthlib.chain_start_ethlib_spec,
+    `RustCrypto.WotsEthlib.key_head_native,
     `RustCrypto.WotsEthlib.public_leaf_ethlib_spec,
     `RustCrypto.WotsEthlib.find_encoding_ethlib_spec,
     `RustCrypto.WotsEthlib.sign_ethlib_spec,
     `RustCrypto.WotsEthlib.sign_any_pair_ethlib_spec,
     `RustCrypto.WotsEthlib.public_leaf_any_pair_ethlib_spec,
-    `RustCrypto.TweakableBridge.hash_parent_ethlib_spec]
+    `RustCrypto.TweakableBridge.hash_parent_statement_spec]
   let simdRequired : List Name := if env.contains `lean_sphincs.hash.batch.hash then [
     `RustCrypto.ShortHash.tail_word_spec,
     `RustCrypto.ShortHash.tail_array_spec,
@@ -360,10 +368,10 @@ run_cmd do
     `RustCrypto.RoundConstants.round_table_exact_spec,
     `RustCrypto.Permutation.chi_array_spec,
     `RustCrypto.Permutation.permute_ethlib_spec,
-    `RustCrypto.ShortHash.hash_64_spec,
-    `RustCrypto.ShortHash.hash_80_spec,
-    `RustCrypto.ShortHash.hash_64_bytes_spec,
-    `RustCrypto.ShortHash.hash_80_bytes_spec,
+    `RustCrypto.ShortHash.hash_58_spec,
+    `RustCrypto.ShortHash.hash_76_spec,
+    `RustCrypto.ShortHash.hash_58_bytes_spec,
+    `RustCrypto.ShortHash.hash_76_bytes_spec,
     `RustCrypto.BatchNodes.hash_nodes_spec,
     `RustCrypto.BatchParents.hash_parents_spec,
     `RustCrypto.BatchPositions.set_positions_spec] else []
@@ -423,7 +431,7 @@ run_cmd do
     | _ => throwError "required correctness theorem missing: {requiredName}"
   let mut count : Nat := 0
   for (declName, info) in env.constants.toList do
-    if [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex].any (·.isPrefixOf declName) then
+    if [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel].any (·.isPrefixOf declName) then
       if info.isAxiom then throwError "unexpected dependency {declName}: declared assumption"
       else
         let dependencies ← collectAxioms declName

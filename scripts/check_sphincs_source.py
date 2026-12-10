@@ -107,6 +107,25 @@ def main():
     if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=statement, text=True).strip() != revision:
         raise RuntimeError("leanVM statement is not at the pinned release")
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "."], cwd=statement, check=True)
+    # Compile the release codecs and the upstream sponge proof once for all Rust backends.
+    deps = workspace / "references"
+    model_lib = ROOT / "formal/.lake/build/lib/lean"
+    shutil.copytree(model_lib / "EthLib", deps / "EthLib")
+    reference_paths = [str(deps), *lake_paths, str(statement / ".lake/build/lib/lean"), str(model_lib)]
+    reference_env = base_env | {"LEAN_PATH": os.pathsep.join(reference_paths)}
+    for module in ("Common/MessageValue", "Common/Codec", "PolyFun/Control/Monad/Hom",
+                   "EthLib/Cryptography/Hash/Keccak/State", "EthLib/Base/Proofs/Bytes",
+                   "EthLib/Cryptography/Proofs/Hash/Keccak/Basic"):
+        target = deps / (module + ".lean")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if module.startswith("Common/"):
+            target.write_bytes(subprocess.check_output(
+                ["git", "show", f"{revision}:formal/common/{module}.lean"], cwd=statement))
+        else:
+            shutil.copyfile(ROOT / "formal/.cache/ethlib-proofs" / (module + ".lean"), target)
+        checked(["lean", "-R", deps, "-DwarningAsError=true", target, "-o", target.with_suffix(".olean")],
+                runtime, target.with_suffix(".log"), reference_env)
+
     def check_variant(variant):
         env = base_env.copy()
         controls = {}
@@ -217,17 +236,16 @@ def main():
         audit = audit.replace("import all LeanSphincs.Funs\n", "import all LeanSphincs.Funs\n" +
             "".join("import all " + module.replace("/", ".") + "\n" for module in variant_proofs), 1)
         audit_file.write_text(audit, encoding="utf-8")
-        env["LEAN_PATH"] = os.pathsep.join([str(folder), *lake_paths,
-            str(statement / ".lake/build/lib/lean"), str(ROOT / "formal/.lake/build/lib/lean")])
-        modules = ["Implementation/Shake256", "Batching/Keccak", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
+        env["LEAN_PATH"] = os.pathsep.join([str(folder), *reference_paths])
+        modules = ["Implementation/Shake256", "Batching/Keccak", "RustCrypto/Hash/Statement", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
                    "LeanSphincs/TypesExternal", "LeanSphincs/Types", "LeanSphincs/FunsExternal",
-                   "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
+                   "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Tree/Build/Finish", "RustCrypto/Fors/Signing/Secrets", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
                    "RustCrypto/Common/ByteRelations", "RustCrypto/Signing/Bytes", "RustCrypto/Tree/Climb",
                    "RustCrypto/Wots/Source", "RustCrypto/Common/BigEndian", "RustCrypto/Hash/AddressBridge",
                    "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Wots/Ethlib", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Prf", "RustCrypto/Common/OrderedVector", "RustCrypto/Common/VectorFlatten", "RustCrypto/Wots/Public", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Fors/Primitives", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
-                   "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Tree/Build/Finish", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
+                   "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
                    "RustCrypto/Tree/MerkleBuilt", "RustCrypto/Tree/Build/Models", "RustCrypto/Tree/Build/ConstructorPath", "RustCrypto/Tree/Construction",
                    "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",

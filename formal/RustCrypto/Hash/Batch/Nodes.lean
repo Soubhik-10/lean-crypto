@@ -5,7 +5,7 @@ public import RustCrypto.Hash.Primitives
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.BatchNodes
 set_option maxHeartbeats 2000000
-abbrev Node := Aeneas.Std.Array U8 16#usize
+abbrev Node := Aeneas.Std.Array U8 18#usize
 abbrev Address := lean_sphincs.hash.HashContext
 
 @[simp] theorem array_set_read {T : Type} [Inhabited T] {n : Usize}
@@ -19,17 +19,17 @@ abbrev Address := lean_sphincs.hash.HashContext
 
 @[step] theorem node_body_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (values : Aeneas.Std.Array Node 2#usize)
-    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 64#usize) 2#usize)
+    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 58#usize) 2#usize)
     (lane : Usize) (hlane : lane.val < 2) :
     lean_sphincs.hash.HashContext.hash_nodes_loop.body values addresses inputs lane ⦃ result =>
       match result with
       | .cont (nextAddresses,nextInputs,nextLane) =>
           nextLane.val = lane.val+1 ∧
           (∀ j < 2, (nextAddresses[j]!).val = if j = lane.val then
-            (addresses[lane.val]!).val.setSlice! 48 (values[lane.val]!).val
+            (addresses[lane.val]!).val.setSlice! 40 (values[lane.val]!).val
             else (addresses[j]!).val) ∧
           (∀ j < 2, (nextInputs[j]!).val = if j = lane.val then
-            (addresses[lane.val]!).val.take 48 ++ (values[lane.val]!).val
+            (addresses[lane.val]!).val.take 40 ++ (values[lane.val]!).val
             else (inputs[j]!).val)
       | .done _ => False ⦄ := by
   unfold lean_sphincs.hash.HashContext.hash_nodes_loop.body
@@ -62,26 +62,26 @@ abbrev Address := lean_sphincs.hash.HashContext
 
 @[step] theorem node_loop_spec (original addresses : Aeneas.Std.Array Address 2#usize)
     (values : Aeneas.Std.Array Node 2#usize)
-    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 64#usize) 2#usize)
+    (inputs : Aeneas.Std.Array (Aeneas.Std.Array U8 58#usize) 2#usize)
     (lane : Usize) (hlane : lane.val ≤ 2)
     (ha : ∀ j < 2, (addresses[j]!).val = if j < lane.val then
-      (original[j]!).val.setSlice! 48 (values[j]!).val else (original[j]!).val)
+      (original[j]!).val.setSlice! 40 (values[j]!).val else (original[j]!).val)
     (hi : ∀ j < lane.val, (inputs[j]!).val =
-      (original[j]!).val.take 48 ++ (values[j]!).val) :
+      (original[j]!).val.take 40 ++ (values[j]!).val) :
     lean_sphincs.hash.HashContext.hash_nodes_loop addresses values inputs lane ⦃ out =>
-      (∀ j < 2, (out.1[j]!).val = (original[j]!).val.setSlice! 48 (values[j]!).val) ∧
-      (∀ j < 2, (out.2[j]!).val = (original[j]!).val.take 48 ++ (values[j]!).val) ⦄ := by
+      (∀ j < 2, (out.1[j]!).val = (original[j]!).val.setSlice! 40 (values[j]!).val) ∧
+      (∀ j < 2, (out.2[j]!).val = (original[j]!).val.take 40 ++ (values[j]!).val) ⦄ := by
   unfold lean_sphincs.hash.HashContext.hash_nodes_loop
   apply loop.spec_decr_nat
     (fun state : Aeneas.Std.Array Address 2#usize ×
-      Aeneas.Std.Array (Aeneas.Std.Array U8 64#usize) 2#usize × Usize => 2-state.2.2.val)
+      Aeneas.Std.Array (Aeneas.Std.Array U8 58#usize) 2#usize × Usize => 2-state.2.2.val)
     (fun state : Aeneas.Std.Array Address 2#usize ×
-      Aeneas.Std.Array (Aeneas.Std.Array U8 64#usize) 2#usize × Usize =>
+      Aeneas.Std.Array (Aeneas.Std.Array U8 58#usize) 2#usize × Usize =>
       state.2.2.val ≤ 2 ∧
       (∀ j < 2, (state.1[j]!).val = if j < state.2.2.val then
-        (original[j]!).val.setSlice! 48 (values[j]!).val else (original[j]!).val) ∧
+        (original[j]!).val.setSlice! 40 (values[j]!).val else (original[j]!).val) ∧
       (∀ j < state.2.2.val, (state.2.1[j]!).val =
-        (original[j]!).val.take 48 ++ (values[j]!).val))
+        (original[j]!).val.take 40 ++ (values[j]!).val))
   · rintro ⟨currentAddresses,currentInputs,currentLane⟩ ⟨hbound,haddr,hinput⟩
     dsimp only at hbound haddr hinput
     dsimp only
@@ -134,12 +134,12 @@ abbrev Address := lean_sphincs.hash.HashContext
     (values : Aeneas.Std.Array Node 2#usize) :
     lean_sphincs.hash.HashContext.hash_nodes addresses values ⦃ out =>
       (∀ j < 2, (out.1[j]!).val =
-        (RustCrypto.digest ((addresses[j]!).val.take 48 ++ (values[j]!).val)).val.take 16) ∧
-      (∀ j < 2, (out.2[j]!).val = (addresses[j]!).val.setSlice! 48 (values[j]!).val) ⦄ := by
+        (RustCrypto.digest ((addresses[j]!).val.take 40 ++ (values[j]!).val)).val.take 18) ∧
+      (∀ j < 2, (out.2[j]!).val = (addresses[j]!).val.setSlice! 40 (values[j]!).val) ⦄ := by
   unfold lean_sphincs.hash.HashContext.hash_nodes
   step with node_loop_spec addresses addresses values _ 0#usize (by decide)
     (by intro j hj; simp) (by intro j hj; scalar_tac)
-  step with RustCrypto.ShortHash.hash_64_bytes_spec
+  step with RustCrypto.ShortHash.hash_58_bytes_spec
   constructor
   · intro j hj
     simpa only [out_post1 j hj] using a1_post ⟨j,hj⟩

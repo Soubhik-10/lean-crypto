@@ -6,18 +6,19 @@ public import EthLib.Cryptography.Wots
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.CounterSearch
 set_option maxHeartbeats 2000000
-abbrev Node := Aeneas.Std.Array U8 16#usize
-abbrev Digits := Aeneas.Std.Array U8 64#usize
+set_option maxRecDepth 8192
+abbrev Node := Aeneas.Std.Array U8 18#usize
+abbrev Digits := Aeneas.Std.Array U8 72#usize
 abbrev Address := lean_sphincs.hash.HashContext
 
 @[irreducible] def encoded (headBytes : List U8) (message : Node) (counter : Aeneas.Std.Array U8 4#usize) : Node :=
-  Aeneas.Std.Array.from ((digest (headBytes ++ message.val ++ counter.val)).val.take 16) (by simp)
+  Aeneas.Std.Array.from ((digest (headBytes ++ message.val ++ counter.val)).val.take 18) (by simp)
 
 def counterWord (counter : Nat) : U32 := ⟨BitVec.ofNat 32 counter⟩
 
 @[irreducible] def accept (headBytes : List U8) (message : Node) (counter : U32) : Option Digits :=
   let code := encoded headBytes message (core.num.U32.to_be_bytes counter)
-  if Codeword.sumPrefix (Codeword.expectedDigits code) 64 = 128
+  if Codeword.sumPrefix (Codeword.expectedDigits code) 72 = 142
   then some (Codeword.expectedDigits code) else none
 
 @[step] theorem counter_cast_spec (counter : U64) :
@@ -29,16 +30,16 @@ def counterWord (counter : Nat) : U32 := ⟨BitVec.ofNat 32 counter⟩
   rfl
 
 theorem encode_input_eq (address : Address) (message : Node) (counter : Aeneas.Std.Array U8 4#usize) :
-    ((address.val.setSlice! 48 message.val).setSlice! 64 counter.val).take 68 =
-      address.val.take 48 ++ message.val ++ counter.val := by
+    ((address.val.setSlice! 40 message.val).setSlice! 58 counter.val).take 62 =
+      address.val.take 40 ++ message.val ++ counter.val := by
   simp [List.setSlice!, List.take_append, List.drop_append, List.append_assoc,
     List.take_of_length_le]
 
 @[step] theorem encode_node_spec (address : Address) (message : Node)
     (counter : Aeneas.Std.Array U8 4#usize) :
     lean_sphincs.hash.HashContext.encode address message counter ⦃ out =>
-      out.1 = encoded (address.val.take 48) message counter ∧
-      out.2.val.take 48 = address.val.take 48 ⦄ := by
+      out.1 = encoded (address.val.take 40) message counter ∧
+      out.2.val.take 40 = address.val.take 40 ⦄ := by
   apply WP.spec_mono (RustCrypto.encode_spec address message counter)
   rintro ⟨code, next⟩ ⟨hcode, hnext⟩
   constructor
@@ -56,12 +57,12 @@ theorem encode_input_eq (address : Address) (message : Node) (counter : Aeneas.S
     lean_sphincs.wots.find_encoding_loop.body message limit address counter ⦃ result =>
       match result with
       | .cont (nextAddress, nextCounter) =>
-          accept (address.val.take 48) message (counterWord counter.val) = none ∧
-          nextAddress.val.take 48 = address.val.take 48 ∧ nextCounter.val = counter.val + 1
+          accept (address.val.take 40) message (counterWord counter.val) = none ∧
+          nextAddress.val.take 40 = address.val.take 40 ∧ nextCounter.val = counter.val + 1
       | .done (out, nextAddress) =>
-          ∃ digits, accept (address.val.take 48) message (counterWord counter.val) = some digits ∧
+          ∃ digits, accept (address.val.take 40) message (counterWord counter.val) = some digits ∧
             out = some (counterWord counter.val, digits) ∧
-            nextAddress.val.take 48 = address.val.take 48 ⦄ := by
+            nextAddress.val.take 40 = address.val.take 40 ⦄ := by
   unfold lean_sphincs.wots.find_encoding_loop.body
   have hbranch : counter < limit := by scalar_tac
   simp only [ite_eq_left hbranch]
@@ -73,10 +74,10 @@ theorem encode_input_eq (address : Address) (message : Node) (counter : Aeneas.S
   subst a
   step with encode_node_spec
   step with Codeword.codeword_spec
-  have hopt : o = accept (address.val.take 48) message (counterWord counter.val) := by
+  have hopt : o = accept (address.val.take 40) message (counterWord counter.val) := by
     simpa only [accept, fb_post, i_post] using o_post
   rw [hopt]
-  cases htrial : accept (address.val.take 48) message (counterWord counter.val) with
+  cases htrial : accept (address.val.take 40) message (counterWord counter.val) with
   | none =>
     step
     exact ⟨fb_post1, by assumption⟩
@@ -105,14 +106,14 @@ theorem search_succ (headBytes : List U8) (message : Node) (start fuel : Nat) :
 /-- The actual bounded search is total, including exhaustion and narrowing-cast wraparound. -/
 @[step] theorem loop_spec (address : Address) (message : Node) (limit counter : U64) :
     lean_sphincs.wots.find_encoding_loop address message limit counter ⦃ out =>
-      out.1 = search (address.val.take 48) message counter.val (limit.val-counter.val) ∧
-      out.2.val.take 48 = address.val.take 48 ⦄ := by
-  let headBytes := address.val.take 48
+      out.1 = search (address.val.take 40) message counter.val (limit.val-counter.val) ∧
+      out.2.val.take 40 = address.val.take 40 ⦄ := by
+  let headBytes := address.val.take 40
   let expected := search headBytes message counter.val (limit.val-counter.val)
   unfold lean_sphincs.wots.find_encoding_loop
   apply loop.spec_decr_nat
     (fun state : Address × U64 => limit.val-state.2.val)
-    (fun state : Address × U64 => state.1.val.take 48 = headBytes ∧
+    (fun state : Address × U64 => state.1.val.take 40 = headBytes ∧
       expected = search headBytes message state.2.val (limit.val-state.2.val))
   · rintro ⟨currentAddress, currentCounter⟩ ⟨hprefix, hmodel⟩
     dsimp only at hprefix hmodel
@@ -149,8 +150,8 @@ theorem search_succ (headBytes : List U8) (message : Node) (start fuel : Nat) :
 /-- Source counter search refines EthLib's first-success search with the exact source encoding. -/
 @[step] theorem find_encoding_spec (address : Address) (message : Node) (limit : U64) :
     lean_sphincs.wots.find_encoding address message limit ⦃ out =>
-      out.1 = search (address.val.take 48) message 0 limit.val ∧
-      out.2.val.take 48 = address.val.take 48 ⦄ := by
+      out.1 = search (address.val.take 40) message 0 limit.val ∧
+      out.2.val.take 40 = address.val.take 40 ⦄ := by
   unfold lean_sphincs.wots.find_encoding
   apply WP.spec_mono (loop_spec address message limit 0#u64)
   intro out hout

@@ -1,128 +1,59 @@
 module
 public import RustCrypto.Tree.Build.Root
 @[expose] public section
-open Aeneas Aeneas.Std Result
 namespace RustCrypto.BuildRoot
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.TreePrimitives
-open RustCrypto.WotsEthlib
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+open Sphincs
+open Sphincs.KeyGenerationAndSigning
 
-def xmssModel (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat) : Model where
-  leaf := EthLib.Cryptography.Sphincs.leaves EthLib.Cryptography.Sphincs.hashId
-    (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-      (nativeNode seed) (nativeSeed secret)) layer tree
-  parent := EthLib.Cryptography.Sphincs.nodeHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) layer tree
-  frame := fun address => TreePrimitives.frame address seed layer tree
+def merkleNode (leaf : Nat → Digest) (parent : Nat → Nat → HashSig.HashInput → Digest) : Nat → Nat → Digest
+  | 0, i => leaf i
+  | h+1, i => parent (h+1) i (nodePayload (merkleNode leaf parent h (2*i)) (merkleNode leaf parent h (2*i+1)))
 
-@[step] theorem xmss_subtree_root_ethlib_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat)
-    (height index target : U32) (path : Slice Node) (hheight : height.val ≤ 10)
-    (hindex : index.val < 2^(10-height.val)) (hframe : TreePrimitives.frame address seed layer tree) :
-    lean_sphincs.tree.build_subtree address secret .Xmss (height,index) target path ⦃ out =>
-      nativeNode out.1.1 = EthLib.Cryptography.Sphincs.node EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) layer tree height.val index.val ∧
-      TreePrimitives.frame out.2.1 seed layer tree ⦄ := by
-  let model := xmssModel seed secret layer tree
-  have hl : ∀ (a : Address) (i : U32), i.val < 1024 → model.frame a →
-      lean_sphincs.tree.tree_leaf a secret .Xmss i ⦃ out =>
-        nativeNode out.1.1 = model.leaf i.val ∧ model.frame out.2 ⦄ := by
-    intro a i _ hf
-    apply WP.spec_mono (xmss_leaf_spec a seed secret layer tree i hf)
-    intro out hout
-    exact ⟨hout.1,hout.2.2⟩
-  have hp : ∀ (a : Address) (h i : U32) (l r : Node), h.val ≤ 10 → i.val < 2^(10-h.val) → model.frame a →
-      lean_sphincs.tree.tree_parent a .Xmss h i l r ⦃ out =>
-        nativeNode out.1 = model.parent ⟨h.val,i.val⟩ (nativeNode l) (nativeNode r) ∧ model.frame out.2 ⦄ := by
-    intro a h i l r _ _ hf
-    exact xmss_parent_spec a seed layer tree h i l r hf
-  simpa only [model,xmssModel,EthLib.Cryptography.Sphincs.node,EthLib.Cryptography.Merkle.node] using
-    build_subtree_root_spec model secret .Xmss hl hp height.val address height index target path rfl hheight hindex hframe
+private theorem mapM_id {α β} (xs : List α) (f : α → β) : xs.mapM (m := Id) f = xs.map f :=
+  List.idRun_mapM
 
-def forsModel (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) : Model where
-  leaf := EthLib.Cryptography.Sphincs.forsLeaves EthLib.Cryptography.Sphincs.hashId
-    (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-      (nativeNode seed) (nativeSeed secret)) idx kappa
-  parent := EthLib.Cryptography.Sphincs.forsNodeHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) idx kappa
-  frame := fun address => TreePrimitives.frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree
+private theorem row_at (size : Nat) (f : Nat → Digest) (i : Nat) (hi : i < size) :
+    ((List.range size).map f).getD i 0 = f i := by
+  simp [List.getD_eq_getElem?_getD, hi]
 
-@[step] theorem fors_subtree_root_ethlib_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES)
-    (height index target : U32) (path : Slice Node) (hheight : height.val ≤ 10)
-    (hindex : index.val < 2^(10-height.val))
-    (hframe : TreePrimitives.frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) :
-    lean_sphincs.tree.build_subtree address secret
-      (.Fors (stepWord kappa.val) (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf))
-      (height,index) target path ⦃ out =>
-      nativeNode out.1.1 = EthLib.Cryptography.Sphincs.forsNode EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) idx kappa height.val index.val ∧
-      TreePrimitives.frame out.2.1 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree ⦄ := by
-  let model := forsModel seed secret idx kappa
-  let kind := lean_sphincs.tree.TreeKind.Fors (stepWord kappa.val)
-    (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf)
-  have hl : ∀ (a : Address) (i : U32), i.val < 1024 → model.frame a →
-      lean_sphincs.tree.tree_leaf a secret kind i ⦃ out =>
-        nativeNode out.1.1 = model.leaf i.val ∧ model.frame out.2 ⦄ := by
-    intro a i hi hf
-    apply WP.spec_mono (ForsPrimitives.fors_leaf_spec a seed secret idx kappa i hi hf)
-    intro out hout
-    exact ⟨hout.1,hout.2.2⟩
-  have hp : ∀ (a : Address) (h i : U32) (l r : Node), h.val ≤ 10 → i.val < 2^(10-h.val) → model.frame a →
-      lean_sphincs.tree.tree_parent a kind h i l r ⦃ out =>
-        nativeNode out.1 = model.parent ⟨h.val,i.val⟩ (nativeNode l) (nativeNode r) ∧ model.frame out.2 ⦄ := by
-    intro a h i l r hh hi hf
-    exact ForsPrimitives.fors_parent_spec a seed idx kappa h i l r hh hi hf
-  simpa only [model,forsModel,kind,EthLib.Cryptography.Sphincs.forsNode,EthLib.Cryptography.Merkle.node] using
-    build_subtree_root_spec model secret kind hl hp height.val address height index target path rfl hheight hindex hframe
+/-- The pinned breadth-first Merkle construction yields the same root as the
+left/right recurrence used by the translated Rust traversal. -/
+theorem level_root (leaf : Nat → Digest) (parent : Nat → Nat → HashSig.HashInput → Digest)
+    (remaining base : Nat) :
+    let row := (List.range (2^remaining)).map (merkleNode leaf parent base)
+    levelNode (merkleLevelsFrom (m := Id) parent base row remaining) remaining 0 =
+      merkleNode leaf parent (base+remaining) 0 := by
+  induction remaining generalizing base with
+  | zero => simp [merkleLevelsFrom, levelNode, Pure.pure]
+  | succ n ih =>
+    let row := (List.range (2^(n+1))).map (merkleNode leaf parent base)
+    have hlen : row.length / 2 = 2^n := by simp [row, Nat.pow_succ]
+    have habove : (List.range (row.length / 2)).map (fun i => parent (base+1) i
+          (nodePayload (row.getD (2*i) 0) (row.getD (2*i+1) 0))) =
+        (List.range (2^n)).map (merkleNode leaf parent (base+1)) := by
+      rw [hlen]
+      apply List.map_congr_left
+      intro i hi
+      have hib := List.mem_range.mp hi
+      dsimp only [row]
+      rw [row_at (2^(n+1)) _ (2*i) (by rw [Nat.pow_succ]; omega),
+          row_at (2^(n+1)) _ (2*i+1) (by rw [Nat.pow_succ]; omega)]
+      rfl
+    change levelNode (merkleLevelsFrom (m := Id) parent base row (n+1)) (n+1) 0 = _
+    simp only [merkleLevelsFrom, Bind.bind, Pure.pure, mapM_id, habove, levelNode, List.getD_cons_succ]
+    simpa only [levelNode, Nat.add_assoc, Nat.add_comm 1 n] using ih (base+1)
 
-@[step] theorem build_fors_root_ethlib_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) (target : U32) (path : Slice Node)
-    (hframe : TreePrimitives.frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree) :
-    lean_sphincs.tree.build_tree address secret
-      (.Fors (stepWord kappa.val) (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).leaf))
-      10#u32 target path ⦃ out =>
-      nativeNode out.1.1 = EthLib.Cryptography.Sphincs.forsRoot EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) idx kappa ∧
-      TreePrimitives.frame out.2.1 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx).tree ⦄ := by
-  unfold lean_sphincs.tree.build_tree
-  have hh : (10#u32).val = 10 := rfl
-  have hz : (0#u32).val = 0 := rfl
-  simpa only [EthLib.Cryptography.Sphincs.forsRoot,EthLib.Cryptography.Merkle.root,
-    EthLib.Cryptography.Merkle.node,EthLib.Cryptography.Sphincs.forsNode,
-    EthLib.Cryptography.Sphincs.Constants.FORS_HEIGHT,hh,hz] using
-    fors_subtree_root_ethlib_spec address seed secret idx kappa 10#u32 0#u32 target path
-      (by decide) (by decide) hframe
-
-@[step] theorem build_xmss_root_ethlib_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat)
-    (height target : U32) (path : Slice Node) (hheight : height.val = layer.height)
-    (hframe : TreePrimitives.frame address seed layer tree) :
-    lean_sphincs.tree.build_xmss address secret height target path ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.treeRoot EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) layer tree ∧
-      TreePrimitives.frame out.2.1 seed layer tree ⦄ := by
-  have hh : height.val ≤ 10 := by
-    rw [hheight]
-    cases layer <;> decide
-  have hi : (0#u32).val < 2^(10-height.val) := by
-    change 0 < 2^(10-height.val)
-    exact Nat.pow_pos (by decide)
-  unfold lean_sphincs.tree.build_xmss lean_sphincs.tree.build_tree
-  step with xmss_subtree_root_ethlib_spec address seed secret layer tree height 0#u32 target path hh hi hframe
-    as ⟨pair,next,remaining,hroot,hnext⟩
-  rcases pair with ⟨root,selected⟩
-  simp only [Aeneas.Std.uncurry,WP.spec_ok]
-  constructor
-  · simpa only [EthLib.Cryptography.Sphincs.treeRoot,EthLib.Cryptography.Merkle.root,
-      EthLib.Cryptography.Sphincs.node,EthLib.Cryptography.Merkle.node,hheight] using hroot
-  · exact hnext
+/-- The statement's XMSS root is the recursive hash of its WOTS public leaves. -/
+theorem tree_levels_root (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) :
+    levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree) (layerHeight layer) 0 =
+      merkleNode (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
+        (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
+        (layerHeight layer) 0 := by
+  unfold treeLevels
+  simp only [Bind.bind, mapM_id, merkleLevels]
+  simpa only [merkleNode, Nat.zero_add] using level_root
+    (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
+    (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
+    (layerHeight layer) 0
 
 end RustCrypto.BuildRoot

@@ -1,14 +1,12 @@
 module
-public import RustCrypto.Tree.Primitives
-public import EthLib.Cryptography.Sphincs.Fors
+public import LeanSphincs.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsPositions
-open RustCrypto.WotsEthlib RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TreePrimitives
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
 
-@[step] theorem shift_index_spec (tree height : U32) (htree : tree.val < 24)
+@[step] theorem shift_index_spec (tree height : U32) (htree : tree.val < 28)
     (hheight : height.val ≤ 10) :
     (tree <<< height) ⦃ out => out.val = tree.val * 2^height.val ⦄ := by
   apply WP.spec_mono (U32.ShiftLeft_spec tree height (by scalar_tac))
@@ -28,7 +26,7 @@ theorem joined_index (shifted tree height index : U32) (hshift : shifted.val = t
   rw [UScalar.val_or,hshift,Nat.mul_comm tree.val (2^height.val)]
   exact (Nat.two_pow_add_eq_or_of_lt hindex tree.val).symm
 
-@[step] theorem position_shift_spec (tree height index : U32) (htree : tree.val < 24)
+@[step] theorem position_shift_spec (tree height index : U32) (htree : tree.val < 28)
     (hheight : height.val ≤ 10) (hindex : index.val < 2^height.val) :
     (do let shifted ← tree <<< height; lift (shifted ||| index))
       ⦃ out => out.val = tree.val * 2^height.val + index.val ⦄ := by

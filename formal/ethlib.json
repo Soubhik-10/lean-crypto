@@ -26,5 +26,16 @@
       "EthLib/Cryptography/Sphincs/Verify.lean": "936492f069a31dd516cd822de881844e39e83a52138502171ae94362c0f8a2e9",
       "EthLib/Cryptography/Wots.lean": "d818177d0df6619a209f2678625b0e94984999c83abbb66423f18d565f3a7b43"
     }
+  },
+  "proof_files": {
+    "EthLib/Cryptography/Hash/Keccak/State.lean": "ff234137651ef31186592f68d7c4e6659d0cbee754636aee85f14f7577be7fae",
+    "EthLib/Base/Proofs/Bytes.lean": "c54228378d05eea6243d3cd5e05bb188880fdf07e25fbdb12793006a6ae6ae81",
+    "EthLib/Cryptography/Proofs/Hash/Keccak/Basic.lean": "bfc80c0d741d7aa097a55b2a3849a1babe36307427942b11688f8223c60f5b68"
+  },
+  "polyfun": {
+    "revision": "7f64d8b21a0e52d5f84b1a9477e9e65e44edf429",
+    "files": {
+      "PolyFun/Control/Monad/Hom.lean": "1bf3ce1a193c09e85d9ed9ce98546b3025f28db22a22e79f388d3cfeb65b7d67"
+    }
   }
 }

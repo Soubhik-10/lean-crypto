@@ -7,8 +7,8 @@ namespace RustCrypto.BatchPositions
 set_option maxHeartbeats 2000000
 
 def addressBytes (address : Address) (height position : U32) : List U8 :=
-  address.val.take 40 ++ (core.num.U32.to_be_bytes height).val ++
-    (core.num.U32.to_be_bytes position).val ++ address.val.drop 48
+  address.val.take 32 ++ (core.num.U32.to_be_bytes height).val ++
+    (core.num.U32.to_be_bytes position).val ++ address.val.drop 40
 
 @[step] theorem body_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (height : U32) (positions : Aeneas.Std.Array U32 2#usize)

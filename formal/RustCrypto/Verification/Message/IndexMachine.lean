@@ -1,28 +1,25 @@
 module
 public import RustCrypto.Verification.Message.IndexBridge
+public import RustCrypto.Wots.Chain
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.MessageHashBridge
 set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
-theorem raw_tree_bound (digest : Aeneas.Std.Array U8 34#usize) : rawTree digest < 262144 := Nat.mod_lt _ (by decide)
+theorem raw_tree_bound (digest : Aeneas.Std.Array U8 39#usize) : rawTree digest < 262144 := Nat.mod_lt _ (by decide)
 
-theorem raw_leaf_bound (digest : Aeneas.Std.Array U8 34#usize) : rawLeaf digest < 256 := by
+theorem raw_leaf_bound (digest : Aeneas.Std.Array U8 39#usize) : rawLeaf digest < 256 := by
   unfold rawLeaf
   scalar_tac
 
-theorem digest_index_bound (digest : Aeneas.Std.Array U8 34#usize) :
-    EthLib.Cryptography.Sphincs.digestIndex (ForsDigest.nativeDigest digest) < 67108864 := by
-  rw [digest_index_native]
-  have ht := raw_tree_bound digest
-  have hl := raw_leaf_bound digest
-  omega
+theorem digest_index_bound (d : Sphincs.MessageDigest) : (Sphincs.digestIndex d).val < 67108864 :=
+  (Sphincs.digestIndex d).isLt
 
 /-- The machine-word mask discards exactly the six unused high tree-index bits. -/
-theorem masked_tree_val (digest : Aeneas.Std.Array U8 34#usize) :
+theorem masked_tree_val (digest : Aeneas.Std.Array U8 39#usize) :
     ((core.num.U32.from_be_bytes (Aeneas.Std.Array.make 4#usize
-      [0#u8,digest.val[30]!,digest.val[31]!,digest.val[32]!])) &&& 262143#u32).val = rawTree digest := by
+      [0#u8,digest.val[35]!,digest.val[36]!,digest.val[37]!])) &&& 262143#u32).val = rawTree digest := by
   rw [UScalar.val_and,ForsDigest.field24_val]
   have hm : (262143#u32).val = 2^18-1 := rfl
   rw [hm,Nat.and_two_pow_sub_one_eq_mod]

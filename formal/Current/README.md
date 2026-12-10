@@ -38,10 +38,12 @@ manifest case to match. Negative controls deliberately corrupt outputs and must
 fail both comparison executables. These comparisons are finite tests, not a
 universal source-refinement proof.
 
-The existing `RustCrypto` source proofs and their EthLib pin certify the old source
-only. Their port to the current scheme remains required, including the production FORS and WOTS secret loops,
-18-byte nodes, compressed addresses and the final AVX2 window.
-The old source gate must not be reported as certifying the new source. The pinned
+The source proofs now connect the release's compressed addresses, single-node and
+parent hashes, key expansion, signing randomizer, bounded WOTS search and
+FORS leaf selection to the translated Rust. The Keccak bridge compares all
+32 output bytes of the EthLib and leanVM hashes for every input. The complete
+certificate still requires the source-level key generation, signing, verification
+and roundtrip theorems on every supported backend. The pinned
 upstream release also explicitly omits updated leanSPHINCS verifier machine-code
 checks; the mathematical statement is a separate artifact.
 

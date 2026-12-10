@@ -1,68 +1,78 @@
 module
 public import RustCrypto.Hash.AddressBridge
-public import EthLib.Cryptography.Sphincs.Ots
+public import RustCrypto.Hash.Primitives
+public import RustCrypto.Hash.Statement
+public import RustCrypto.Common.ByteRelations
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.TweakableBridge
-open RustCrypto.WotsChain RustCrypto.AddressBridge
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+open RustCrypto.AddressBridge
 
-def nativeNode (node : Node) : EthLib.Cryptography.Sphincs.Digest :=
-  ⟨(node.val.map (fun b => UInt8.ofBitVec b.bv)).toArray, by simp [EthLib.Cryptography.Sphincs.Constants.N]⟩
+abbrev nativeNode (node : Aeneas.Std.Array U8 18#usize) : Sphincs.Digest := asBits node
 
-@[simp] theorem native_node_list (node : Node) :
-    (nativeNode node).toList = node.val.map (fun b => UInt8.ofBitVec b.bv) := by rfl
+theorem truncate_bytes (xs : List UInt8) (h : xs.length = 32) :
+    HashSig.ofLittleEndianBytes 18 (xs.take 18) =
+      Sphincs.truncateHash (HashSig.ofLittleEndianBytes 32 xs) := by
+  let digest := HashSig.ofLittleEndianBytes 32 xs
+  have he := HashSig.littleEndianBytes_ofLittleEndianBytes h
+  change HashSig.littleEndianBytes 32 digest = xs at he
+  have hbytes : (HashSig.littleEndianBytes 32 digest).take 18 =
+      HashSig.littleEndianBytes 18 (Sphincs.truncateHash digest) := by
+    apply List.ext_getElem
+    · simp [HashSig.littleEndianBytes]
+    · intro i hi hj
+      have hpos : i < 18 := by simpa [HashSig.littleEndianBytes] using hj
+      simp only [List.getElem_take, HashSig.littleEndianBytes, List.getElem_ofFn]
+      apply UInt8.toBitVec_inj.1
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      have hl : 8*i+j < Sphincs.digestBits := by change 8*i+j < 144; omega
+      change (digest.extractLsb' (8*i) 8).getLsbD j =
+        (((digest.extractLsb' 0 Sphincs.digestBits).extractLsb' (8*i) 8).getLsbD j)
+      simp only [BitVec.getLsbD_extractLsb',
+        decide_eq_true hj, decide_eq_true hl, Bool.true_and, Nat.zero_add]
+  rw [he] at hbytes
+  rw [hbytes]
+  exact HashSig.ofLittleEndianBytes_littleEndianBytes 18 (Sphincs.truncateHash digest)
 
-theorem trunc_list {n : Nat} (values : Vector UInt8 n) (r : Nat) (h : r ≤ n) :
-    (EthLib.Cryptography.Sphincs.trunc r values h).toList = values.toList.take r := by
-  apply List.ext_getElem
-  · simp [EthLib.Cryptography.Sphincs.trunc, h]
-  · intro i hi hother
-    simp [EthLib.Cryptography.Sphincs.trunc]
+theorem hash_bytes (input : List U8) :
+    asBits (RustCrypto.digest input) =
+      HashSig.ofLittleEndianBytes 32 (EthLib.Cryptography.Hash.Keccak.keccak256
+        (RustCrypto.bytes input)).toList := by
+  change HashSig.ofLittleEndianBytes 32 (native (RustCrypto.digest input)).toList = _
+  rw [native_list, ByteBridge.digest_native]
 
-@[simp] theorem source_bytes_list (values : List U8) :
-    (RustCrypto.bytes values).data.toList = values.map (fun b => UInt8.ofBitVec b.bv) := by
-  simp [RustCrypto.bytes, ByteBridge.byte_native_eq]
+theorem digest_statement (input : List U8) :
+    asBits (RustCrypto.digest input) = HashSig.OverPermutation.keccakHash (m := Id)
+      LeanVM.Semantics.keccakF1600 (input.map (fun b => UInt8.ofBitVec b.bv)) := by
+  rw [hash_bytes, show RustCrypto.bytes input = ⟨(input.map (fun b => UInt8.ofBitVec b.bv)).toArray⟩ by
+    simp [RustCrypto.bytes, ByteBridge.byte_native_eq], Batching.KeccakModel.keccak256_bytes]
+  rfl
 
-theorem node_preimage (address : Address) (node : Node)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
-    RustCrypto.bytes (address.val.take 48 ++ node.val) =
-      EthLib.Cryptography.Sphincs.thInput seed adrs (EthLib.Base.packBytes (nativeNode node)) := by
-  apply ByteArray.ext
-  apply _root_.Array.toList_inj.1
-  simp_all [EthLib.Cryptography.Sphincs.thInput, EthLib.Base.packBytes,
-    source_bytes_list, nativeNode, Vector.toList, List.map_append, List.append_assoc]
+theorem truncated_digest (input : List U8) :
+    HashSig.ofLittleEndianBytes 18 (((RustCrypto.digest input).val.take 18).map (fun b => UInt8.ofBitVec b.bv)) =
+      Sphincs.truncateHash (HashSig.OverPermutation.keccakHash (m := Id)
+        LeanVM.Semantics.keccakF1600 (input.map (fun b => UInt8.ofBitVec b.bv))) := by
+  rw [List.map_take, truncate_bytes _ (by simp), ← digest_statement]
+  rfl
 
-theorem th_pure_list (seed : EthLib.Cryptography.Sphincs.PkSeed)
-    (adrs : EthLib.Cryptography.Sphincs.Adrs) (payload : ByteArray) :
-    (EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId seed adrs payload).toList =
-      (EthLib.Cryptography.Hash.Keccak.keccak256
-        (EthLib.Cryptography.Sphincs.thInput seed adrs payload)).toList.take 16 := by
-  calc
-    _ = (EthLib.Cryptography.Sphincs.trunc EthLib.Cryptography.Sphincs.Constants.N
-      (EthLib.Cryptography.Sphincs.hash (EthLib.Cryptography.Sphincs.thInput seed adrs payload))).toList := by rfl
-    _ = (EthLib.Cryptography.Sphincs.hash
-      (EthLib.Cryptography.Sphincs.thInput seed adrs payload)).toList.take
-        EthLib.Cryptography.Sphincs.Constants.N := trunc_list _ _ _
-    _ = _ := by simp only [EthLib.Cryptography.Sphincs.Constants.N]; rfl
-
-/-- The actual source single-node hash is EthLib's canonical addressed hash. -/
-@[step] theorem hash_node_ethlib_spec (address : Address) (node : Node)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
-    lean_sphincs.hash.HashContext.hash_node address node ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId
-        seed adrs (EthLib.Base.packBytes (nativeNode node)) ∧
-      out.2.val.take 48 = address.val.take 48 ⦄ := by
-  apply WP.spec_mono (RustCrypto.hash_node_spec address node)
-  rintro ⟨result,next⟩ ⟨hout,hnext⟩
+/-- A single production chain hash equals the release's addressed hash at the encoded address. -/
+@[step] theorem hash_node_statement_spec (address : lean_sphincs.hash.HashContext) (value : Aeneas.Std.Array U8 18#usize)
+    (seed : Sphincs.PublicParameter) (adr : Sphincs.Address)
+    (hprefix : (address.val.take 40).map (fun b => UInt8.ofBitVec b.bv) =
+      HashSig.littleEndianBytes 18 seed ++ adr.toBytes) :
+    lean_sphincs.hash.HashContext.hash_node address value ⦃ out =>
+      nativeNode out.1 = Sphincs.Verification.addressedHash (m := Id) LeanVM.Semantics.keccakF1600 seed adr
+        (HashSig.littleEndianBytes 18 (nativeNode value)) ∧ out.2.val.take 40 = address.val.take 40 ⦄ := by
+  apply WP.spec_mono (RustCrypto.hash_node_spec address value)
+  rintro ⟨node,next⟩ ⟨hout,hnext⟩
   constructor
-  · apply Vector.toList_inj.1
-    rw [native_node_list, hout, List.map_take, ByteBridge.digest_native]
-    rw [th_pure_list, node_preimage address node seed adrs hprefix]
-  · rw [hnext]
-    simp [List.setSlice!, List.take_of_length_le]
+  · have hb : HashSig.littleEndianBytes 18 (nativeNode value) = (native value).toList := asBits_bytes value
+    change HashSig.ofLittleEndianBytes 18 (native node).toList = _
+    rw [native_list, hout, truncated_digest, List.map_append, hprefix]
+    change _ = Sphincs.truncateHash (HashSig.OverPermutation.keccakHash (m := Id)
+      LeanVM.Semantics.keccakF1600 (Sphincs.addressedHashInput seed adr (HashSig.littleEndianBytes 18 (nativeNode value))))
+    rw [Sphincs.addressedHashInput, hb, native_list]
+  · simp [hnext, List.setSlice!, List.take_of_length_le]
 
 end RustCrypto.TweakableBridge

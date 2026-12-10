@@ -1,89 +1,64 @@
 module
-public import RustCrypto.Hash.DomainFrame
+public import RustCrypto.Wots.Source
+public import RustCrypto.Hash.AddressBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
-namespace RustCrypto.WotsEthlib
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+namespace RustCrypto.WotsSource
+open RustCrypto.WotsChain RustCrypto.AddressBridge
+open Sphincs.KeyGenerationAndSigning (ExpandedKey)
+set_option maxHeartbeats 90000
 
-def nativeSeed (seed : Aeneas.Std.Array U8 32#usize) : EthLib.Cryptography.Sphincs.Seed :=
-  ⟨(seed.val.map (fun b => UInt8.ofBitVec b.bv)).toArray,
-    by simp [EthLib.Cryptography.Sphincs.Constants.SEED_LEN]⟩
+private theorem prf_prefix (address : Address) (pair : U32) :
+    (prfAddress address pair).val.take 40 =
+      address.val.take 27 ++ [5#u8] ++ (core.num.U32.to_be_bytes pair).val ++ List.replicate 8 0#u8 := by
+  have hz : (core.num.U32.to_be_bytes 0#u32).val = List.replicate 4 0#u8 := by decide +kernel
+  have hc : UScalar.cast .U8 5#u32 = 5#u8 := by decide +kernel
+  simp [prfAddress, positioned, domain, List.set_eq_take_append_cons_drop, List.setSlice!,
+    List.take_append, List.drop_append, List.append_assoc, List.take_of_length_le,
+    List.drop_of_length_le, hc, hz]
 
-@[simp] theorem native_seed_list (seed : Aeneas.Std.Array U8 32#usize) :
-    (nativeSeed seed).toList = seed.val.map (fun b => UInt8.ofBitVec b.bv) := by rfl
-
-theorem secret_preimage (address : Address) (secret : Aeneas.Std.Array U8 32#usize)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
-    RustCrypto.bytes (address.val.take 48 ++ secret.val) =
-      EthLib.Cryptography.Sphincs.thInput seed adrs (EthLib.Base.packBytes (nativeSeed secret)) := by
-  apply ByteArray.ext
-  apply _root_.Array.toList_inj.1
-  simp_all [EthLib.Cryptography.Sphincs.thInput, EthLib.Base.packBytes,
-    source_bytes_list, nativeSeed, Vector.toList, List.map_append, List.append_assoc]
-
-@[step] theorem derive_secret_ethlib_spec (address : Address) (secret : Aeneas.Std.Array U8 32#usize)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (adrs : EthLib.Cryptography.Sphincs.Adrs)
-    (hprefix : (address.val.take 48).map (fun b => UInt8.ofBitVec b.bv) = seed.toList ++ adrs.toList) :
-    lean_sphincs.hash.HashContext.derive_secret address secret ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-        seed (nativeSeed secret) adrs ∧ out.2.val.take 48 = address.val.take 48 ⦄ := by
-  apply WP.spec_mono (RustCrypto.derive_secret_spec address secret)
-  rintro ⟨result,next⟩ ⟨hout,hnext⟩
-  have hfull : address.val.setSlice! 48 secret.val = address.val.take 48 ++ secret.val := by
-    simp [List.setSlice!]
-  constructor
-  · apply Vector.toList_inj.1
-    rw [native_node_list, hout, hfull, List.map_take, ByteBridge.digest_native,
-      EthLib.Cryptography.Sphincs.prf, th_pure_list, secret_preimage address secret seed adrs hprefix]
-  · rw [hnext]
-    simp [List.setSlice!, List.take_of_length_le]
-
-/-- The actual WOTS chain start uses EthLib's PRF address and resets the chain domain. -/
-@[step] theorem chain_start_ethlib_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) (oldTag : U32) (old2 old3 : Nat)
-    (hhead : address.val.take 48 = typedKeyHead seed key oldTag old2 old3) :
-    lean_sphincs.wots.chain_start address secret (stepWord key.leaf) (stepWord chain.val) ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (nativeSeed secret) (EthLib.Cryptography.Sphincs.adrsPrf key chain) ∧
-      out.2.val.take 48 = keyHead seed key 0 0 ⦄ := by
-  unfold lean_sphincs.wots.chain_start
-  simp only [lean_sphincs.wots.WOTS_PRF, lean_sphincs.wots.WOTS_CHAIN]
-  step with WotsSource.domain_spec
-  step
-  have hzero : stepWord 0 = 0#u32 := by
-    apply UScalar.eq_of_val_eq
+/-- For a key's public seed and layer/tree prefix, secret i in the translated WOTS
+public-leaf loop is chain i's starting value in the pinned statement. -/
+theorem streamNode_otsSecrets (key : ExpandedKey) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (leaf : Sphincs.TreeLeafIndex) (i : Sphincs.ChainIndex) (address : Address)
+    (publicSeed : Node) (seed : Aeneas.Std.Array U8 32#usize)
+    (hpublic : (native publicSeed).toList = HashSig.littleEndianBytes 18 key.publicSeed)
+    (hseed : seed.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList)
+    (hframe : address.val.take 27 = publicSeed.val ++ [UScalar.cast .U8 (stepWord layer.val)] ++
+      (core.num.U64.to_be_bytes (⟨BitVec.ofNat 64 tree.val⟩ : U64)).val) :
+    let r := chainReader address seed (stepWord leaf.val)
+    HashSig.ofLittleEndianBytes 18 ((streamNode {r with offset := 18 * i.val}).val.map
+      (fun b => UInt8.ofBitVec b.bv)) =
+      (Sphincs.KeyGenerationAndSigning.otsSecrets (m := Id) LeanVM.Semantics.keccakF1600 key layer tree leaf) i := by
+  let pair := stepWord leaf.val
+  let t : U64 := ⟨BitVec.ofNat 64 tree.val⟩
+  have hz : (core.num.U32.to_be_bytes 0#u32).val = List.replicate 4 0#u8 := by decide +kernel
+  have hc : UScalar.cast .U8 (⟨BitVec.ofNat 32 Sphincs.AddressType.wotsPrf.word⟩ : U32) = 5#u8 :=
+    by decide +kernel
+  have haddr : (prfAddress address pair).val.take 40 =
+      headBytes publicSeed (stepWord layer.val) t ⟨BitVec.ofNat 32 Sphincs.AddressType.wotsPrf.word⟩ pair 0#u32 0#u32 := by
+    rw [prf_prefix, hframe]
+    simp [headBytes, hz, hc, List.append_assoc, t]
+  have hinput : (chainReader address seed pair).input =
+      Sphincs.addressedHashInput key.publicSeed (Sphincs.keygenDomainFields (.oneTimeKey layer tree leaf))
+        key.secretSeed.bytes.toList := by
+    dsimp only [chainReader, Implementation.Shake256.finalize]
+    rw [List.map_append, haddr, canonical_prefix publicSeed (stepWord layer.val) t .wotsPrf pair 0#u32 0#u32, hpublic, hseed]
+    have hl : (stepWord layer.val).bv.setWidth 8 = BitVec.ofNat 8 layer.val := by
+      apply BitVec.eq_of_toNat_eq
+      change ((BitVec.ofNat 32 layer.val).setWidth 8).toNat = (BitVec.ofNat 8 layer.val).toNat
+      simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      omega
+    simp only [hl, Sphincs.addressedHashInput, Sphincs.keygenDomainFields, Sphincs.keyAddress, Sphincs.makeAddress,
+      List.append_assoc]
     rfl
-  have hd : address1.val.take 48 = typedKeyHead seed key 5#u32 0 0 := by
-    rw [address1_post]
-    simpa only [typedKeyHead, hzero] using
-      domain_frame address seed (stepWord key.layer.toNat) (treeWord key.tree) oldTag
-        (stepWord key.leaf) (stepWord old2) (stepWord old3) 5#u32 (stepWord key.leaf) hhead
-  have ha : address2 = positioned address1 (stepWord chain.val) 0#u32 := by
-    apply Aeneas.Std.Array.ext
-    simpa only [positioned, Aeneas.Std.Array.from_val] using address2_post
-  have hp : address2.val.take 48 = typedKeyHead seed key 5#u32 chain.val 0 := by
-    rw [ha]
-    simpa only [typedKeyHead, hzero] using
-      positioned_frame address1 seed (stepWord key.layer.toNat) (treeWord key.tree) 5#u32
-        (stepWord key.leaf) (stepWord 0) (stepWord 0) (stepWord chain.val) 0#u32 hd
-  have hn : (address2.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsPrf key chain).toList := by
-    rw [hp]
-    exact prf_head_native seed key chain
-  step with derive_secret_ethlib_spec address2 secret (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsPrf key chain) hn
-  step with WotsSource.domain_spec
-  constructor
-  · exact secret_post
-  · rw [address4_post]
-    have hh : address3.val.take 48 = typedKeyHead seed key 5#u32 chain.val 0 := by
-      rw [secret_post1, hp]
-    simpa only [typedKeyHead, keyHead, hzero] using
-      domain_frame address3 seed (stepWord key.layer.toNat) (treeWord key.tree) 5#u32
-        (stepWord key.leaf) (stepWord chain.val) (stepWord 0) 0#u32 (stepWord key.leaf) hh
+  dsimp only
+  rw [hinput]
+  simpa only [streamNode, Aeneas.Std.Array.from_val, List.map_map, Function.comp_def,
+    UInt8.ofBitVec_toBitVec, List.map_id_fun', id_eq, Implementation.Shake256.update,
+    Implementation.Shake256.finalize, List.nil_append, Sphincs.addressedHashInput,
+    Sphincs.KeyGenerationAndSigning.otsSecrets]
+    using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 key
+      (.oneTimeKey layer tree leaf) Sphincs.chainCount i
 
-end RustCrypto.WotsEthlib
+end RustCrypto.WotsSource
