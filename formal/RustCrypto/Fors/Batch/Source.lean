@@ -7,12 +7,6 @@ open RustCrypto.WotsChain
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
 
-def leafStep (address : Address) (opening : Aeneas.Std.Array U8 198#usize) (position : U32) : Node × Address :=
-  let current := positioned address 0#u32 position
-  let secret := readNode opening 0
-  (Aeneas.Std.Array.from ((RustCrypto.digest (current.val.take 40 ++ secret.val)).val.take 18) (by simp),
-    current.setSlice! 40 secret.val)
-
 /-- The entire extracted SIMD FORS batch is lane-wise leaf hashing followed by ten parent steps. -/
 @[step] theorem recover_batch_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)

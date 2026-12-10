@@ -1,5 +1,7 @@
 module
 public import RustCrypto.Fors.Forest.Model
+public import RustCrypto.Fors.Forest.Read
+public import RustCrypto.Fors.Batch.Full
 public import RustCrypto.Hash.Batch.AppendNodes
 @[expose] public section
 open Aeneas Aeneas.Std Result

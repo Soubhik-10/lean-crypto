@@ -4,7 +4,7 @@ public import RustCrypto.Wots.Avx2.Queue
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge
 set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
@@ -13,31 +13,29 @@ abbrev eligible (digits : WotsRecover.Digits) (offset : Usize) (step : U8) (j : 
 
 /-- One actual scan iteration either queues a chain or flushes its four-lane group. -/
 @[step] theorem scan_body_spec (addresses : Aeneas.Std.Array Address 4#usize)
-    (nodes : Aeneas.Std.Array Node 16#usize) (digits : WotsRecover.Digits) (offset : Usize) (step : U8)
+    (nodes : Aeneas.Std.Array Node 16#usize) (digits : WotsRecover.Digits) (offset width : Usize) (step : U8)
     (chains : Aeneas.Std.Array Usize 4#usize) (count chain : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hchain : chain.val < 16) (hcount : count.val < 4) (hoffset : offset.val+16 ≤ 64)
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hchain : chain.val < width.val) (hw : width.val ≤ 16) (hroom : offset.val+width.val ≤ 72) (hcount : count.val < 4) (hoffset : offset.val < 72)
     (hchains : ∀ j < 4, (chains[j]!).val < 16)
-    (hframes : ∀ j < 4, keyFrame (addresses[j]!) seed key .wotsHash) :
-    lean_sphincs.wots.recover_window_loop0_loop0.body digits offset step addresses nodes chains count chain ⦃ out =>
+    (hframes : ∀ j < 4, chainFrame (addresses[j]!) seed layer tree leaf) :
+    lean_sphincs.wots.recover_window_loop0_loop0.body digits offset width step addresses nodes chains count chain ⦃ out =>
       match out with
       | .done _ => False
       | .cont (nextAddresses,nextNodes,nextChains,nextCount,nextChain) =>
           nextChain.val = chain.val+1 ∧
-          (∀ j < 4, keyFrame (nextAddresses[j]!) seed key .wotsHash) ∧
+          (∀ j < 4, chainFrame (nextAddresses[j]!) seed layer tree leaf) ∧
           (if eligible digits offset step chain.val then
             nextChains = chains.set count chain ∧
             (if count.val+1 = 4 then nextCount.val = 0 ∧
               ∀ j < 16, nativeNode (nextNodes[j]!) =
-                if selected4 nextChains j then chainHash seed key (offset.val+j) step.val (nativeNode (nodes[j]!))
+                if selected4 nextChains j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (nodes[j]!))
                 else nativeNode (nodes[j]!)
              else nextCount.val = count.val+1 ∧ nextNodes = nodes)
            else nextChains = chains ∧ nextCount = count ∧ nextNodes = nodes) ⦄ := by
   classical
   unfold lean_sphincs.wots.recover_window_loop0_loop0.body
-  have hrun : chain < lean_sphincs.wots.CHAINS_PER_WINDOW := by
-    simp only [lean_sphincs.wots.CHAINS_PER_WINDOW]
-    scalar_tac
+  have hrun : chain < width := by scalar_tac
   simp only [ite_eq_left hrun]
   step as ⟨index,hindex⟩
   step as ⟨digit,hdigit⟩
@@ -54,22 +52,22 @@ abbrev eligible (digits : WotsRecover.Digits) (offset : Usize) (step : U8) (j : 
     dsimp only at hborrow hrestore ⊢
     simp only [hrestore]
     step as ⟨nextCount,hnextCount⟩
-    have hnewchains := append_bounded chains count chain hcount hchain hchains
+    have hnewchains := append_bounded chains count chain hcount (by omega) hchains
     by_cases hflush : count.val+1 = 4
     · have heq : nextCount = lean_sphincs.hash.batch.WIDTH := by
         apply UScalar.eq_of_val_eq
         simp only [lean_sphincs.hash.batch.WIDTH]
         scalar_tac
       simp only [ite_eq_left heq,ite_eq_left hactive,ite_eq_left hflush]
-      step with recover_group_spec addresses nodes (chains.set count chain) offset step seed key hnewchains hoffset hframes
+      step with recover_group_spec addresses nodes (chains.set count chain) offset step seed layer tree leaf hnewchains hoffset hframes
         as ⟨nextState,values,hscatter,hvalues,hnextFrames⟩
       rcases nextState with ⟨nextAddresses,nextNodes⟩
       dsimp only at hscatter hvalues hnextFrames ⊢
       step as ⟨nextChain,hnextChain⟩
       refine ⟨hnextChain,hnextFrames,rfl,?_⟩
       intro j hj
-      let f : Nat → EthLib.Cryptography.Sphincs.Digest :=
-        fun k => chainHash seed key (offset.val+k) step.val (nativeNode (nodes[k]!))
+      let f : Nat → Sphincs.Digest :=
+        fun k => chainHash seed layer tree leaf (offset.val+k) step.val (nativeNode (nodes[k]!))
       have hv : ∀ lane < 4, nativeNode (values[lane]!) = f ((chains.set count chain)[lane]!).val := by
         intro lane hlane
         exact hvalues lane hlane

@@ -1,5 +1,6 @@
 module
 public import RustCrypto.Tree.Build.Root
+public import RustCrypto.Tree.Build.RootCoverage
 public import RustCrypto.Tree.ParentBridge
 public import RustCrypto.Wots.PublicLeafBridge
 @[expose] public section
@@ -18,45 +19,71 @@ private theorem row_at (size : Nat) (f : Nat → Digest) (i : Nat) (hi : i < siz
     ((List.range size).map f).getD i 0 = f i := by
   simp [List.getD_eq_getElem?_getD, hi]
 
-/-- The pinned breadth-first Merkle construction yields the same root as the
-left/right recurrence used by the translated Rust traversal. -/
+/-- Every level of the statement's breadth-first tree contains the corresponding recursive nodes. -/
+theorem level_at (leaf : Nat → Digest) (parent : Nat → Nat → HashSig.HashInput → Digest)
+    (remaining base level index : Nat) (hl : level ≤ remaining) (hi : index < 2^(remaining-level)) :
+    let row := (List.range (2^remaining)).map (merkleNode leaf parent base)
+    levelNode (merkleLevelsFrom (m := Id) parent base row remaining) level index =
+      merkleNode leaf parent (base+level) index := by
+  induction remaining generalizing base level with
+  | zero =>
+    have hz : level = 0 := by omega
+    subst level
+    change ((List.range (2^0)).map (merkleNode leaf parent base)).getD index 0 = _
+    exact row_at _ _ _ hi
+  | succ n ih =>
+    let row := (List.range (2^(n+1))).map (merkleNode leaf parent base)
+    cases level with
+    | zero =>
+      change row.getD index 0 = _
+      exact row_at _ _ _ hi
+    | succ level =>
+      have hlen : row.length / 2 = 2^n := by simp [row, Nat.pow_succ]
+      have habove : (List.range (row.length / 2)).map (fun i => parent (base+1) i
+            (nodePayload (row.getD (2*i) 0) (row.getD (2*i+1) 0))) =
+          (List.range (2^n)).map (merkleNode leaf parent (base+1)) := by
+        rw [hlen]
+        apply List.map_congr_left
+        intro i hm
+        have hib := List.mem_range.mp hm
+        dsimp only [row]
+        rw [row_at (2^(n+1)) _ (2*i) (by rw [Nat.pow_succ]; omega),
+            row_at (2^(n+1)) _ (2*i+1) (by rw [Nat.pow_succ]; omega)]
+        rfl
+      change levelNode (merkleLevelsFrom (m := Id) parent base row (n+1)) (level+1) index = _
+      simp only [merkleLevelsFrom, Bind.bind, Pure.pure, mapM_id, habove, levelNode, List.getD_cons_succ]
+      simpa only [levelNode, Nat.add_assoc, Nat.add_comm 1 level] using ih (base+1) level (by omega) (by simpa using hi)
+
+/-- The pinned breadth-first Merkle construction yields the recursive root. -/
 theorem level_root (leaf : Nat → Digest) (parent : Nat → Nat → HashSig.HashInput → Digest)
     (remaining base : Nat) :
     let row := (List.range (2^remaining)).map (merkleNode leaf parent base)
     levelNode (merkleLevelsFrom (m := Id) parent base row remaining) remaining 0 =
-      merkleNode leaf parent (base+remaining) 0 := by
-  induction remaining generalizing base with
-  | zero => simp [merkleLevelsFrom, levelNode, Pure.pure]
-  | succ n ih =>
-    let row := (List.range (2^(n+1))).map (merkleNode leaf parent base)
-    have hlen : row.length / 2 = 2^n := by simp [row, Nat.pow_succ]
-    have habove : (List.range (row.length / 2)).map (fun i => parent (base+1) i
-          (nodePayload (row.getD (2*i) 0) (row.getD (2*i+1) 0))) =
-        (List.range (2^n)).map (merkleNode leaf parent (base+1)) := by
-      rw [hlen]
-      apply List.map_congr_left
-      intro i hi
-      have hib := List.mem_range.mp hi
-      dsimp only [row]
-      rw [row_at (2^(n+1)) _ (2*i) (by rw [Nat.pow_succ]; omega),
-          row_at (2^(n+1)) _ (2*i+1) (by rw [Nat.pow_succ]; omega)]
-      rfl
-    change levelNode (merkleLevelsFrom (m := Id) parent base row (n+1)) (n+1) 0 = _
-    simp only [merkleLevelsFrom, Bind.bind, Pure.pure, mapM_id, habove, levelNode, List.getD_cons_succ]
-    simpa only [levelNode, Nat.add_assoc, Nat.add_comm 1 n] using ih (base+1)
+      merkleNode leaf parent (base+remaining) 0 :=
+  level_at leaf parent remaining base remaining 0 (by omega) (Nat.two_pow_pos _)
+
+
+theorem tree_levels_at (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) (level index : Nat)
+    (hl : level ≤ layerHeight layer) (hi : index < 2^(layerHeight layer-level)) :
+    levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree) level index =
+      merkleNode (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
+        (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
+        level index := by
+  unfold treeLevels
+  simp only [Bind.bind, mapM_id, merkleLevels]
+  simpa only [merkleNode, Nat.zero_add] using level_at
+    (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
+    (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
+    (layerHeight layer) 0 level index hl hi
+
 
 /-- The statement's XMSS root is the recursive hash of its WOTS public leaves. -/
 theorem tree_levels_root (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) :
     levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree) (layerHeight layer) 0 =
       merkleNode (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
         (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
-        (layerHeight layer) 0 := by
-  unfold treeLevels
-  simp only [Bind.bind, mapM_id, merkleLevels]
-  simpa only [merkleNode, Nat.zero_add] using level_root
-    (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (leafOfNat i))
-    (fun h i => Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
-    (layerHeight layer) 0
+        (layerHeight layer) 0 :=
+  tree_levels_at key layer tree _ 0 (by omega) (Nat.two_pow_pos _)
 
 end RustCrypto.BuildRoot
 
@@ -98,7 +125,7 @@ theorem xmss_parent_statement (address : Address) (seed : Node) (layer : Layer) 
       List.append_assoc] using he
 
 /-- The actual Rust tree traversal returns the root of the pinned XMSS tree at every layer. -/
-theorem build_xmss_statement (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
+theorem build_xmss_with_path (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
     (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (layer : Layer)
     (tree : TreeIndex) (height target : U32) (path : Slice Node)
     (hh : height.val = Sphincs.layerHeight layer) (hpk : asBits seed = key.publicSeed)
@@ -107,7 +134,11 @@ theorem build_xmss_statement (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
     lean_sphincs.tree.build_xmss address secret height target path ⦃ out =>
       asBits out.1 = Sphincs.KeyGenerationAndSigning.levelNode
         (Sphincs.KeyGenerationAndSigning.treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree) height.val 0 ∧
-      out.2.1.val.take 27 = treePrefix seed layer tree ⦄ := by
+      out.2.1.val.take 27 = treePrefix seed layer tree ∧
+      out.2.2.val.map TweakableBridge.nativeNode = patch (fun z => merkleNode
+        (fun i => Sphincs.KeyGenerationAndSigning.otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key layer tree (Sphincs.leafOfNat i))
+        (fun h i => Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i))
+        z (siblingIndex target.val z)) height.val 0 target.val (path.val.map TweakableBridge.nativeNode) ⦄ := by
   let leafVal := fun i => Sphincs.KeyGenerationAndSigning.otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key
     layer tree (Sphincs.leafOfNat i)
   let parent := fun h i => Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.node layer tree h i)
@@ -145,10 +176,57 @@ theorem build_xmss_statement (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
   have hi : (0#u32).val < 2^(10-height.val) := Nat.two_pow_pos _
   unfold lean_sphincs.tree.build_xmss lean_sphincs.tree.build_tree
   simp only [Aeneas.Std.uncurry, Aeneas.Std.bind_assoc]
-  step with build_subtree_root_spec value frame secret leaf_ok parent_ok height.val address height 0#u32 target path rfl bound hi hframe
-    as ⟨res, hv, hf, hk⟩
+  step with subtree_path value frame (fun _ => .Xmss) secret leaf_ok parent_ok height.val address height 0#u32 target path rfl bound hi hframe
+    as ⟨res, hv, hf, hk, hp⟩
   have ht := tree_levels_root key layer tree
   rw [← hh] at ht
-  exact ⟨hv.trans ht.symm, hf⟩
+  exact ⟨hv.trans ht.symm, hf, hp⟩
+
+theorem build_xmss_statement (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
+    (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (layer : Layer)
+    (tree : TreeIndex) (height target : U32) (path : Slice Node)
+    (hh : height.val = Sphincs.layerHeight layer) (hpk : asBits seed = key.publicSeed)
+    (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList)
+    (hframe : address.val.take 27 = treePrefix seed layer tree) :
+    lean_sphincs.tree.build_xmss address secret height target path ⦃ out =>
+      asBits out.1 = Sphincs.KeyGenerationAndSigning.levelNode
+        (Sphincs.KeyGenerationAndSigning.treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree) height.val 0 ∧
+      out.2.1.val.take 27 = treePrefix seed layer tree ⦄ := by
+  apply WP.spec_mono (build_xmss_with_path key address seed secret layer tree height target path hh hpk hsk hframe)
+  intro out h
+  exact ⟨h.1, h.2.1⟩
+
+theorem sibling_in_range (height level target : Nat) (hl : level < height) (ht : target < 2^height) :
+    siblingIndex target level < 2^(height-level) := by
+  apply Nat.xor_lt_two_pow
+  · apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).2
+    rw [← Nat.pow_add, Nat.sub_add_cancel (by omega)]
+    exact ht
+  · have h := Nat.pow_le_pow_right (n := 2) (by decide) (show 1 ≤ height-level by omega)
+    omega
+
+/-- For a full-size output path, every written authentication node is the sibling selected
+at that level of the pinned XMSS tree. -/
+theorem build_xmss_path_statement (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
+    (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (layer : Layer)
+    (tree : TreeIndex) (height target : U32) (path : Slice Node)
+    (hh : height.val = Sphincs.layerHeight layer) (ht : target.val < 2^height.val) (hlen : path.val.length = height.val)
+    (hpk : asBits seed = key.publicSeed) (hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList)
+    (hframe : address.val.take 27 = treePrefix seed layer tree) :
+    let levels := Sphincs.KeyGenerationAndSigning.treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key layer tree
+    lean_sphincs.tree.build_xmss address secret height target path ⦃ out =>
+      asBits out.1 = Sphincs.KeyGenerationAndSigning.levelNode levels height.val 0 ∧
+      out.2.1.val.take 27 = treePrefix seed layer tree ∧
+      out.2.2.val.map TweakableBridge.nativeNode = List.ofFn (fun l : Fin height.val =>
+        Sphincs.KeyGenerationAndSigning.levelNode levels l.val (siblingIndex target.val l.val)) ⦄ := by
+  dsimp only
+  apply WP.spec_mono (build_xmss_with_path key address seed secret layer tree height target path hh hpk hsk hframe)
+  intro out ho
+  refine ⟨ho.1, ho.2.1, ?_⟩
+  rw [ho.2.2, patch_full_path _ _ _ _ ht (by simpa only [List.length_map] using hlen)]
+  apply congrArg List.ofFn
+  funext l
+  exact (tree_levels_at key layer tree l.val (siblingIndex target.val l.val) (by have := l.isLt; omega)
+    (by rw [← hh]; exact sibling_in_range height.val l.val target.val l.isLt ht)).symm
 
 end RustCrypto.BuildRoot

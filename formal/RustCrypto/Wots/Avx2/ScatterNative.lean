@@ -1,5 +1,6 @@
 module
 public import RustCrypto.Wots.Avx2.Scatter
+public import RustCrypto.Hash.TweakableBridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
@@ -18,7 +19,7 @@ abbrev selected4 (chains : Aeneas.Std.Array Usize 4#usize) (j : Nat) : Prop :=
 
 /-- Four source scatters implement a selected-index update, including repeated indices. -/
 theorem scatter_four_native (nodes : Aeneas.Std.Array Node 16#usize) (chains : Aeneas.Std.Array Usize 4#usize)
-    (values : Aeneas.Std.Array Node 4#usize) (f : Nat → EthLib.Cryptography.Sphincs.Digest)
+    (values : Aeneas.Std.Array Node 4#usize) (f : Nat → Sphincs.Digest)
     (hvalues : ∀ lane < 4, nativeNode (values[lane]!) = f (chains[lane]!).val) (j : Nat) (hj : j < 16) :
     nativeNode ((scatter chains values 4 0 nodes)[j]!) =
       if selected4 chains j then f j else nativeNode (nodes[j]!) := by

@@ -1,73 +1,49 @@
 module
-public import RustCrypto.Tree.ClimbBridge
+public import RustCrypto.Tree.Climb
 @[expose] public section
 open Aeneas Aeneas.Std Result
-namespace RustCrypto.ForsClimb
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.TreePrimitives
-open RustCrypto.WotsEthlib RustCrypto.ClimbBridge
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+namespace RustCrypto.ForsBatch
+open RustCrypto.WotsChain
 
-theorem index_halves (kappa level index : Nat) (hlevel : level < 10) :
-    (kappa * 2^(10-level)+index)/2 = kappa * 2^(10-(level+1))+index/2 ∧
-    (kappa * 2^(10-level)+index)%2 = index%2 := by
-  have he : 10-level = (10-(level+1))+1 := by omega
-  have hp : kappa * 2^(10-level) = 2*(kappa * 2^(10-(level+1))) := by
-    rw [he,Nat.pow_succ]
-    ring
-  rw [hp]
-  omega
+def openingNode (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) : List U8 :=
+  (opening.val.drop (18*level)).take 18
 
-theorem climb_global_eq (nodes : List EthLib.Cryptography.Sphincs.Digest)
-    (seed : EthLib.Cryptography.Sphincs.PkSeed) (idx : Nat)
-    (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) (level index : Nat)
-    (node : EthLib.Cryptography.Sphincs.Digest) (hheight : level+nodes.length ≤ 10) :
-    EthLib.Cryptography.Merkle.climb
-      (keyNodeHash seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree)
-      ⟨level,kappa.val*2^(10-level)+index⟩ node nodes =
-    EthLib.Cryptography.Merkle.climb
-      (EthLib.Cryptography.Sphincs.forsNodeHash EthLib.Cryptography.Sphincs.hashId seed idx kappa)
-      ⟨level,index⟩ node nodes := by
-  induction nodes generalizing level index node with
-  | nil => rfl
-  | cons sibling rest ih =>
-    have hl : level < 10 := by simp only [List.length_cons] at hheight; omega
-    have hi := index_halves kappa.val level index hl
-    let children := EthLib.Cryptography.Merkle.ordered ⟨level,index⟩ node sibling
-    let parent := EthLib.Cryptography.Sphincs.forsNodeHash EthLib.Cryptography.Sphincs.hashId seed idx kappa
-      ⟨level+1,index/2⟩ children.1 children.2
-    have hrec := ih (level+1) (index/2) parent (by simp only [List.length_cons] at hheight; omega)
-    have hordered : EthLib.Cryptography.Merkle.ordered ⟨level,kappa.val*2^(10-level)+index⟩ node sibling = children := by
-      simp only [children,EthLib.Cryptography.Merkle.ordered,EthLib.Cryptography.Merkle.Position.isLeft,hi.2]
-      rfl
-    have hhash : keyNodeHash seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree
-        ⟨level+1,kappa.val*2^(10-(level+1))+index/2⟩ children.1 children.2 = parent := by
-      unfold keyNodeHash
-      rfl
-    simp only [EthLib.Cryptography.Merkle.climb,EthLib.Cryptography.Merkle.Position.parent,
-      hordered,hi.1,Bind.bind]
-    change EthLib.Cryptography.Merkle.climb _ _ (keyNodeHash _ _ _ _ children.1 children.2) rest =
-      EthLib.Cryptography.Merkle.climb _ _ parent rest
-    rw [hhash]
-    exact hrec
 
-@[step] theorem climb_fors_ethlib_spec (address : Address) (reader : Slice U8) (position : U32)
-    (node seed : Node) (idx : Nat) (kappa : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES)
-    (leaf : Nat) (nodes : List Node) (tail : List U8) (hlen : nodes.length = 10)
-    (hposition : position.val = EthLib.Cryptography.Sphincs.forsTreeIndex kappa 0 leaf)
-    (hframe : keyFrame address seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree)
-    (hreader : reader.val = nodesBytes nodes ++ tail) :
-    lean_sphincs.tree.climb address reader position 10#u32 node ⦃ out =>
-      out.1.map nativeNode = some (EthLib.Cryptography.Merkle.climb
-        (EthLib.Cryptography.Sphincs.forsNodeHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) idx kappa)
-        ⟨0,leaf⟩ (nativeNode node) (nodes.map nativeNode)) ∧
-      out.2.2.val = tail ∧
-      keyFrame out.2.1 seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree ⦄ := by
-  have hsource := climb_key_ethlib_spec address reader position 10#u32 node seed
-    (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree nodes tail hlen hframe hreader
-  have hcanonical := climb_global_eq (nodes.map nativeNode) (nativeNode seed) idx kappa 0 leaf
-    (nativeNode node) (by simp only [List.length_map,hlen]; omega)
-  have hp : position.val = kappa.val*2^(10-0)+leaf := hposition
-  simpa only [hp,hcanonical] using hsource
+def nodeAt (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) : Node :=
+  Aeneas.Std.Array.from (openingNode opening level) (by
+    change (openingNode opening level).length = 18
+    simp only [openingNode,List.length_take,List.length_drop]
+    have hl : opening.val.length = 198 := by scalar_tac
+    rw [hl]
+    omega)
 
-end RustCrypto.ForsClimb
+@[simp] theorem nodeAt_val (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) :
+    (nodeAt opening level hlevel).val = openingNode opening level := by
+  simp only [nodeAt,Aeneas.Std.Array.from_val]
+
+
+def readNode (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) : Node :=
+  if hlevel : level < 11 then nodeAt opening level hlevel
+  else Aeneas.Std.Array.from (List.replicate 18 0#u8) (by simp)
+
+theorem readNode_eq (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) :
+    readNode opening level = nodeAt opening level hlevel := by
+  simp only [readNode,dite_eq_left hlevel]
+
+def walk (opening : Aeneas.Std.Array U8 198#usize) :
+    (fuel level : Nat) → U32 → Node → Address → Node × Address
+  | 0,_,_,node,address => (node,address)
+  | fuel+1,level,position,node,address =>
+      let parent := RustCrypto.Climb.halfPosition position
+      let step := RustCrypto.Climb.parentStep (positioned address (stepWord (level+1)) parent)
+        position node (readNode opening (level+1))
+      walk opening fuel (level+1) parent step.1 step.2
+
+
+def leafStep (address : Address) (opening : Aeneas.Std.Array U8 198#usize) (position : U32) : Node × Address :=
+  let current := positioned address 0#u32 position
+  let secret := readNode opening 0
+  (Aeneas.Std.Array.from ((RustCrypto.digest (current.val.take 40 ++ secret.val)).val.take 18) (by simp),
+    current.setSlice! 40 secret.val)
+
+end RustCrypto.ForsBatch

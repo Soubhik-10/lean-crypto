@@ -3,36 +3,32 @@ public import RustCrypto.Wots.Recovery.Model
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
-set_option maxHeartbeats 300000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.WotsEthlib RustCrypto.TweakableBridge
 
-@[irreducible] def chainHash (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (chain step : Nat)
-    (value : EthLib.Cryptography.Sphincs.Digest) : EthLib.Cryptography.Sphincs.Digest :=
-  EthLib.Cryptography.Sphincs.th EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.keyAdrs .wotsHash key chain step) (EthLib.Base.packBytes value)
+def chainFrame (a : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) :=
+  a.val.take 32 = chainHead seed layer tree leaf
 
-def progress (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (word : EthLib.Cryptography.Sphincs.Codeword)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) (value : EthLib.Cryptography.Sphincs.Digest) : Nat → EthLib.Cryptography.Sphincs.Digest
+@[irreducible] def chainHash (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (leaf : Sphincs.TreeLeafIndex) (chain step : Nat) (value : Sphincs.Digest) : Sphincs.Digest :=
+  Sphincs.Verification.addressedHash (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed)
+    (Sphincs.keyAddress .wotsHash layer tree leaf chain step) (HashSig.littleEndianBytes 18 value)
+
+def progress (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (word : Sphincs.Encoding) (chain : Sphincs.ChainIndex) (value : Sphincs.Digest) : Nat → Sphincs.Digest
   | 0 => value
-  | step+1 => if (word[chain]).val ≤ step then chainHash seed key chain.val step (progress seed key word chain value step)
-      else progress seed key word chain value step
+  | step+1 => if (word chain).val ≤ step then chainHash seed layer tree leaf chain.val step
+      (progress seed layer tree leaf word chain value step) else progress seed layer tree leaf word chain value step
 
-/-- Three masked rounds are exactly the canonical recovery interval for each of the four possible digits. -/
-theorem progress_end (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) (word : EthLib.Cryptography.Sphincs.Codeword)
-    (chain : Fin EthLib.Cryptography.Sphincs.Constants.V) (value : EthLib.Cryptography.Sphincs.Digest) :
-    progress seed key word chain value 3 = WotsRecover.endValue seed key word chain value := by
-  have hd : (word[chain]).val < 4 := (word[chain]).isLt
-  have hc : (word[chain]).val = 0 ∨ (word[chain]).val = 1 ∨ (word[chain]).val = 2 ∨ (word[chain]).val = 3 := by omega
+/-- The three masked rounds compute precisely the unspent part of each signed chain. -/
+theorem progress_end (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (word : Sphincs.Encoding) (chain : Sphincs.ChainIndex) (value : Sphincs.Digest) :
+    progress seed layer tree leaf word chain value 3 = Sphincs.Verification.recoverChain (m := Id)
+      LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf chain (word chain) value := by
+  have hd : (word chain).val < 4 := (word chain).isLt
+  have hc : (word chain).val = 0 ∨ (word chain).val = 1 ∨ (word chain).val = 2 ∨ (word chain).val = 3 := by omega
   rcases hc with h|h|h|h
-  all_goals simp only [progress,h]
-  all_goals unfold WotsRecover.endValue
-  all_goals simp only [h]
-  all_goals solve
-    | rfl
-    | (simp [EthLib.Cryptography.Sphincs.chain,EthLib.Cryptography.Wots.chain,chainHash,
-        EthLib.Cryptography.Sphincs.chainStep,EthLib.Cryptography.Sphincs.adrsChain]; rfl)
-    | simp [EthLib.Cryptography.Sphincs.chain,EthLib.Cryptography.Wots.chain,chainHash,
-        EthLib.Cryptography.Sphincs.chainStep,EthLib.Cryptography.Sphincs.adrsChain]
-
+  all_goals simp only [progress, Sphincs.Verification.recoverChain, h,
+    show HashSig.chainLength - 1 = 3 from rfl]
+  all_goals unfold chainHash
+  all_goals rfl
 end RustCrypto.WotsAvx2

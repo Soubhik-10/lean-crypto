@@ -3,101 +3,58 @@ public import RustCrypto.Fors.Scalar.Bytes
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsScalar
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge RustCrypto.ForsRead RustCrypto.WotsEthlib
-set_option maxHeartbeats 300000
-set_option maxRecDepth 8192
-
-def treeAt (index : Usize) (hindex : index.val < 24) : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES := ⟨index.val,hindex⟩
-
-def leafAt (digest : Aeneas.Std.Array U8 34#usize) (tree : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) :=
-  (EthLib.Cryptography.Sphincs.digestLeaves (RustCrypto.ForsDigest.nativeDigest digest))[tree]
-
-theorem leafAt_val (digest : Aeneas.Std.Array U8 34#usize) (tree : Fin EthLib.Cryptography.Sphincs.Constants.FORS_TREES) :
-    (leafAt digest tree).val = EthLib.Cryptography.Sphincs.msbField (RustCrypto.ForsDigest.nativeDigest digest) (10*tree.val) 10 := by
-  simp only [leafAt,EthLib.Cryptography.Sphincs.digestLeaves,Fin.getElem_fin,Vector.getElem_ofFn]
-  rfl
+open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ForsBatch RustCrypto.ForsForest
 
 @[step] theorem body_spec (address : Address) (reader : Slice U8) (roots : List U8)
-    (digest : Aeneas.Std.Array U8 34#usize) (seed : Node) (idx : Nat) (index : Usize)
-    (hindex : index.val < 24) (hreader : 176 ≤ reader.val.length)
-    (hframe : keyFrame address seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree) :
-    lean_sphincs.fors.recover_trees_loop.body digest address reader roots index ⦃ out =>
+    (digest : Sphincs.MessageDigest) (seed : Node) (idx : Sphincs.Index) (index : Usize)
+    (hi : index.val < 28) (hr : 198 ≤ reader.val.length) (hf : forsFrame address seed idx) :
+    lean_sphincs.fors.recover_trees_loop.body (ForsDigest.digestBytes digest) address reader roots index ⦃ out =>
       match out with
       | .done _ => False
       | .cont (nextAddress,nextReader,nextRoots,nextIndex) =>
-          nextIndex.val = index.val+1 ∧ nextReader.val = reader.val.drop 176 ∧
-          keyFrame nextAddress seed (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx) .forsTree ∧
-          ∃ root : Node, nativeNode root = EthLib.Cryptography.Sphincs.treeRecover EthLib.Cryptography.Sphincs.hashId
-            (nativeNode seed) idx (treeAt index hindex) (leafAt digest (treeAt index hindex)) (decodedOpening reader.val 0) ∧
-            nextRoots = roots ++ root.val ⦄ := by
-  let key := EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom idx
-  let tree := treeAt index hindex
-  let leaf := leafAt digest tree
+        nextIndex.val = index.val+1 ∧ nextReader.val = reader.val.drop 198 ∧
+        forsFrame nextAddress seed idx ∧ ∃ root : Node,
+          nativeNode root = Sphincs.Verification.forsTreeRecover (m := Id) LeanVM.Semantics.keccakF1600
+            (nativeNode seed) idx ⟨index.val,hi⟩ (Sphincs.digestForsLeaves digest ⟨index.val,hi⟩)
+            (nativeOpening (openingAt reader.val 0)) ∧ nextRoots = roots ++ root.val ⦄ := by
+  let opening := openingAt reader.val 0
+  let tree : Sphincs.ForsTreeIndex := ⟨index.val,hi⟩
+  let leaf := Sphincs.digestForsLeaves digest tree
   unfold lean_sphincs.fors.recover_trees_loop.body
   have hrun : index < lean_sphincs.params.FORS_TREES := by
     simp only [lean_sphincs.params.FORS_TREES]
     scalar_tac
-  simp only [ite_eq_left hrun]
-  step with RustCrypto.ForsDigest.leaf_position_ethlib_spec digest index hindex as ⟨position,hposition⟩
-  have hp : position.val = EthLib.Cryptography.Sphincs.forsTreeIndex tree 0 leaf.val := by
-    simpa only [tree,leaf,treeAt,leafAt_val,EthLib.Cryptography.Sphincs.forsTreeIndex,
-      EthLib.Cryptography.Sphincs.Constants.FORS_HEIGHT,Nat.sub_zero,Nat.reducePow] using hposition
-  rcases hframe with ⟨old2,old3,hhead⟩
-  have hl : key.layer = .bottom := rfl
-  have htag : addressTag .forsTree = 3#u32 := rfl
-  have hh : address.val.take 48 = RustCrypto.AddressBridge.headBytes seed (stepWord key.layer.toNat)
-      (treeWord key.tree) 3#u32 (stepWord key.leaf) old2 old3 := by simpa only [htag] using hhead
-  step with ForsPrimitives.position_frame_spec address seed key.layer key.tree 3#u32 (stepWord key.leaf)
-    old2 old3 0#u32 position hh as ⟨positionedAddress,hpositioned⟩
-  rw [RustParser.take_success 16#usize reader (by scalar_tac)]
-  simp only [Aeneas.Std.uncurry,bind_ok,core.option.Option.Insts.CoreOpsTry_traitTry.branch]
-  have hsecret : RustParser.readPrefix 16#usize reader (by scalar_tac) = ForsRead.nodeAt reader.val 0 := by
+  simp only [ite_eq_left hrun,lean_sphincs.params.FORS_HEIGHT]
+  step with ForsDigest.leaf_position_statement_spec digest index hi as ⟨pos,hpos⟩
+  step with set_position_spec address 0#u32 pos as ⟨current,hcurrent⟩
+  have hc : current = positioned address 0#u32 pos := by
     apply Aeneas.Std.Array.ext
-    rw [ForsRead.nodeAt_val reader.val 0 (by omega)]
-    have h16 : (16#usize).val = 16 := rfl
-    simp only [RustParser.readPrefix,Aeneas.Std.Array.from_val,List.drop_zero,h16]
-  rw [hsecret]
-  have hz : (0#u32).val = 0 := rfl
-  have hn : (positionedAddress.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsFors idx 0
-        (EthLib.Cryptography.Sphincs.forsTreeIndex tree 0 leaf.val)).toList := by
-    rw [hpositioned]
-    simpa only [EthLib.Cryptography.Sphincs.adrsFors,hz,hp] using
-      ForsPrimitives.typed_position_head seed key 3#u32 .forsTree 0#u32 position rfl
-  step with hash_node_ethlib_spec positionedAddress (ForsRead.nodeAt reader.val 0) (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsFors idx 0 (EthLib.Cryptography.Sphincs.forsTreeIndex tree 0 leaf.val)) hn
-    as ⟨node,hashedAddress,hnode,hhashed⟩
-  have hhashedFrame : keyFrame hashedAddress seed key .forsTree := by
-    refine ⟨0#u32,position,?_⟩
-    simpa only [htag] using hhashed.trans hpositioned
-  have hpathReader : (RustParser.readSuffix 16#usize reader).val =
-      nodesBytes (nodeList reader.val 10 16) ++ reader.val.drop 176 := by
-    rw [serialized_nodes reader.val 10 16 (by omega)]
-    have h16 : (16#usize).val = 16 := rfl
-    simp only [RustParser.readSuffix,Slice.from_val,h16]
-    have h := List.take_append_drop 160 (reader.val.drop 16)
-    simpa only [List.drop_drop,Nat.reduceAdd] using h.symm
-  simp only [lean_sphincs.params.FORS_HEIGHT]
-  step with RustCrypto.ForsClimb.climb_fors_ethlib_spec hashedAddress (RustParser.readSuffix 16#usize reader)
-    position node seed idx tree leaf.val (nodeList reader.val 10 16) (reader.val.drop 176)
-    (nodeList_length _ _ _) hp hhashedFrame hpathReader
-    as ⟨rootOption,nextAddress,remaining,hroot,hremaining,hnext⟩
-  cases rootOption with
-  | none =>
-    simp only [Option.map_none] at hroot
-    cases hroot
-  | some root =>
-    simp only [Option.map_some,Option.some.injEq] at hroot
-    simp only [alloy_primitives.utils.Keccak256.update,alloy_primitives.bits.fixed.FixedBytes.Insts.CoreConvertAsRefSliceU8.as_ref,
-      Aeneas.Std.Array.to_slice]
-    step as ⟨nextIndex,hnextIndex⟩
-    refine ⟨?_,hremaining,hnext,root,?_,?_⟩
-    · have h1 : (1#usize).val = 1 := rfl
-      simpa only [h1] using hnextIndex
-    · rw [hroot]
-      simp only [EthLib.Cryptography.Sphincs.treeRecover,decodedOpening,Nat.zero_add,Bind.bind,
-        EthLib.Cryptography.Sphincs.forsLeafHash,hnode]
-      exact congrArg (EthLib.Cryptography.Merkle.climb _ _ _) (nativePath_list reader.val 10 16).symm
-    · simp only [Slice.from_val]
+    simpa only [positioned, Aeneas.Std.Array.from_val] using hcurrent
+  rw [RustParser.take_success 18#usize reader (by scalar_tac)]
+  simp only [Aeneas.Std.uncurry, bind_ok, core.option.Option.Insts.CoreOpsTry_traitTry.branch]
+  rw [opening_first reader hr]
+  step with hash_node_spec current (readNode opening 0) as ⟨node,next,hnode,hnext⟩
+  let first := leafStep address opening pos
+  have hn : node = first.1 := by
+    apply Aeneas.Std.Array.ext
+    simpa only [first, leafStep, Aeneas.Std.Array.from_val, hc] using hnode
+  have ha : next = first.2 := by
+    apply Aeneas.Std.Array.ext
+    simpa only [first, leafStep, Aeneas.Std.Array.setSlice!_val, hc] using hnext
+  step with Climb.climb_spec next (RustParser.readSuffix 18#usize reader) pos 10#u32 node
+    as ⟨status,after,remaining,hclimb⟩
+  have hw := recover_walk opening (reader.val.drop 198) 10 0 node pos next (RustParser.readSuffix 18#usize reader)
+    rfl (opening_tail reader hr)
+  change (status,after,remaining) = Climb.recover 10 0 next (RustParser.readSuffix 18#usize reader) pos node at hclimb
+  rw [← hclimb] at hw
+  dsimp only at hw
+  obtain ⟨hs,haddr,hrem⟩ := hw
+  rw [hs]
+  simp only [alloy_primitives.utils.Keccak256.update,alloy_primitives.bits.fixed.FixedBytes.Insts.CoreConvertAsRefSliceU8.as_ref]
+  step as ⟨newI,hnewI⟩
+  have href := recover_tree_native address opening pos seed idx tree leaf hpos hf
+  dsimp only at href
+  rw [hn,ha] at haddr ⊢
+  exact ⟨hnewI,hrem,haddr ▸ href.2,_,href.1,rfl⟩
 
 end RustCrypto.ForsScalar

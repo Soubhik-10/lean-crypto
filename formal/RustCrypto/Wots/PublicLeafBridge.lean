@@ -1,6 +1,7 @@
 module
 public import RustCrypto.Wots.Prf
 public import RustCrypto.Wots.Ethlib
+public import Implementation.Algorithms
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsEthlib
@@ -8,9 +9,6 @@ open RustCrypto.WotsChain RustCrypto.AddressBridge
 open Sphincs (Layer TreeIndex TreeLeafIndex ChainIndex Digest)
 open Sphincs.KeyGenerationAndSigning (ExpandedKey otsPublicLeaf otsSecrets)
 open Sphincs.Verification (chainWalk leafHash)
-
-def treePrefix (seed : Node) (layer : Layer) (tree : TreeIndex) : List U8 :=
-  seed.val ++ [UScalar.cast .U8 (stepWord layer.val)] ++ (core.num.U64.to_be_bytes (⟨BitVec.ofNat 64 tree.val⟩ : U64)).val
 
 private def endpoint (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) (leaf : TreeLeafIndex) (i : ChainIndex) :=
   chainWalk (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed layer tree leaf i 0 3
@@ -88,18 +86,6 @@ private theorem collect_statement (key : ExpandedKey) (layer : Layer) (tree : Tr
 theorem reader_zero (r : Implementation.Shake256.Reader) (h : r.offset = 0) :
     {r with offset := 18*0} = r := by cases r; simp_all
 
-theorem sequence_id {n : Nat} {α : Type} (f : Fin n → α) :
-    HashSig.OverPermutation.sequenceFin (m := Id) f = f := by
-  induction n with
-  | zero => funext i; exact i.elim0
-  | succ n ih =>
-    funext i
-    simp only [HashSig.OverPermutation.sequenceFin, Bind.bind, Pure.pure]
-    rw [ih]
-    split
-    next hz => congr 1; apply Fin.ext; simpa using hz.symm
-    next hz => congr 1; apply Fin.ext; simp; omega
-
 /-- The 72 chain ends read by the source, compressed at the WOTS public-key address,
 produce exactly the release's one-time public leaf. -/
 theorem public_leaf_statement (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) (leaf : TreeLeafIndex)
@@ -141,7 +127,7 @@ theorem public_leaf_statement (key : ExpandedKey) (layer : Layer) (tree : TreeIn
       exact asBits_bytes seed
     change out.2.map _ = _ at he
     rw [he, hpkhead, key_head_native]
-    simp only [otsPublicLeaf, Bind.bind, sequence_id, leafHash, Sphincs.Verification.tweakableHash,
+    simp only [otsPublicLeaf, Bind.bind, Implementation.sequenceFin_id, leafHash, Sphincs.Verification.tweakableHash,
       Sphincs.Verification.addressedHash, Pure.pure, Sphincs.hashDomainFields, Sphincs.addressedHashInput,
       hseed, List.append_assoc]
     congr 2

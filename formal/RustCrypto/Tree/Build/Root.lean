@@ -1,6 +1,5 @@
 module
-public import RustCrypto.Tree.Build.Finish
-public import RustCrypto.Hash.AddressBridge
+public import RustCrypto.Tree.Build.Path
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.BuildRoot
@@ -23,58 +22,9 @@ theorem build_subtree_root_spec (value : Nat → Nat → Sphincs.Digest) (frame 
     (hvalue : height.val = n) (hh : n ≤ 10) (hi : index.val < 2^(10-n)) (hf : frame address) :
     lean_sphincs.tree.build_subtree address seed .Xmss (height, index) target path ⦃ out =>
       asBits out.1.1 = value n index.val ∧ frame out.2.1 ∧ out.2.2.1 = .Xmss ⦄ := by
-  induction n generalizing address height index path with
-  | zero =>
-    have hz : height = 0#u32 := by scalar_tac
-    unfold lean_sphincs.tree.build_subtree
-    simp only [Aeneas.Std.uncurry, ite_eq_left hz, Aeneas.Std.bind_assoc]
-    step with hleaf address index (by simpa using hi) hf as ⟨leafResult, hl, hlf, hlk⟩
-    rcases leafResult with ⟨⟨leaf, secret⟩, next, kind⟩
-    have choose : (if index = target then ok secret else alloy_primitives.bits.fixed.FixedBytes.ZERO 18#usize)
-        ⦃ _ => True ⦄ := by split <;> simp [alloy_primitives.bits.fixed.FixedBytes.ZERO, WP.spec_ok]
-    step with choose as ⟨selected⟩
-    apply WP.spec_mono (finish_spec next kind path height index target leaf selected (by scalar_tac))
-    intro out hout
-    rw [hout.1, hout.2.1, hout.2.2]
-    exact ⟨hl, hlf, hlk⟩
-  | succ n ih =>
-    have hn : height ≠ 0#u32 := by scalar_tac
-    unfold lean_sphincs.tree.build_subtree
-    simp only [Aeneas.Std.uncurry, ite_eq_right hn, Aeneas.Std.bind_assoc]
-    have hp : 2^(10-n) = 2*2^(10-(n+1)) := by
-      have h : 10-n = (10-(n+1))+1 := by omega
-      rw [h, Nat.pow_succ]
-      omega
-    have bound : 2^(10-(n+1)) ≤ 1024 :=
-      calc _ ≤ 2^10 := Nat.pow_le_pow_right (by decide) (Nat.sub_le _ _)
-           _ = 1024 := by decide
-    have hib : index.val < 1024 := by omega
-    step as ⟨child, hc⟩
-    step as ⟨idx, hidx⟩
-    step with ih address child idx path (by scalar_tac) (by omega) (by rw [hidx, hp]; omega) hf
-      as ⟨lres, hl, hlf, hlk⟩
-    rcases lres with ⟨⟨left, leftSecret⟩, afterLeft, leftKind, leftPath⟩
-    dsimp only at hl hlf hlk
-    rw [hlk]
-    step as ⟨ri, hri⟩
-    step with ih afterLeft child ri leftPath (by scalar_tac) (by omega) (by rw [hri, hidx, hp]; omega) hlf
-      as ⟨rres, hr, hrf, hrk⟩
-    rcases rres with ⟨⟨right, rightSecret⟩, afterRight, rightKind, rightPath⟩
-    dsimp only at hr hrf hrk
-    rw [hrk]
-    step with hparent afterRight height index left right (by omega) (by omega) (by simpa only [hvalue] using hi)
-        hrf (by simpa only [hvalue, Nat.add_one_sub_one, hidx, Nat.mul_comm] using hl)
-        (by simpa only [hvalue, Nat.add_one_sub_one, hri, hidx, Nat.mul_comm] using hr)
-      as ⟨pres, hpv, hpf⟩
-    rcases pres with ⟨node, finalAddress⟩
-    step as ⟨shifted, hshift⟩
-    step as ⟨parity, hparity⟩
-    have choose : (if parity = 0#u32 then ok leftSecret else ok rightSecret) ⦃ _ => True ⦄ := by
-      split <;> simp [WP.spec_ok]
-    step with choose as ⟨selected⟩
-    apply WP.spec_mono (finish_spec finalAddress .Xmss rightPath height index target node selected (by omega))
-    intro out hout
-    rw [hout.1, hout.2.1, hout.2.2]
-    exact ⟨by simpa only [hvalue] using hpv, hpf, rfl⟩
+  apply WP.spec_mono (subtree_path value frame (fun _ => .Xmss) seed hleaf hparent n address
+    height index target path hvalue hh hi hf)
+  intro out h
+  exact ⟨h.1, h.2.1, h.2.2.1⟩
 
 end RustCrypto.BuildRoot

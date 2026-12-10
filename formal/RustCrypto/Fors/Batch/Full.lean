@@ -1,5 +1,6 @@
 module
 public import RustCrypto.Fors.Batch.Bridge
+public import RustCrypto.Fors.Batch.Source
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsBatch

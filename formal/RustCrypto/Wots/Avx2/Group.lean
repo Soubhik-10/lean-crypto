@@ -6,45 +6,50 @@ public import RustCrypto.Wots.Avx2.Step
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.AddressBridge
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
-theorem group_prefix_native (address : Address) (selected offset : Usize) (step : U8) (seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) (hselected : selected.val < 16) (hoffset : offset.val+16 ≤ 64)
-    (hframe : keyFrame address seed key .wotsHash) :
-    ((groupAddress address selected offset step).val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.keyAdrs .wotsHash key (offset.val+selected.val) step.val).toList := by
-  rcases hframe with ⟨old2,old3,hhead⟩
-  have hp := positioned_frame address seed (stepWord key.layer.toNat) (treeWord key.tree) (addressTag .wotsHash)
-    (stepWord key.leaf) old2 old3 (stepWord (offset.val+selected.val)) (stepWord step.val) hhead
-  unfold groupAddress
-  rw [hp]
-  have hglobal := step_word_value (offset.val+selected.val) (by omega)
-  have hstep := step_word_value step.val (by scalar_tac)
-  simpa only [hglobal,hstep] using ForsPrimitives.typed_position_head seed key (addressTag .wotsHash) .wotsHash
-    (stepWord (offset.val+selected.val)) (stepWord step.val) (native_tag .wotsHash)
+theorem group_positioned_head (a : Address) (selected offset : Usize) (step : U8) (seed : Node)
+    (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hf : chainFrame a seed layer tree leaf) :
+    (groupAddress a selected offset step).val.take 40 =
+      typedKeyHead seed layer tree leaf .wotsHash (offset.val+selected.val) step.val := by
+  change a.val.take 32 = _ at hf
+  simp [groupAddress, positioned, hf, chainHead, typedKeyHead, headBytes, List.take_append, List.append_assoc,
+    List.take_of_length_le]
 
-theorem group_positioned_frame (address : Address) (selected offset : Usize) (step : U8) (seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) (hframe : keyFrame address seed key .wotsHash) :
-    keyFrame (groupAddress address selected offset step) seed key .wotsHash := by
-  rcases hframe with ⟨old2,old3,hhead⟩
-  refine ⟨stepWord (offset.val+selected.val),stepWord step.val,?_⟩
-  exact positioned_frame address seed (stepWord key.layer.toNat) (treeWord key.tree) (addressTag .wotsHash)
-    (stepWord key.leaf) old2 old3 (stepWord (offset.val+selected.val)) (stepWord step.val) hhead
+theorem group_positioned_frame (a : Address) (selected offset : Usize) (step : U8) (seed : Node)
+    (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hf : chainFrame a seed layer tree leaf) :
+    chainFrame (groupAddress a selected offset step) seed layer tree leaf := by
+  simpa [chainFrame, groupAddress, positioned, List.take_append, List.take_of_length_le] using hf
 
-/-- The complete actual four-lane group hashes selected original values and scatters results in source order. -/
+theorem group_value (input : List U8) (value node seed : Node)
+    (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (chain step : Nat) (hv : node.val = (RustCrypto.digest (input ++ value.val)).val.take 18)
+    (hhead : input = typedKeyHead seed layer tree leaf .wotsHash chain step) :
+    nativeNode node = chainHash seed layer tree leaf chain step (nativeNode value) := by
+  have hs : HashSig.littleEndianBytes 18 (nativeNode seed) = (native seed).toList := asBits_bytes seed
+  have hvalue : HashSig.littleEndianBytes 18 (nativeNode value) = (native value).toList := asBits_bytes value
+  change HashSig.ofLittleEndianBytes 18 (native node).toList = _
+  rw [native_list, hv, truncated_digest, List.map_append, hhead, key_head_native]
+  unfold chainHash
+  change _ = Sphincs.truncateHash (HashSig.OverPermutation.keccakHash (m := Id) LeanVM.Semantics.keccakF1600
+    (Sphincs.addressedHashInput (nativeNode seed) _ (HashSig.littleEndianBytes 18 (nativeNode value))))
+  rw [Sphincs.addressedHashInput, hs, hvalue, native_list value]
+
 @[step] theorem recover_group_spec (addresses : Aeneas.Std.Array Address 4#usize)
     (nodes : Aeneas.Std.Array Node 16#usize) (chains : Aeneas.Std.Array Usize 4#usize) (offset : Usize) (step : U8)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val+16 ≤ 64)
-    (hframes : ∀ j < 4, keyFrame (addresses[j]!) seed key .wotsHash) :
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val < 72)
+    (hframes : ∀ j < 4, chainFrame (addresses[j]!) seed layer tree leaf) :
     lean_sphincs.wots.recover_group addresses nodes chains offset step ⦃ out =>
       ∃ values : Aeneas.Std.Array Node 4#usize,
         out.2 = scatter chains values 4 0 nodes ∧
-        (∀ j < 4, nativeNode (values[j]!) = chainHash seed key (offset.val+(chains[j]!).val) step.val
+        (∀ j < 4, nativeNode (values[j]!) = chainHash seed layer tree leaf (offset.val+(chains[j]!).val) step.val
           (nativeNode (nodes[(chains[j]!).val]!))) ∧
-        (∀ j < 4, keyFrame (out.1[j]!) seed key .wotsHash) ⦄ := by
+        (∀ j < 4, chainFrame (out.1[j]!) seed layer tree leaf) ⦄ := by
   unfold lean_sphincs.wots.recover_group
   step with position_group_spec addresses chains offset step hchains hoffset as ⟨positioned,hpositioned⟩
   step with gather_array_spec nodes chains hchains as ⟨gathered,hgathered⟩
@@ -52,30 +57,16 @@ theorem group_positioned_frame (address : Address) (selected offset : Usize) (st
   step with scatter_loop_spec nodes chains values 0#usize (by decide) hchains as ⟨nextNodes,hscatter⟩
   refine ⟨values,hscatter,?_,?_⟩
   · intro j hj
-    have hp : ((positioned[j]!).val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-        (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.keyAdrs .wotsHash key (offset.val+(chains[j]!).val) step.val).toList := by
-      rw [hpositioned j hj]
-      exact group_prefix_native (addresses[j]!) (chains[j]!) offset step seed key (hchains j hj) hoffset (hframes j hj)
-    have hinput : RustCrypto.bytes ((positioned[j]!).val.take 48 ++ (gathered[j]!).val) =
-        EthLib.Cryptography.Sphincs.thInput (nativeNode seed)
-          (EthLib.Cryptography.Sphincs.keyAdrs .wotsHash key (offset.val+(chains[j]!).val) step.val)
-          (EthLib.Base.packBytes (nativeNode (nodes[(chains[j]!).val]!))) := by
-      rw [hgathered j hj]
-      exact node_preimage (positioned[j]!) (nodes[(chains[j]!).val]!) (nativeNode seed) _ hp
-    apply Vector.toList_inj.1
-    rw [native_node_list,hvalues j hj,List.map_take,ByteBridge.digest_native]
-    unfold chainHash
-    rw [th_pure_list,hinput]
+    rw [← hgathered j hj]
+    apply group_value ((positioned[j]!).val.take 40)
+    · exact hvalues j hj
+    · rw [hpositioned j hj]
+      exact group_positioned_head _ _ _ _ seed layer tree leaf (hframes j hj)
   · intro j hj
-    have hp : keyFrame (positioned[j]!) seed key .wotsHash := by
-      rw [hpositioned j hj]
-      exact group_positioned_frame (addresses[j]!) (chains[j]!) offset step seed key (hframes j hj)
-    rcases hp with ⟨word2,word3,hhead⟩
-    refine ⟨word2,word3,?_⟩
-    calc
-      _ = (positioned[j]!).val.take 48 := by
-        rw [hnextAddresses j hj]
-        simp [List.setSlice!,List.take_of_length_le]
-      _ = _ := hhead
+    have hf := group_positioned_frame (addresses[j]!) (chains[j]!) offset step seed layer tree leaf (hframes j hj)
+    rw [← hpositioned j hj] at hf
+    change (nextAddresses[j]!).val.take 32 = _
+    rw [hnextAddresses j hj]
+    simpa [chainFrame, List.setSlice!, List.take_take, List.take_append, List.take_of_length_le] using hf
 
 end RustCrypto.WotsAvx2

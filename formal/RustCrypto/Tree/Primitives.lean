@@ -1,108 +1,109 @@
 module
-public import RustCrypto.Tree.ParentBridge
-public import EthLib.Cryptography.Sphincs.Tree
+public import RustCrypto.Tree.ClimbBridge
+public import RustCrypto.Verification.Layer.Input
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.TreePrimitives
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.WotsEthlib RustCrypto.TweakableBridge
+open RustCrypto.Climb RustCrypto.ClimbBridge
 
-def frame (address : Address) (seed : Node) (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat) : Prop :=
-  ∃ tag pair word2 word3 : U32,
-    address.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree) tag pair word2 word3
+def frame (address : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) :=
+  address.val.take 32 = (typedKeyHead seed layer tree 0 .tree 0 0).take 32
 
-theorem rebuild_word (word : U32) : stepWord word.val = word := by
+theorem domain_tree_frame (address : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (h : address.val.take 27 = treePrefix seed layer tree) :
+    frame (WotsSource.domain address 2#u32 0#u32) seed layer tree := by
+  have he := congrArg (List.take 32) (domain_head address 2#u32 0#u32)
+  have hz : (core.num.U32.to_be_bytes (stepWord 0)).val = [0#u8,0#u8,0#u8,0#u8] := by decide +kernel
+  have htag : stepWord 2 = 2#u32 := rfl
+  simpa [frame, List.take_take, h, treePrefix, typedKeyHead, headBytes, List.take_append,
+    List.take_of_length_le, List.append_assoc, hz, htag, Sphincs.AddressType.word] using he
+
+private theorem word_val (x : U32) : stepWord x.val = x := by
   apply UScalar.eq_of_val_eq
-  change word.val % 4294967296 = word.val
   exact Nat.mod_eq_of_lt (by scalar_tac)
 
-/-- Tree leaf generation may enter with any prior domain, key pair and position. -/
-@[step] theorem public_leaf_index_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (layer : EthLib.Cryptography.Sphincs.Layer)
-    (tree : Nat) (index : U32) (hframe : frame address seed layer tree) :
-    lean_sphincs.wots.public_leaf address secret index ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.leaves EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) layer tree index.val ∧ frame out.2 seed layer tree ⦄ := by
-  rcases hframe with ⟨tag,pair,word2,word3,hhead⟩
-  let key : EthLib.Cryptography.Sphincs.OtsKey := ⟨layer,tree,index.val⟩
-  have hh : address.val.take 48 = headBytes seed (stepWord key.layer.toNat) (treeWord key.tree)
-      tag pair (stepWord word2.val) (stepWord word3.val) := by
-    simpa only [key,rebuild_word] using hhead
-  have hp := public_leaf_any_pair_ethlib_spec address seed secret key tag pair word2.val word3.val hh
-  apply WP.spec_mono (by simpa only [key,rebuild_word] using hp)
-  rintro ⟨value,next⟩ ⟨hvalue,hnext⟩
-  constructor
-  · simpa only [EthLib.Cryptography.Sphincs.leaves,key] using hvalue
-  · rcases hnext with ⟨nextTag,next2,next3,hnext⟩
-    refine ⟨nextTag,index,stepWord next2,stepWord next3,?_⟩
-    simpa only [typedKeyHead,key,rebuild_word] using hnext
+private theorem position_head (address : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (height index : U32) (hf : frame address seed layer tree) :
+    (positioned address height index).val.take 40 = typedKeyHead seed layer tree 0 .tree height.val index.val := by
+  unfold frame at hf
+  simp only [positioned, Aeneas.Std.Array.from_val]
+  rw [hf]
+  simp [typedKeyHead, headBytes, word_val, List.take_append, List.take_of_length_le, List.append_assoc]
 
-def zeroNode : Node := Aeneas.Std.Array.repeat 16#usize 0#u8
+def sibling (bytes : List U8) (level : Nat) : Sphincs.Digest :=
+  HashSig.ofLittleEndianBytes 18 (((bytes.drop (18*level)).take 18).map (fun b => UInt8.ofBitVec b.bv))
 
-@[step] theorem xmss_leaf_spec (address : Address) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (layer : EthLib.Cryptography.Sphincs.Layer)
-    (tree : Nat) (index : U32) (hframe : frame address seed layer tree) :
-    lean_sphincs.tree.tree_leaf address secret .Xmss index ⦃ out =>
-      nativeNode out.1.1 = EthLib.Cryptography.Sphincs.leaves EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId
-          (nativeNode seed) (nativeSeed secret)) layer tree index.val ∧
-      out.1.2 = zeroNode ∧ frame out.2 seed layer tree ⦄ := by
-  unfold lean_sphincs.tree.tree_leaf
-  step with public_leaf_index_spec address seed secret layer tree index hframe
-  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO]
-  step*
-  exact ⟨out_post,rfl,out_post1⟩
+private theorem recover_fold (bytes : List U8) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (leaf : Sphincs.TreeLeafIndex) (start : Sphincs.Digest) (fuel level : Nat)
+    (address : Address) (reader : Slice U8) (position : U32) (node : Node)
+    (hheight : level+fuel < 4294967296) (hroom : 18*(level+fuel) ≤ bytes.length) (hf : frame address seed layer tree)
+    (hr : reader.val = bytes.drop (18*level)) (hp : position.val = leaf.val / 2^level)
+    (hn : nativeNode node = Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600
+      (nativeNode seed) layer tree leaf (sibling bytes) level start) :
+    let out := recover fuel level address reader position node
+    out.1.map nativeNode = some (Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600
+      (nativeNode seed) layer tree leaf (sibling bytes) (level+fuel) start) ∧
+    frame out.2.1 seed layer tree ∧ out.2.2.val = bytes.drop (18*(level+fuel)) := by
+  induction fuel generalizing level address reader position node with
+  | zero => exact ⟨congrArg some hn,hf,hr⟩
+  | succ fuel ih =>
+    have hread : 18 ≤ reader.val.length := by rw [hr, List.length_drop]; omega
+    let parent := halfPosition position
+    let height := stepWord (level+1)
+    let current := positioned address height parent
+    let next := parentStep current position node (RustParser.readPrefix 18#usize reader hread)
+    have hb : level+1 < 4294967296 := by omega
+    have hh : height.val = level+1 := step_word_value _ hb
+    have hpar : parent.val = leaf.val / 2^(level+1) := by
+      rw [half_position_val, hp, Nat.pow_succ, Nat.div_div_eq_div_mul]
+    have hdir : ((position &&& 1#u32) != 0#u32) = leaf.val.testBit level := by
+      rw [right_position, hp, Nat.testBit_eq_decide_div_mod_eq]
+      by_cases hz : leaf.val / 2^level % 2 = 0
+      · simp [hz]
+      · simp [show leaf.val / 2^level % 2 = 1 by omega]
+    have head := position_head address seed layer tree height parent hf
+    have seedBytes : HashSig.littleEndianBytes 18 (nativeNode seed) = (native seed).toList := asBits_bytes seed
+    have hs := parent_step_native current node (RustParser.readPrefix 18#usize reader hread) position
+      (nativeNode seed) (Sphincs.keyAddress .tree layer tree 0 height.val parent.val)
+      (by rw [show current.val.take 40 = _ from head, key_head_native, seedBytes])
+    have hnode : nativeNode next.1 = Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600
+        (nativeNode seed) layer tree leaf (sibling bytes) (level+1) start := by
+      have hsib : nativeNode (RustParser.readPrefix 18#usize reader hread) = sibling bytes level := by
+        simp only [nativeNode, asBits, native_list, RustParser.readPrefix, Aeneas.Std.Array.from_val, hr, sibling]
+        rfl
+      rw [show nativeNode next.1 = _ from hs.1, hh, hpar, hdir, hsib, hn]
+      rfl
+    have hf' : frame next.2 seed layer tree := by
+      have he := congrArg (List.take 32) (hs.2.trans head)
+      simpa [frame, List.take_take, typedKeyHead, headBytes, List.take_append, List.take_of_length_le,
+        List.append_assoc] using he
+    have hr' : (RustParser.readSuffix 18#usize reader).val = bytes.drop (18*(level+1)) := by
+      simp only [RustParser.readSuffix, Slice.from_val, hr, List.drop_drop]
+      congr 1
+    simpa only [recover, dite_eq_left hread, Nat.succ_add, Nat.add_succ] using
+      ih (level+1) next.2 _ parent next.1 (by omega) (by omega) hf' hr' hpar hnode
 
-theorem native_word (word : U32) : UInt32.ofBitVec word.bv = UInt32.ofNat word.val := by
-  simpa only [rebuild_word] using native_step_word word.val
+theorem frame_prefix (address : Address) (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex)
+    (h : frame address seed layer tree) : address.val.take 27 = treePrefix seed layer tree := by
+  have he := congrArg (List.take 27) h
+  simpa [List.take_take, typedKeyHead, headBytes, treePrefix, List.take_append, List.take_of_length_le,
+    List.append_assoc] using he
 
-theorem xmss_parent_head (seed : Node) (layer : EthLib.Cryptography.Sphincs.Layer)
-    (tree : Nat) (height index : U32) :
-    (headBytes seed (stepWord layer.toNat) (treeWord tree) 2#u32 0#u32 height index).map
-      (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsNode layer tree height.val index.val).toList := by
-  have h := canonical_prefix seed (stepWord layer.toNat) (treeWord tree) 2#u32 0#u32 height index
-  have htwo : UInt32.ofBitVec (2#u32).bv = 2 := by rfl
-  have hzero : UInt32.ofBitVec (0#u32).bv = UInt32.ofNat 0 := by rfl
-  simpa only [native_list,native_node_list,native_step_word,native_tree_word,htwo,hzero,native_word height,native_word index,
-    EthLib.Cryptography.Sphincs.adrsNode,EthLib.Cryptography.Sphincs.adrs,
-    EthLib.Cryptography.Sphincs.AdrsType.code] using h
-
-@[step] theorem xmss_parent_spec (address : Address) (seed : Node)
-    (layer : EthLib.Cryptography.Sphincs.Layer) (tree : Nat) (height index : U32)
-    (left right : Node) (hframe : frame address seed layer tree) :
-    lean_sphincs.tree.tree_parent address .Xmss height index left right ⦃ out =>
-      nativeNode out.1 = EthLib.Cryptography.Sphincs.nodeHash EthLib.Cryptography.Sphincs.hashId
-        (nativeNode seed) layer tree ⟨height.val,index.val⟩ (nativeNode left) (nativeNode right) ∧
-      frame out.2 seed layer tree ⦄ := by
-  rcases hframe with ⟨tag,pair,word2,word3,hhead⟩
-  unfold lean_sphincs.tree.tree_parent
-  simp only [lean_sphincs.tree.HYPERTREE,EthLib.Cryptography.Sphincs.nodeHash]
-  step with WotsSource.domain_spec as ⟨scopedAddress,hscoped⟩
-  step with RustCrypto.set_position_spec as ⟨currentAddress,hcurrent⟩
-  have hd : scopedAddress.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree)
-      2#u32 0#u32 0#u32 0#u32 := by
-    rw [hscoped]
-    exact domain_frame address seed (stepWord layer.toNat) (treeWord tree) tag pair word2 word3
-      2#u32 0#u32 hhead
-  have ha : currentAddress = positioned scopedAddress height index := by
-    apply Aeneas.Std.Array.ext
-    simpa only [positioned,Aeneas.Std.Array.from_val] using hcurrent
-  have hp : currentAddress.val.take 48 = headBytes seed (stepWord layer.toNat) (treeWord tree)
-      2#u32 0#u32 height index := by
-    rw [ha]
-    exact positioned_frame scopedAddress seed (stepWord layer.toNat) (treeWord tree)
-      2#u32 0#u32 0#u32 0#u32 height index hd
-  have hn : (currentAddress.val.take 48).map (fun b => UInt8.ofBitVec b.bv) =
-      (nativeNode seed).toList ++ (EthLib.Cryptography.Sphincs.adrsNode layer tree height.val index.val).toList := by
-    rw [hp]
-    exact xmss_parent_head seed layer tree height index
-  step with hash_parent_ethlib_spec currentAddress left right false (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.adrsNode layer tree height.val index.val) hn as ⟨result,hvalue,hnext⟩
-  constructor
-  · simpa [parentPayload] using hvalue
-  · exact ⟨2#u32,0#u32,height,index,hnext.trans hp⟩
+@[step] theorem climb_xmss_statement (address : Address) (reader : Slice U8) (seed node : Node)
+    (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hf : frame address seed layer tree) (hr : 18*Sphincs.layerHeight layer ≤ reader.val.length) :
+    lean_sphincs.tree.climb address reader (stepWord leaf.val) (stepWord (Sphincs.layerHeight layer)) node ⦃ out =>
+      out.1.map nativeNode = some (Sphincs.Verification.treeFold (m := Id) LeanVM.Semantics.keccakF1600
+        (nativeNode seed) layer tree leaf (sibling reader.val) (Sphincs.layerHeight layer) (nativeNode node)) ∧
+      out.2.1.val.take 27 = treePrefix seed layer tree ∧ out.2.2.val = reader.val.drop (18*Sphincs.layerHeight layer) ⦄ := by
+  apply WP.spec_mono (climb_spec _ _ _ _ _)
+  rintro _ rfl
+  rw [LayerInput.height_word_val]
+  have hlevel : 0+Sphincs.layerHeight layer < 4294967296 := by unfold Sphincs.layerHeight; split <;> decide
+  have hleaf : leaf.val < 4294967296 := by have h := leaf.isLt; change leaf.val < 1024 at h; omega
+  have h := recover_fold reader.val seed layer tree leaf (nativeNode node) (Sphincs.layerHeight layer)
+    0 address reader (stepWord leaf.val) node hlevel (by simpa) hf rfl (by simp [step_word_value _ hleaf]) rfl
+  exact ⟨by simpa using h.1, frame_prefix _ _ _ _ h.2.1, by simpa using h.2.2⟩
 
 end RustCrypto.TreePrimitives

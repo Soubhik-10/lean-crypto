@@ -3,47 +3,39 @@ public import RustCrypto.Wots.Avx2.Group
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
 @[step] theorem single_hash_spec (address : Address) (node : Node) (selected offset : Usize) (step : U8)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hselected : selected.val < 16) (hoffset : offset.val+16 ≤ 64)
-    (hframe : keyFrame address seed key .wotsHash) :
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+
+    (hframe : chainFrame address seed layer tree leaf) :
     lean_sphincs.hash.HashContext.hash_node (groupAddress address selected offset step) node ⦃ out =>
-      nativeNode out.1 = chainHash seed key (offset.val+selected.val) step.val (nativeNode node) ∧
-      keyFrame out.2 seed key .wotsHash ⦄ := by
+      nativeNode out.1 = chainHash seed layer tree leaf (offset.val+selected.val) step.val (nativeNode node) ∧
+      chainFrame out.2 seed layer tree leaf ⦄ := by
   apply WP.spec_mono (RustCrypto.hash_node_spec (groupAddress address selected offset step) node)
-  rintro ⟨root,nextAddress⟩ ⟨hroot,hnext⟩
-  dsimp only at hroot hnext ⊢
+  rintro ⟨root,next⟩ ⟨hr,hn⟩
   constructor
-  · apply Vector.toList_inj.1
-    rw [native_node_list,hroot,List.map_take,ByteBridge.digest_native]
-    unfold chainHash
-    rw [th_pure_list]
-    rw [node_preimage _ node (nativeNode seed) _
-      (group_prefix_native address selected offset step seed key hselected hoffset hframe)]
-  · rcases group_positioned_frame address selected offset step seed key hframe with ⟨w2,w3,hhead⟩
-    refine ⟨w2,w3,?_⟩
-    calc
-      _ = (groupAddress address selected offset step).val.take 48 := by
-        rw [hnext]
-        simp [List.setSlice!,List.take_of_length_le]
-      _ = _ := hhead
+  · exact group_value _ node root seed layer tree leaf _ _ hr
+      (group_positioned_head address selected offset step seed layer tree leaf hframe)
+  · change next.val.take 32 = _
+    rw [hn]
+    have hp := group_positioned_frame address selected offset step seed layer tree leaf hframe
+    simpa [chainFrame, List.setSlice!, List.take_append, List.take_take, List.take_of_length_le] using hp
 
 @[step] theorem tail_body_spec (address : Address) (nodes : Aeneas.Std.Array Node 16#usize)
     (offset : Usize) (step : U8) (chains : Aeneas.Std.Array Usize 4#usize) (count tail : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (htail : tail.val < count.val) (hcount : count.val ≤ 4) (hoffset : offset.val+16 ≤ 64)
-    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hframe : keyFrame address seed key .wotsHash) :
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (htail : tail.val < count.val) (hcount : count.val ≤ 4) (hoffset : offset.val < 72)
+    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hframe : chainFrame address seed layer tree leaf) :
     lean_sphincs.wots.recover_window_loop0_loop1.body offset step chains count address nodes tail ⦃ out =>
       match out with
       | .done _ => False
       | .cont (nextAddress,nextNodes,nextTail) => nextTail.val = tail.val+1 ∧
-          keyFrame nextAddress seed key .wotsHash ∧
+          chainFrame nextAddress seed layer tree leaf ∧
           ∃ root : Node, nextNodes = nodes.set (chains[tail.val]!) root ∧
-            nativeNode root = chainHash seed key (offset.val+(chains[tail.val]!).val) step.val
+            nativeNode root = chainHash seed layer tree leaf (offset.val+(chains[tail.val]!).val) step.val
               (nativeNode (nodes[(chains[tail.val]!).val]!)) ⦄ := by
   unfold lean_sphincs.wots.recover_window_loop0_loop1.body
   have hrun : tail < count := by scalar_tac
@@ -76,7 +68,7 @@ set_option maxRecDepth 8192
     rw [Aeneas.Std.Array.getElem!_Nat_eq,getElem!_pos nodes.val selected.val (by scalar_tac)]
     exact hvalue
   rw [hv]
-  step with single_hash_spec address (nodes[selected.val]!) selected offset step seed key hbound hoffset hframe
+  step with single_hash_spec address (nodes[selected.val]!) selected offset step seed layer tree leaf hframe
     as ⟨root,nextAddress,hroot,hnextFrame⟩
   step as ⟨nextNodes,hnextNodes⟩
   step as ⟨nextTail,hnextTail⟩

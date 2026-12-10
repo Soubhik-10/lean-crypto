@@ -41,11 +41,12 @@ universal source-refinement proof.
 The source proofs now connect the release's compressed addresses, single-node and
 parent hashes, key expansion, signing randomizer, bounded WOTS search and
 FORS leaf selection to the translated Rust. The Keccak bridge compares all
-32 output bytes of the EthLib and leanVM hashes for every input. The complete
-certificate still requires the source-level key generation, signing, verification
-and roundtrip theorems on every supported backend. The pinned
-upstream release also explicitly omits updated leanSPHINCS verifier machine-code
-checks; the mathematical statement is a separate artifact.
+32 output bytes of the EthLib and leanVM hashes for every input. The public `key_gen_statement` proves byte-for-byte agreement for every
+32-byte seed. It has been kernel-checked against all five production translations,
+as have the bounded WOTS search and message digest contracts. Public signing,
+verification and successful-signature roundtrip still require end-to-end proofs.
+The VM workflow uses a later proof port and checks that the beta.2 inputs and
+native verifier sources match before running it.
 
 With the exact upstream source available at `formal/.cache/leanVM`:
 

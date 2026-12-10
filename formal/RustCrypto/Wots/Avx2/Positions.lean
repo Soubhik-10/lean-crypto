@@ -1,10 +1,10 @@
 module
-public import RustCrypto.Wots.Recovery.Model
+public import RustCrypto.Wots.Chain
 public import RustCrypto.Hash.Batch.Positions
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
+open RustCrypto.WotsChain
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
@@ -13,7 +13,7 @@ def groupAddress (address : Address) (selected offset : Usize) (step : U8) : Add
 
 @[step] theorem position_body_spec (addresses : Aeneas.Std.Array Address 4#usize)
     (chains : Aeneas.Std.Array Usize 4#usize) (offset : Usize) (step : U8) (lane : Usize)
-    (hlane : lane.val < 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val+16 ≤ 64) :
+    (hlane : lane.val < 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val < 72) :
     lean_sphincs.wots.recover_group_loop0.body chains offset step addresses lane ⦃ out =>
       match out with
       | .done _ => False
@@ -56,7 +56,7 @@ def groupAddress (address : Address) (selected offset : Usize) (step : U8) : Add
 
 @[step] theorem position_loop_spec (original addresses : Aeneas.Std.Array Address 4#usize)
     (chains : Aeneas.Std.Array Usize 4#usize) (offset : Usize) (step : U8) (lane : Usize)
-    (hlane : lane.val ≤ 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val+16 ≤ 64)
+    (hlane : lane.val ≤ 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val < 72)
     (ha : ∀ j < 4, addresses[j]! = if j < lane.val then groupAddress (original[j]!) (chains[j]!) offset step else original[j]!) :
     lean_sphincs.wots.recover_group_loop0 addresses chains offset step lane ⦃ out =>
       ∀ j < 4, out[j]! = groupAddress (original[j]!) (chains[j]!) offset step ⦄ := by
@@ -100,7 +100,7 @@ def groupAddress (address : Address) (selected offset : Usize) (step : U8) : Add
 
 @[step] theorem position_group_spec (addresses : Aeneas.Std.Array Address 4#usize)
     (chains : Aeneas.Std.Array Usize 4#usize) (offset : Usize) (step : U8)
-    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val+16 ≤ 64) :
+    (hchains : ∀ j < 4, (chains[j]!).val < 16) (hoffset : offset.val < 72) :
     lean_sphincs.wots.recover_group_loop0 addresses chains offset step 0#usize ⦃ out =>
       ∀ j < 4, out[j]! = groupAddress (addresses[j]!) (chains[j]!) offset step ⦄ := by
   exact position_loop_spec addresses addresses chains offset step 0#usize (by decide) hchains hoffset

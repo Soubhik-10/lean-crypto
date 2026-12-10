@@ -5,38 +5,38 @@ public import RustCrypto.Wots.Avx2.QueueFacts
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge
 set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 def scanInvariant (original nodes : Aeneas.Std.Array Node 16#usize) (digits : WotsRecover.Digits)
     (offset : Usize) (step : U8) (chains : Aeneas.Std.Array Usize 4#usize) (count scanned : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey) : Prop :=
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) : Prop :=
   scanned.val ≤ 16 ∧ count.val < 4 ∧
   (∀ j < 4, (chains[j]!).val < 16) ∧
   (∀ j, queued chains count.val j → j < scanned.val ∧ eligible digits offset step j) ∧
   queueDistinct chains count.val ∧
   ∀ j < 16, nativeNode (nodes[j]!) =
     scanValue (eligible digits offset step) (fun k => nativeNode (original[k]!))
-      (fun k => chainHash seed key (offset.val+k) step.val (nativeNode (original[k]!)))
+      (fun k => chainHash seed layer tree leaf (offset.val+k) step.val (nativeNode (original[k]!)))
       chains count.val scanned.val j
 
 /-- Preservation of the scan invariant, including the partial batch and distinct pending indices. -/
 theorem scan_invariant_next (original nodes nextNodes : Aeneas.Std.Array Node 16#usize)
     (digits : WotsRecover.Digits) (offset : Usize) (step : U8)
     (chains nextChains : Aeneas.Std.Array Usize 4#usize) (count scanned nextCount nextScanned : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hscan : scanned.val < 16) (hinv : scanInvariant original nodes digits offset step chains count scanned seed key)
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hscan : scanned.val < 16) (hinv : scanInvariant original nodes digits offset step chains count scanned seed layer tree leaf)
     (hnext : nextScanned.val = scanned.val+1)
     (heffect : if eligible digits offset step scanned.val then
       nextChains = chains.set count scanned ∧
       (if count.val+1 = 4 then nextCount.val = 0 ∧
         ∀ j < 16, nativeNode (nextNodes[j]!) =
-          if selected4 nextChains j then chainHash seed key (offset.val+j) step.val (nativeNode (nodes[j]!))
+          if selected4 nextChains j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (nodes[j]!))
           else nativeNode (nodes[j]!)
        else nextCount.val = count.val+1 ∧ nextNodes = nodes)
      else nextChains = chains ∧ nextCount = count ∧ nextNodes = nodes) :
-    scanInvariant original nextNodes digits offset step nextChains nextCount nextScanned seed key := by
+    scanInvariant original nextNodes digits offset step nextChains nextCount nextScanned seed layer tree leaf := by
   classical
   rcases hinv with ⟨hscanned,hcount,hchains,hqueued,hdistinct,hvalues⟩
   by_cases hactive : eligible digits offset step scanned.val
@@ -59,16 +59,16 @@ theorem scan_invariant_next (original nodes nextNodes : Aeneas.Std.Array Node 16
             (by simpa only [hflush] using queued_append chains count scanned hcount j)
         by_cases hs : selected4 (chains.set count scanned) j
         · have hw := scan_value_waiting (eligible digits offset step) (fun k => nativeNode (original[k]!))
-            (fun k => chainHash seed key (offset.val+k) step.val (nativeNode (original[k]!)))
+            (fun k => chainHash seed layer tree leaf (offset.val+k) step.val (nativeNode (original[k]!)))
             chains count.val scanned.val j (hselected.mp hs)
           rw [ite_eq_left hs,hvalues j hj,hw]
           have hf := scan_value_flush (eligible digits offset step) (fun k => nativeNode (original[k]!))
-            (fun k => chainHash seed key (offset.val+k) step.val (nativeNode (original[k]!)))
+            (fun k => chainHash seed layer tree leaf (offset.val+k) step.val (nativeNode (original[k]!)))
             chains count scanned hcount hflush hactive hqueued j
           simpa only [ite_eq_left hs] using hf
         · rw [ite_eq_right hs,hvalues j hj]
           have hf := scan_value_flush (eligible digits offset step) (fun k => nativeNode (original[k]!))
-            (fun k => chainHash seed key (offset.val+k) step.val (nativeNode (original[k]!)))
+            (fun k => chainHash seed layer tree leaf (offset.val+k) step.val (nativeNode (original[k]!)))
             chains count scanned hcount hflush hactive hqueued j
           simpa only [ite_eq_right hs] using hf
     · simp only [ite_eq_right hflush] at heffect

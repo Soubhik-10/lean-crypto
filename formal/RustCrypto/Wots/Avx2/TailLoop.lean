@@ -4,37 +4,37 @@ public import RustCrypto.Wots.Avx2.QueueFacts
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge
+open RustCrypto.WotsChain RustCrypto.TweakableBridge
 set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem tail_loop_spec (original nodes : Aeneas.Std.Array Node 16#usize) (address : Address)
     (offset : Usize) (step : U8) (chains : Aeneas.Std.Array Usize 4#usize) (count tail : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (htail : tail.val ≤ count.val) (hcount : count.val ≤ 4) (hoffset : offset.val+16 ≤ 64)
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (htail : tail.val ≤ count.val) (hcount : count.val ≤ 4) (hoffset : offset.val < 72)
     (hchains : ∀ j < 4, (chains[j]!).val < 16) (hdistinct : queueDistinct chains count.val)
-    (hframe : keyFrame address seed key .wotsHash)
+    (hframe : chainFrame address seed layer tree leaf)
     (hvalues : ∀ j < 16, nativeNode (nodes[j]!) =
-      if queued chains tail.val j then chainHash seed key (offset.val+j) step.val (nativeNode (original[j]!))
+      if queued chains tail.val j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (original[j]!))
       else nativeNode (original[j]!)) :
     lean_sphincs.wots.recover_window_loop0_loop1 address offset nodes step chains count tail ⦃ out =>
-      keyFrame out.1 seed key .wotsHash ∧
+      chainFrame out.1 seed layer tree leaf ∧
       ∀ j < 16, nativeNode (out.2[j]!) =
-        if queued chains count.val j then chainHash seed key (offset.val+j) step.val (nativeNode (original[j]!))
+        if queued chains count.val j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (original[j]!))
         else nativeNode (original[j]!) ⦄ := by
   classical
   unfold lean_sphincs.wots.recover_window_loop0_loop1
   apply loop.spec_decr_nat
     (fun state : Address × Aeneas.Std.Array Node 16#usize × Usize => count.val-state.2.2.val)
-    (fun state => state.2.2.val ≤ count.val ∧ keyFrame state.1 seed key .wotsHash ∧
+    (fun state => state.2.2.val ≤ count.val ∧ chainFrame state.1 seed layer tree leaf ∧
       ∀ j < 16, nativeNode (state.2.1[j]!) =
-        if queued chains state.2.2.val j then chainHash seed key (offset.val+j) step.val (nativeNode (original[j]!))
+        if queued chains state.2.2.val j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (original[j]!))
         else nativeNode (original[j]!))
   · rintro ⟨currentAddress,currentNodes,currentTail⟩ ⟨hbound,hcurrentFrame,hcurrentValues⟩
     dsimp only at hbound hcurrentFrame hcurrentValues
     dsimp only
     by_cases hrun : currentTail.val < count.val
-    · apply WP.spec_mono (tail_body_spec currentAddress currentNodes offset step chains count currentTail seed key
+    · apply WP.spec_mono (tail_body_spec currentAddress currentNodes offset step chains count currentTail seed layer tree leaf
         hrun hcount hoffset hchains hcurrentFrame)
       intro result hresult
       cases result with
@@ -70,16 +70,16 @@ set_option maxRecDepth 8192
 
 @[step] theorem tail_zero_spec (nodes : Aeneas.Std.Array Node 16#usize) (address : Address)
     (offset : Usize) (step : U8) (chains : Aeneas.Std.Array Usize 4#usize) (count : Usize)
-    (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hcount : count.val ≤ 4) (hoffset : offset.val+16 ≤ 64)
+    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
+    (hcount : count.val ≤ 4) (hoffset : offset.val < 72)
     (hchains : ∀ j < 4, (chains[j]!).val < 16) (hdistinct : queueDistinct chains count.val)
-    (hframe : keyFrame address seed key .wotsHash) :
+    (hframe : chainFrame address seed layer tree leaf) :
     lean_sphincs.wots.recover_window_loop0_loop1 address offset nodes step chains count 0#usize ⦃ out =>
-      keyFrame out.1 seed key .wotsHash ∧
+      chainFrame out.1 seed layer tree leaf ∧
       ∀ j < 16, nativeNode (out.2[j]!) =
-        if queued chains count.val j then chainHash seed key (offset.val+j) step.val (nativeNode (nodes[j]!))
+        if queued chains count.val j then chainHash seed layer tree leaf (offset.val+j) step.val (nativeNode (nodes[j]!))
         else nativeNode (nodes[j]!) ⦄ := by
-  apply tail_loop_spec nodes nodes address offset step chains count 0#usize seed key
+  apply tail_loop_spec nodes nodes address offset step chains count 0#usize seed layer tree leaf
     (by scalar_tac) hcount hoffset hchains hdistinct hframe
   intro j hj
   simp only [show (0#usize).val = 0 from rfl,queued_zero,ite_false]

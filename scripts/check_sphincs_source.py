@@ -2,6 +2,7 @@
 """Check complete SPHINCS source functional refinement against the pinned interface models."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from graphlib import TopologicalSorter
 import hashlib
 import importlib.util
 import json
@@ -160,8 +161,8 @@ def main():
                               "RustCrypto/Hash/Keccak/Short/Tail", "RustCrypto/Hash/Keccak/Short/Load", "RustCrypto/Hash/Keccak/Short/Store",
                               "RustCrypto/Hash/Keccak/Short/Padding", "RustCrypto/Hash/Keccak/Short/Hash",
                               "RustCrypto/Hash/Batch/Nodes", "RustCrypto/Hash/Batch/Parents", "RustCrypto/Hash/Batch/Positions",
-                              "RustCrypto/Fors/Batch/Read", "RustCrypto/Fors/Batch/FromFn", "RustCrypto/Fors/Batch/Step", "RustCrypto/Fors/Batch/Walk", "RustCrypto/Fors/Batch/Source", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes", "RustCrypto/Fors/Batch/Full",
-                              "RustCrypto/Fors/Forest/Closures", "RustCrypto/Fors/Forest/Read", "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Body", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Forest/Loop", "RustCrypto/Fors/Forest/Full", "RustCrypto/Fors/Forest/Short", "RustCrypto/Fors/Forest/Total", "RustCrypto/Serialization/Layout/ForsSimd"]
+                              "RustCrypto/Fors/Batch/Read", "RustCrypto/Fors/Batch/FromFn", "RustCrypto/Fors/Batch/Step", "RustCrypto/Fors/Batch/Walk", "RustCrypto/Fors/Batch/Source", "RustCrypto/Fors/Batch/Full",
+                              "RustCrypto/Fors/Forest/Closures", "RustCrypto/Fors/Forest/Read", "RustCrypto/Fors/Forest/Body", "RustCrypto/Fors/Forest/Loop", "RustCrypto/Fors/Forest/Full", "RustCrypto/Fors/Forest/Short", "RustCrypto/Fors/Forest/Total"]
             if label.startswith("avx2"):
                 for module in [
                     'Hash/Keccak/Permutation',
@@ -181,15 +182,10 @@ def main():
                     'Fors/Batch/Step',
                     'Fors/Batch/Walk',
                     'Fors/Batch/Source',
-                    'Fors/Batch/Bridge',
-                    'Fors/OpeningBytes',
-                    'Fors/Batch/Leaf',
                     'Fors/Batch/Full',
                     'Fors/Forest/Closures',
                     'Fors/Forest/Read',
-                    'Fors/Forest/Model',
                     'Fors/Forest/Body',
-                    'Fors/Forest/Prefix',
                     'Fors/Forest/Loop',
                     'Fors/Forest/Full',
                     'Fors/Forest/Short',
@@ -244,8 +240,9 @@ def main():
                    "RustCrypto/Wots/Source", "RustCrypto/Common/BigEndian", "RustCrypto/Hash/AddressBridge",
                    "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Ethlib", "RustCrypto/Wots/Prf", "RustCrypto/Common/OrderedVector", "RustCrypto/Common/VectorFlatten", "RustCrypto/Wots/Public", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
-                   "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Fors/Primitives", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
-                   "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
+                   "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
+                   "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes",
+                   "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Primitives", "RustCrypto/Serialization/Layout/ForsSimd", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
                    "RustCrypto/Tree/MerkleBuilt", "RustCrypto/Tree/Build/Models", "RustCrypto/Tree/Build/ConstructorPath", "RustCrypto/Tree/Construction",
                    "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",
@@ -255,7 +252,14 @@ def main():
                    "RustCrypto/Signing/Full/Wots", "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Full/Native", "RustCrypto/Signing/Full/Index", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/PublicKey", "RustCrypto/Correctness/Signing/Serialization", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
                    *variant_proofs, "RustCrypto/Audit/Source"]
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
+        # Order the selected proofs after applying each backend's source substitutions.
+        selected = set(modules)
+        graph = {}
         for module in modules:
+            source = (folder / (module + ".lean")).read_text(encoding="utf-8")
+            imports = re.findall(r"^(?:public )?import (?:all )?([\w.]+)", source, re.MULTILINE)
+            graph[module] = [dep for name in imports if (dep := name.replace(".", "/")) in selected]
+        for module in TopologicalSorter(graph).static_order():
             checked(["lean", "-R", folder, "-DwarningAsError=true", folder / (module + ".lean"),
                      "-o", folder / (module + ".olean")], runtime,
                     logs / (module.replace("/", "-") + ".log"), env)

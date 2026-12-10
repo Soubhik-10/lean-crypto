@@ -9,18 +9,6 @@ open RustCrypto.WotsChain
 set_option maxHeartbeats 100000
 set_option maxRecDepth 8192
 
-def nodeAt (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) : Node :=
-  Aeneas.Std.Array.from (openingNode opening level) (by
-    change (openingNode opening level).length = 18
-    simp only [openingNode,List.length_take,List.length_drop]
-    have hl : opening.val.length = 198 := by scalar_tac
-    rw [hl]
-    omega)
-
-@[simp] theorem nodeAt_val (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) :
-    (nodeAt opening level hlevel).val = openingNode opening level := by
-  simp only [nodeAt,Aeneas.Std.Array.from_val]
-
 @[step] theorem batch_body_spec (addresses : Aeneas.Std.Array Address 2#usize)
     (openings : Aeneas.Std.Array (Aeneas.Std.Array U8 198#usize) 2#usize)
     (positions : Aeneas.Std.Array U32 2#usize) (nodes : Aeneas.Std.Array Node 2#usize)

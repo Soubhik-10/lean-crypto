@@ -1,10 +1,10 @@
 module
-public import RustCrypto.Wots.Recovery.Model
+public import RustCrypto.Wots.Chain
 public import RustCrypto.Hash.Batch.Nodes
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.WotsChain
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 

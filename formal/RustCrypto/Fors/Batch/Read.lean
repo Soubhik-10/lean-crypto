@@ -1,15 +1,12 @@
 module
 public import RustCrypto.Common.Chunks
-public import RustCrypto.Tree.Climb
+public import RustCrypto.Fors.Climb
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsBatch
 open RustCrypto.WotsChain
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-
-def openingNode (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) : List U8 :=
-  (opening.val.drop (18*level)).take 18
 
 theorem chunk_at (opening : Aeneas.Std.Array U8 198#usize) (level : Nat) (hlevel : level < 11) :
     ((RustCrypto.chunks 18#usize (Aeneas.Std.Array.to_slice opening)).val[level]!).val = openingNode opening level := by

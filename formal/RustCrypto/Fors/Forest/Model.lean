@@ -1,6 +1,6 @@
 module
-public import RustCrypto.Fors.Forest.Read
-public import RustCrypto.Fors.Batch.Full
+public import RustCrypto.Fors.DigestBridge
+public import RustCrypto.Fors.Batch.Bridge
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsForest

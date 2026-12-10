@@ -1,116 +1,83 @@
 module
-public import RustCrypto.Verification.Layer.Short
 public import RustCrypto.Verification.Message.Full
-public import RustCrypto.Verification.Message.IndexMachine
-public import EthLib.Cryptography.Sphincs.Serialization
+public import RustCrypto.Fors.Primitives
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WholeVerifier
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 700000
-set_option maxRecDepth 8192
+open RustCrypto.AddressBridge RustCrypto.TweakableBridge
+open Sphincs.Verification
 
-def publicKey (key : Aeneas.Std.Array U8 32#usize) : EthLib.Cryptography.Sphincs.PublicKey :=
-  ⟨nativeNode (MessageHashBridge.keySeed key),nativeNode (MessageHashBridge.keyRoot key)⟩
+def publicKey (key : Aeneas.Std.Array U8 36#usize) : Sphincs.PublicKey := ⟨native key⟩
 
-def signature (bytes : List U8) : EthLib.Cryptography.Sphincs.Signature where
-  randomizer := nativeNode (ForsRead.nodeAt bytes 0)
-  fors := ForsRead.decodedOpenings (bytes.drop 16)
-  bottom := LayerInput.signature (bytes.drop 4240) .bottom
-  middle := LayerInput.signature (bytes.drop 5396) .middle
-  top := LayerInput.signature (bytes.drop 6552) .top
+def signature (bytes : List U8) (size : bytes.length = 9930) : Sphincs.Signature :=
+  ⟨⟨(bytes.map fun b => UInt8.ofBitVec b.bv).toArray, by
+    rw [List.size_toArray, List.length_map, size]
+    decide +kernel⟩⟩
 
-def layerRoots (seed : EthLib.Cryptography.Sphincs.PkSeed) (index : Nat) (message : EthLib.Cryptography.Sphincs.Digest)
-    (bottomSig : EthLib.Cryptography.Sphincs.LayerSignature .bottom)
-    (middleSig : EthLib.Cryptography.Sphincs.LayerSignature .middle)
-    (topSig : EthLib.Cryptography.Sphincs.LayerSignature .top) : Option EthLib.Cryptography.Sphincs.Digest :=
-  match EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId seed .bottom index message bottomSig with
-  | none => none
-  | some bottom =>
-    match EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId seed .middle index bottom middleSig with
-    | none => none
-    | some middle => EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId seed .top index middle topSig
+theorem public_fields (key : Aeneas.Std.Array U8 36#usize) :
+    (publicKey key).fields = ⟨nativeNode (MessageHashBridge.keySeed key), nativeNode (MessageHashBridge.keyRoot key)⟩ := by
+  simp only [publicKey, Sphincs.PublicKey.fields, nativeNode, asBits, native_list, MessageHashBridge.keySeed,
+    MessageHashBridge.keyRoot, Aeneas.Std.Array.from_val, List.map_take, List.map_drop]
+  rfl
 
-@[irreducible] def referenceRoot (key : EthLib.Cryptography.Sphincs.PublicKey) (message : EthLib.Cryptography.Sphincs.Message)
-    (sig : EthLib.Cryptography.Sphincs.Signature) : Option EthLib.Cryptography.Sphincs.Digest :=
-  let digest := EthLib.Cryptography.Sphincs.hMsg EthLib.Cryptography.Sphincs.hashId sig.randomizer key.pkSeed key.root message
-  let index := EthLib.Cryptography.Sphincs.digestIndex digest
-  let forsKey := EthLib.Cryptography.Sphincs.forsRecover EthLib.Cryptography.Sphincs.hashId key.pkSeed index
-    (EthLib.Cryptography.Sphincs.digestLeaves digest) sig.fors
-  layerRoots key.pkSeed index forsKey sig.bottom sig.middle sig.top
+def referenceRootWith (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (pk : Sphincs.PublicKeyFields) (message : HashSig.Message) (sig : Sphincs.SignatureFields) :
+    Option Sphincs.Digest :=
+  let digest := messageDigest (m := Id) π pk sig.randomizer message
+  let index := Sphincs.digestIndex digest
+  let fors := forsRecover (m := Id) π pk.publicSeed index (Sphincs.digestForsLeaves digest) sig.forsOpening
+  verifyLayers (m := Id) π pk.publicSeed index sig Sphincs.layerCount fors
 
-theorem reference_from_digest (key : EthLib.Cryptography.Sphincs.PublicKey) (message : EthLib.Cryptography.Sphincs.Message)
-    (sig : EthLib.Cryptography.Sphincs.Signature) (digest : EthLib.Cryptography.Sphincs.MessageDigest)
-    (hdigest : EthLib.Cryptography.Sphincs.hMsg EthLib.Cryptography.Sphincs.hashId sig.randomizer key.pkSeed key.root message = digest) :
-    referenceRoot key message sig = layerRoots key.pkSeed (EthLib.Cryptography.Sphincs.digestIndex digest)
-      (EthLib.Cryptography.Sphincs.forsRecover EthLib.Cryptography.Sphincs.hashId key.pkSeed
-        (EthLib.Cryptography.Sphincs.digestIndex digest) (EthLib.Cryptography.Sphincs.digestLeaves digest) sig.fors)
-      sig.bottom sig.middle sig.top := by
-  unfold referenceRoot
-  simp only [hdigest]
+abbrev referenceRoot := referenceRootWith LeanVM.Semantics.keccakF1600
 
-theorem verify_reference_root (key : EthLib.Cryptography.Sphincs.PublicKey) (message : EthLib.Cryptography.Sphincs.Message)
-    (sig : EthLib.Cryptography.Sphincs.Signature) :
-    EthLib.Cryptography.Sphincs.verifyWith EthLib.Cryptography.Sphincs.hashId key message sig =
-      ((referenceRoot key message sig).map (fun root => decide (root = key.root))).getD false := by
-  let digest := EthLib.Cryptography.Sphincs.hMsg EthLib.Cryptography.Sphincs.hashId sig.randomizer key.pkSeed key.root message
-  let index := EthLib.Cryptography.Sphincs.digestIndex digest
-  let forsKey := EthLib.Cryptography.Sphincs.forsRecover EthLib.Cryptography.Sphincs.hashId key.pkSeed index
-    (EthLib.Cryptography.Sphincs.digestLeaves digest) sig.fors
-  cases h0 : EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId key.pkSeed .bottom index forsKey sig.bottom with
-  | none =>
-    simp only [digest,index,forsKey] at h0
-    unfold referenceRoot layerRoots EthLib.Cryptography.Sphincs.verifyWith
-    simp only [Bind.bind,Pure.pure,h0,Option.map_none,Option.getD_none]
-  | some bottom =>
-    cases h1 : EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId key.pkSeed .middle index bottom sig.middle with
-    | none =>
-      simp only [digest,index,forsKey] at h0
-      simp only [digest,index] at h1
-      unfold referenceRoot layerRoots EthLib.Cryptography.Sphincs.verifyWith
-      simp only [Bind.bind,Pure.pure,h0,h1,Option.map_none,Option.getD_none]
-    | some middle =>
-      cases h2 : EthLib.Cryptography.Sphincs.layerRoot EthLib.Cryptography.Sphincs.hashId key.pkSeed .top index middle sig.top with
-      | none =>
-        simp only [digest,index,forsKey] at h0
-        simp only [digest,index] at h1 h2
-        unfold referenceRoot layerRoots EthLib.Cryptography.Sphincs.verifyWith
-        simp only [Bind.bind,Pure.pure,h0,h1,h2,Option.map_none,Option.getD_none]
-      | some root =>
-        simp only [digest,index,forsKey] at h0
-        simp only [digest,index] at h1 h2
-        unfold referenceRoot layerRoots EthLib.Cryptography.Sphincs.verifyWith
-        simp only [Bind.bind,Pure.pure,h0,h1,h2,Option.map_some,Option.getD_some]
+def expectedVerify (key message : Aeneas.Std.Array U8 36#usize) (bytes : List U8) : Bool :=
+  if h : bytes.length = 9930 then
+    Sphincs.verifyWithKeccak (publicKey key) (MessageHashBridge.asMessage message) (signature bytes h)
+  else false
 
 def ForsContract : Prop :=
-  ∀ (address : Address) (reader : Slice U8) (digest : Aeneas.Std.Array U8 34#usize) (seed : Node) (index : Nat),
-    TreePrimitives.frame address seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom index).tree →
-    lean_sphincs.fors.recover_fors address reader digest
-      (stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom index).leaf) ⦃ out =>
-      out.1.map nativeNode = (if 4224 ≤ reader.val.length then some
-        (EthLib.Cryptography.Sphincs.forsRecover EthLib.Cryptography.Sphincs.hashId (nativeNode seed) index
-          (EthLib.Cryptography.Sphincs.digestLeaves (ForsDigest.nativeDigest digest)) (ForsRead.decodedOpenings reader.val)) else none) ∧
-      TreePrimitives.frame out.2.1 seed .bottom (EthLib.Cryptography.Sphincs.OtsKey.ofIndex .bottom index).tree ∧
-      (out.1.isSome → out.2.2.val = reader.val.drop 4224) ⦄
+  ∀ (address : WotsChain.Address) (reader : Slice U8) (digest : Sphincs.MessageDigest) (seed : WotsChain.Node)
+    (idx : Sphincs.Index), 5544 ≤ reader.val.length → ForsForest.instanceFrame address seed idx →
+    lean_sphincs.fors.recover_fors address reader (ForsDigest.digestBytes digest)
+      (WotsChain.stepWord (Sphincs.leafOfIndex 0 idx).val) ⦃ out =>
+      out.1.map nativeNode = some (ForsForest.canonicalRecover reader.val digest seed idx) ∧
+      ForsForest.instanceFrame out.2.1 seed idx ∧ out.2.2.val = reader.val.drop 5544 ⦄
 
 def RootContract : Prop :=
-  ∀ (key message : Aeneas.Std.Array U8 32#usize) (bytes : Slice U8), bytes.val.length = 7740 →
-    lean_sphincs.verifier.recover_root key message bytes ⦃ out =>
-      out.map nativeNode = referenceRoot (publicKey key) (nativeSeed message) (signature bytes.val) ⦄
+  ∀ (key message : Aeneas.Std.Array U8 36#usize) (bytes : Slice U8) (h : bytes.val.length = 9930),
+    lean_sphincs.verifier.recover_root key message bytes ⦃ out => out.map nativeNode =
+      referenceRoot (publicKey key).fields (MessageHashBridge.asMessage message) (signature bytes.val h).fields ⦄
 
-def expectedRoot (key message : Aeneas.Std.Array U8 32#usize) (bytes : List U8) : Option EthLib.Cryptography.Sphincs.Digest :=
-  if bytes.length = 7740 then referenceRoot (publicKey key) (nativeSeed message) (signature bytes) else none
+attribute [local irreducible] Sphincs.Verification.messageDigest Sphincs.Verification.forsRecover Sphincs.Verification.verifyLayers
 
-def expectedVerify (key message : Aeneas.Std.Array U8 32#usize) (bytes : List U8) : Bool :=
-  if bytes.length = 7740 then EthLib.Cryptography.Sphincs.verifyWith EthLib.Cryptography.Sphincs.hashId
-    (publicKey key) (nativeSeed message) (signature bytes) else false
+private theorem verify_fields_root (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState)
+    (pk : Sphincs.PublicKeyFields) (message : HashSig.Message) (sig : Sphincs.SignatureFields) :
+    Sphincs.Verification.verifyFields (m := Id) π pk message sig =
+      ((referenceRootWith π pk message sig).map (fun root => decide (root = pk.root))).getD false := by
+  cases hr : referenceRootWith π pk message sig with
+  | none =>
+    unfold referenceRootWith at hr
+    simp only [Sphincs.Verification.verifyFields, Bind.bind, Pure.pure, hr, Option.map_none, Option.getD_none]
+  | some root =>
+    unfold referenceRootWith at hr
+    simp only [Sphincs.Verification.verifyFields, Bind.bind, Pure.pure, hr, Option.map_some, Option.getD_some]
 
-theorem expected_verify_root (key message : Aeneas.Std.Array U8 32#usize) (bytes : List U8) :
-    expectedVerify key message bytes = ((expectedRoot key message bytes).map
-      (fun root => decide (root = (publicKey key).root))).getD false := by
-  unfold expectedVerify expectedRoot
-  split
-  · exact verify_reference_root _ _ _
-  · rfl
+private theorem verify_packed_with (π : LeanVM.Semantics.KeccakState → Id LeanVM.Semantics.KeccakState) (key : Sphincs.PublicKey) (message : HashSig.Message) (sig : Sphincs.Signature) :
+    Id.run (Sphincs.Verification.verify (m := Id) π key message sig) =
+      ((referenceRootWith π key.fields message sig.fields).map (fun root => decide (root = key.fields.root))).getD false :=
+  verify_fields_root π key.fields message sig.fields
+
+private theorem expected_verify_sized (key message : Aeneas.Std.Array U8 36#usize)
+    (bytes : List U8) (h : bytes.length = 9930) :
+    expectedVerify key message bytes =
+      Sphincs.verifyWithKeccak (publicKey key) (MessageHashBridge.asMessage message) (signature bytes h) :=
+  dite_eq_left h
+
+theorem expected_verify_root (key message : Aeneas.Std.Array U8 36#usize) (bytes : List U8) (h : bytes.length = 9930) :
+    expectedVerify key message bytes =
+      ((referenceRoot (publicKey key).fields (MessageHashBridge.asMessage message) (signature bytes h).fields).map
+        (fun root => decide (root = (publicKey key).fields.root))).getD false :=
+  (expected_verify_sized key message bytes h).trans
+    (verify_packed_with LeanVM.Semantics.keccakF1600 (publicKey key) (MessageHashBridge.asMessage message) (signature bytes h))
 
 end RustCrypto.WholeVerifier

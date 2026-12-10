@@ -6,6 +6,9 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsEthlib
 open RustCrypto.WotsChain RustCrypto.AddressBridge
 
+def treePrefix (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) : List U8 :=
+  seed.val ++ [UScalar.cast .U8 (stepWord layer.val)] ++ (core.num.U64.to_be_bytes (⟨BitVec.ofNat 64 tree.val⟩ : U64)).val
+
 @[simp] theorem zero_word_bytes : (core.num.U32.to_be_bytes 0#u32).val = List.replicate 4 0#u8 := by
   simp [core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes]
   apply UScalar.eq_of_val_eq

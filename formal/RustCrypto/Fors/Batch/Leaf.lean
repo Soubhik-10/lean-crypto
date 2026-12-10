@@ -1,5 +1,5 @@
 module
-public import RustCrypto.Fors.Batch.Source
+public import RustCrypto.Fors.Climb
 public import RustCrypto.Tree.ParentBridge
 public import RustCrypto.Hash.DomainFrame
 @[expose] public section
