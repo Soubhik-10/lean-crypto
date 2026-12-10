@@ -1,5 +1,5 @@
 {
   "repository": "leanEthereum/leanVM",
-  "revision": "f95bc21a4875e10a733f4b2e56f1d4adb81536eb",
+  "revision": "f0e952ad405402a2b092b39ba744c1efa8481ded",
   "toolchain": "leanprover/lean4:v4.36.0"
 }

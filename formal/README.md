@@ -1,5 +1,11 @@
 # Formal verification and conformance
 
+**Source scope:** the complete Rust-source certificate described below concerns
+the old 128-bit source. It does not cover the current port. See
+[the current 144-bit formal gate](Current/README.md) for the updated statement,
+checked algorithm equalities, executable comparisons and remaining source-proof
+obligations. The historical source proof retains its separate EthLib pin.
+
 The production SPHINCS source proofs establish functional correctness against a
 pinned mathematical specification, under explicit translation and library models.
 Start with [what is proved and how verification works](docs/verification.md).

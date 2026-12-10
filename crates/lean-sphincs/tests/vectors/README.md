@@ -1,30 +1,15 @@
-# Pinned conformance data
+# Pinned 144-bit conformance data
 
-Source: `ethereum/EthLib`, commit
-`03547dd83f298a63e6dcceff0a0b75f6142490aa`, under
-`tests/cryptography/sphincs`.
+Copied unchanged from `leanEthereum/leanVM` at
+`f0e952ad405402a2b092b39ba744c1efa8481ded`, directory
+`crates/lean_sphincs/tests/lean_sphincs`.
+The upstream source is dual-licensed MIT/Apache-2.0; see its repository licenses.
 
-Upstream license: CC0-1.0. These are attributed test data, not Rust implementation
-code. The known-answer cases pin independent reference outputs.
+`known_answer.hex` contains the public key and signature for the 32-byte seed
+`seed[i] = 37 i + 11` and 36-byte message `message[i] = 7 i + 3`, modulo 256.
+`known_answer_rejects.hex` contains 21 rejected key/message/signature triples,
+including six isolated WOTS target-sum violations. Tests additionally mutate
+every byte and compare generated cases to the pinned reference implementation.
 
-| File | Operation | Cases |
-| --- | --- | ---: |
-| `key_gen.json` | Public-key derivation | 4 |
-| `sign.json` | Deterministic signing | 5 |
-| `ethlib.json` | Verification | 26 |
-
-Each JSON file preserves the hex inputs and expected output of its upstream
-YAML cases. `null` means a malformed input length. Seed, public-key and message
-lengths are enforced by the public API's Alloy `B256` types; the verifier rejects
-an incorrect signature length with `false`.
-
-`SHA256SUMS` records SHA-256 digests of the original YAML bytes before
-normalization. Regenerate all 35 cases deterministically with:
-
-```sh
-python scripts/sync_vectors.py
-```
-
-The importer deliberately accepts only the pinned schemas and needs no
-third-party Python packages. A revision change requires an explicit source change
-and conformance review.
+Check these exact upstream files with `sha256sum -c LEANVM_SHA256SUMS` from this directory.
+The older JSON fixtures are replaced by these current reference outputs.

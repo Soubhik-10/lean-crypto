@@ -1,6 +1,8 @@
 //! Prepared fixed-program aggregate verification without the prover or compiler.
 
-use crate::{AggregateClaims, AggregateProof, PROGRAM_IV, PROGRAM_WORDS, VerifyError, vm};
+use crate::{
+    AggregateClaims, AggregateProof, Message, PROGRAM_IV, PROGRAM_WORDS, PublicKey, VerifyError, vm,
+};
 use alloy_primitives::Keccak256;
 
 /// Prepared verifier for the pinned aggregate program.
@@ -45,32 +47,68 @@ impl Verifier {
         if !claims.is_sorted() {
             return Err(VerifyError::Claims);
         }
-        vm::preflight(&self.bytecode, &proof.execution).map_err(|_| VerifyError::Proof)?;
-        // Every tag slot of the pinned program is zero, including the first word.
-        let value = if proof.point.iter().all(|value| *value == vm::E::new(0, 0)) {
-            vm::E::new(0, 0)
-        } else {
-            self.bytecode
-                .evaluate(&proof.point)
-                .map_err(|_| VerifyError::Proof)?
-        };
         let mut statement = Keccak256::new();
         statement.update(self.bytecode.fiat_shamir_iv());
-        for list in [&claims.lean_xmss, &claims.lean_sphincs] {
+        for (list, xmss) in [(&claims.lean_xmss, true), (&claims.lean_sphincs, false)] {
             let mut hash = Keccak256::new();
             for (key, message) in list {
-                hash.update(key.as_slice());
-                hash.update(message.as_slice());
+                hash.update(claim_digest(key, message, xmss));
             }
             statement.update(hash.finalize());
         }
         statement.update(vm::da::digest(claims.da_commitment.map(|root| root.0)));
-        for coordinate in proof.point.iter().chain(core::iter::once(&value)) {
+        for coordinate in proof.point.iter().chain(core::iter::once(&proof.value)) {
             statement.update(coordinate.c0.to_le_bytes());
             statement.update(coordinate.c1.to_le_bytes());
         }
         let public_input = statement.finalize();
         vm::verify_execution(&self.bytecode, &public_input.0, &proof.execution)
-            .map_err(|_| VerifyError::Proof)
+            .map_err(|_| VerifyError::Proof)?;
+        let value = self
+            .bytecode
+            .evaluate(&proof.point)
+            .map_err(|_| VerifyError::Proof)?;
+        if value != proof.value {
+            return Err(VerifyError::Proof);
+        }
+        Ok(())
     }
+}
+
+// The guest commits each claim as eight field cells, then hashes their digests in list order.
+fn claim_digest(key: &PublicKey, message: &Message, xmss: bool) -> alloy_primitives::B256 {
+    let (seed, root, context, first): (&[u8], &[u8], &[u8], [usize; 6]) = if xmss {
+        (
+            &key[18..],
+            &key[..18],
+            b"leanXMSS:n18:h32:w4v72T147",
+            [2, 4, 6, 10, 12, 14],
+        )
+    } else {
+        (
+            &key[..18],
+            &key[18..],
+            b"leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142",
+            [2, 4, 6, 12, 14, 16],
+        )
+    };
+    let mut block = [0; 136];
+    block[18..36].copy_from_slice(seed);
+    block[36..54].copy_from_slice(root);
+    block[55] = context.len() as u8;
+    block[56..56 + context.len()].copy_from_slice(context);
+    let start = 56 + context.len();
+    block[start..start + 36].copy_from_slice(message.as_slice());
+    let length = start + 36 + if xmss { 4 } else { 0 };
+    block[length] = 1;
+    block[135] = 0x80;
+    let mut cells = [0; 128];
+    cells[8..26].copy_from_slice(seed);
+    for (cell, lane) in first.into_iter().enumerate() {
+        let source = 8 * lane;
+        let length = (136 - source).min(16);
+        cells[32 + 16 * cell..32 + 16 * cell + length]
+            .copy_from_slice(&block[source..source + length]);
+    }
+    alloy_primitives::keccak256_uncached(cells)
 }

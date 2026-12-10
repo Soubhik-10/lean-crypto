@@ -1,4 +1,5 @@
-use alloy_primitives::{B256, hex};
+use alloy_primitives::hex;
+use lean_sphincs::{Message, PublicKey};
 use serde::Serialize;
 use std::fmt;
 
@@ -48,7 +49,7 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
-pub fn reference_verify(key: &B256, message: &B256, signature: &[u8]) -> bool {
+pub fn reference_verify(key: &PublicKey, message: &Message, signature: &[u8]) -> bool {
     let Ok(bytes) = signature.try_into() else {
         return false;
     };
@@ -60,8 +61,8 @@ pub fn reference_verify(key: &B256, message: &B256, signature: &[u8]) -> bool {
 }
 
 pub fn check_verification(
-    key: &B256,
-    message: &B256,
+    key: &PublicKey,
+    message: &Message,
     signature: &[u8],
     expected: Option<bool>,
     stage: &str,
@@ -73,7 +74,7 @@ pub fn check_verification(
             stage,
             format!("ours={ours}, reference={reference}, expected={expected:?}"),
         );
-        let mut wire = Vec::with_capacity(64 + signature.len());
+        let mut wire = Vec::with_capacity(72 + signature.len());
         wire.extend_from_slice(&key.0);
         wire.extend_from_slice(&message.0);
         wire.extend_from_slice(signature);

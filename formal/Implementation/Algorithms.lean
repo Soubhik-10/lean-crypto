@@ -1,10 +1,11 @@
 import Statement.LeanSphincs
-import Mathlib.Tactic.FinCases
 
 /-! Rust-shaped Lean descriptions: functional equalities only, not proofs about compiled
 Rust or security transfers. Reordered computation uses a fixed stateless permutation. -/
 namespace Implementation
-open HashSig HashSig.OverPermutation Sphincs
+open HashSig (WinternitzDigit ChainStep littleEndianBytes)
+open HashSig.OverPermutation (sequenceFin)
+open Sphincs
 
 /-- Successive index divisions used by the 8/8/10-bit verifier loop. -/
 def indexBefore (index : Nat) : Layer → Nat
@@ -15,7 +16,10 @@ def indexBefore (index : Nat) : Layer → Nat
 
 theorem indexBefore_eq (index : Index) (layer : Layer) :
     indexBefore index.val layer = index.val / 2 ^ bitsBelowLayer layer := by
-  fin_cases layer <;> simp [indexBefore, bitsBelowLayer, Nat.div_div_eq_div_mul]
+  rcases layer with ⟨l, h⟩
+  have cases : l = 0 ∨ l = 1 ∨ l = 2 := by unfold layerCount at h; omega
+  rcases cases with rfl | rfl | rfl <;>
+    simp [indexBefore, bitsBelowLayer, Nat.div_div_eq_div_mul]
 
 /-- Loop indices equal the statement's indices for every input and layer. -/
 theorem layer_indices (index : Index) (layer : Layer) :
@@ -44,7 +48,11 @@ theorem scheduledEnds_eq_walkChain {n : Nat} (hash : Fin n → Nat → Digest �
       (digits chain).val (3 - (digits chain).val) (values chain) := by
   unfold scheduledEnds round
   generalize digits chain = digit
-  fin_cases digit <;> simp [walkChain] <;> rfl
+  rcases digit with ⟨d, h⟩
+  have cases : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 := by
+    change d < 4 at h
+    omega
+  rcases cases with rfl | rfl | rfl | rfl <;> simp [walkChain] <;> rfl
 
 /-- Instantiation with the pinned statement's hash under a fixed stateless permutation. -/
 theorem scheduledEnds_eq_recoverChain
@@ -53,7 +61,7 @@ theorem scheduledEnds_eq_recoverChain
     (digits : Encoding) (values : ChainIndex → Digest) (chain : ChainIndex) :
     scheduledEnds (fun i step value => Verification.tweakableHash (m := Id) π seed
       (.chain layer tree leaf i ⟨step % 3, Nat.mod_lt _ (by decide)⟩)
-      (littleEndianBytes 16 value)) digits values chain =
+      (littleEndianBytes 18 value)) digits values chain =
     Verification.recoverChain (m := Id) π seed layer tree leaf chain (digits chain) (values chain) := by
   rw [scheduledEnds_eq_walkChain]
   unfold Verification.recoverChain Verification.chainWalk
@@ -97,7 +105,7 @@ theorem search_none_iff {α : Type} (encode : Nat → Option α) (attempts start
       constructor
       · simp
       · intro hs
-        have := hs start le_rfl (by omega)
+        have := hs start (Nat.le_refl _) (by omega)
         simp [h] at this
 
 theorem search_some_spec {α : Type} (encode : Nat → Option α) (attempts start c : Nat)
@@ -112,7 +120,7 @@ theorem search_some_spec {α : Type} (encode : Nat → Option α) (attempts star
     | some found =>
       simp [he] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact ⟨le_rfl, by omega, he, by intros; omega⟩
+      exact ⟨Nat.le_refl _, by omega, he, by intros; omega⟩
     | none =>
       simp only [he] at h
       obtain ⟨hlo, hhi, hv, hleast⟩ := ih (start + 1) h

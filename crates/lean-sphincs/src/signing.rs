@@ -1,13 +1,16 @@
 //! Deterministic signing and public-key derivation from a 32-byte secret seed.
 
 use crate::{
-    Signature, fors,
+    Message, Node, PublicKey, Signature, fors,
     hash::{HashContext, message_digest, truncate},
-    params::{FORS_BYTES, LAYER_HEIGHTS, MAX_TREE_HEIGHT, NODE_BYTES, SEED_TAG, WOTS_BYTES},
+    params::{
+        CONTEXT, FORS_BYTES, FORS_DIGEST_BYTES, LAYER_HEIGHTS, MAX_TREE_HEIGHT, NODE_BYTES,
+        SEED_TAG, WOTS_BYTES,
+    },
     tree::{TopTree, build_xmss},
     wots,
 };
-use alloy_primitives::{B128, B256, keccak256_uncached};
+use alloy_primitives::{B256, keccak256_uncached};
 use core::fmt;
 
 const COUNTER_LIMIT: u64 = 1 << 32;
@@ -38,9 +41,9 @@ impl core::error::Error for SignError {}
 ///
 /// The caller must generate the seed from 32 uniformly random bytes and keep it
 /// secret. This function does not generate randomness or retain the seed.
-pub fn key_gen(secret_seed: &B256) -> B256 {
+pub fn key_gen(secret_seed: &B256) -> PublicKey {
     let (pk_seed, _) = expand_key(secret_seed);
-    let mut public_key = B256::ZERO;
+    let mut public_key = PublicKey::ZERO;
     public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
     let mut address = HashContext::new(&public_key);
     address.set_tree(2, 0);
@@ -56,49 +59,50 @@ pub fn key_gen(secret_seed: &B256) -> B256 {
     public_key
 }
 
-/// Signs an exact 32-byte message digest using a secret seed.
+/// Signs an exact 36-byte message using a secret seed.
 ///
 /// Signing is deterministic. The caller supplies the signing domain and must
 /// limit each seed to at most `2^30` signed messages, including attestations.
 /// This function does not track that budget or generate randomness. The top tree
 /// is built once and reused for its root and authentication path. Its cache
-/// occupies approximately 32 KiB of stack memory; no heap allocation is needed.
+/// occupies approximately 36 KiB of stack memory; no heap allocation is needed.
 ///
 /// # Errors
 ///
 /// Returns [`SignError::CounterExhausted`] if all 32-bit encoding counters for a
 /// layer are exhausted. No partial signature is returned.
-pub fn sign(secret_seed: &B256, message: &B256) -> Result<Signature, SignError> {
+pub fn sign(secret_seed: &B256, message: &Message) -> Result<Signature, SignError> {
     sign_with_limit(secret_seed, message, COUNTER_LIMIT)
 }
 
-fn expand_key(seed: &B256) -> (B128, B256) {
-    let mut input = [0; SEED_TAG.len() + 32 + 1];
-    input[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
-    input[SEED_TAG.len()..SEED_TAG.len() + 32].copy_from_slice(seed.as_slice());
-    // The hash input contains the seed and must bypass Alloy's global cache.
-    let pk_seed = truncate(keccak256_uncached(input));
-    input[SEED_TAG.len() + 32] = 1;
-    (pk_seed, keccak256_uncached(input))
+fn expand_key(seed: &B256) -> (Node, B256) {
+    let mut prefix = PublicKey::ZERO;
+    prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
+    prefix[NODE_BYTES - 1] = MAX_TREE_HEIGHT as u8;
+    let mut address = HashContext::new(&prefix);
+    address.set_domain(9, 0);
+    let mut secrets = address.secrets(seed);
+    (Node::new(secrets.take()), B256::new(secrets.take()))
 }
 
-fn randomizer(sk_prf: &B256, pk_seed: &B128, message: &B256) -> B128 {
-    let mut input = [0; 32 + NODE_BYTES + 2 + SEED_TAG.len() + 32];
+fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
+    let mut input = [0; 32 + NODE_BYTES + 2 + CONTEXT.len() + crate::MESSAGE_BYTES];
     input[..32].copy_from_slice(sk_prf.as_slice());
-    input[32..48].copy_from_slice(pk_seed.as_slice());
-    input[49] = SEED_TAG.len() as u8;
-    input[50..50 + SEED_TAG.len()].copy_from_slice(SEED_TAG);
-    input[50 + SEED_TAG.len()..].copy_from_slice(message.as_slice());
+    input[32..32 + NODE_BYTES].copy_from_slice(pk_seed.as_slice());
+    let frame_start = 32 + NODE_BYTES;
+    input[frame_start + 1] = CONTEXT.len() as u8;
+    input[frame_start + 2..frame_start + 2 + CONTEXT.len()].copy_from_slice(CONTEXT);
+    input[frame_start + 2 + CONTEXT.len()..].copy_from_slice(message.as_slice());
     truncate(keccak256_uncached(input))
 }
 
 fn sign_with_limit(
     seed: &B256,
-    message: &B256,
+    message: &Message,
     counter_limit: u64,
 ) -> Result<Signature, SignError> {
     let (pk_seed, sk_prf) = expand_key(seed);
-    let mut public_key = B256::ZERO;
+    let mut public_key = PublicKey::ZERO;
     public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
     let mut address = HashContext::new(&public_key);
     let top = TopTree::new(&mut address, seed);
@@ -106,8 +110,13 @@ fn sign_with_limit(
 
     let rho = randomizer(&sk_prf, &pk_seed, message);
     let digest = message_digest(&public_key, message, &rho.0);
-    let tree_index = u32::from_be_bytes([0, digest[30], digest[31], digest[32]]) & ((1 << 18) - 1);
-    let mut index = u64::from((tree_index << 8) | u32::from(digest[33]));
+    let tree_index = u32::from_be_bytes([
+        0,
+        digest[FORS_DIGEST_BYTES],
+        digest[FORS_DIGEST_BYTES + 1],
+        digest[FORS_DIGEST_BYTES + 2],
+    ]) & ((1 << 18) - 1);
+    let mut index = u64::from((tree_index << 8) | u32::from(digest[FORS_DIGEST_BYTES + 3]));
     let mut serialized = Signature::ZERO;
     serialized[..NODE_BYTES].copy_from_slice(rho.as_slice());
     address.set_tree(0, u64::from(tree_index));
@@ -115,7 +124,7 @@ fn sign_with_limit(
         &mut address,
         seed,
         &digest,
-        u32::from(digest[33]),
+        u32::from(digest[FORS_DIGEST_BYTES + 3]),
         &mut serialized[NODE_BYTES..NODE_BYTES + FORS_BYTES],
     );
     let mut offset = NODE_BYTES + FORS_BYTES;
@@ -135,7 +144,7 @@ fn sign_with_limit(
             counter_limit,
         )
         .ok_or(SignError::CounterExhausted { layer: layer as u8 })?;
-        let mut path = [B128::ZERO; MAX_TREE_HEIGHT];
+        let mut path = [Node::ZERO; MAX_TREE_HEIGHT];
         if layer == LAYER_HEIGHTS.len() - 1 {
             path = top.path(leaf);
         } else {
@@ -161,7 +170,7 @@ mod tests {
     #[test]
     fn exhausted_counter_budget_returns_an_error() {
         assert_eq!(
-            sign_with_limit(&B256::ZERO, &B256::ZERO, 0),
+            sign_with_limit(&B256::ZERO, &Message::ZERO, 0),
             Err(SignError::CounterExhausted { layer: 0 })
         );
     }

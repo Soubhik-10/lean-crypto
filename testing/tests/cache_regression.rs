@@ -22,7 +22,7 @@ fn secret_hashes_bypass_the_enabled_global_cache() {
 
     // Prove that feature unification enabled the cache before testing its bypass.
     // This has the same length as the secret seed-expansion preimage.
-    let probe = [0xa5; 44];
+    let probe = [0xa5; 72];
     let expected = keccak256_uncached(probe);
     assert_eq!(keccak256(probe), expected);
     assert_eq!(keccak256(probe), expected);
@@ -33,7 +33,7 @@ fn secret_hashes_bypass_the_enabled_global_cache() {
 
     for (seed_byte, message_byte) in [(0x42, 0x37), (0xa7, 0x5c)] {
         let seed = B256::repeat_byte(seed_byte);
-        let message = B256::repeat_byte(message_byte);
+        let message = lean_sphincs::Message::repeat_byte(message_byte);
 
         let public_key = lean_sphincs::key_gen(&seed);
         assert_cache_unused("key generation");

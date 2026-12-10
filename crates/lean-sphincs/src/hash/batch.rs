@@ -1,7 +1,7 @@
 //! Keccak-256 for independent short inputs on x86-64.
 
 use super::NODE_BYTES;
-use alloy_primitives::B128;
+use crate::Node;
 #[cfg(not(target_feature = "avx2"))]
 use wide::u64x2 as Word;
 #[cfg(target_feature = "avx2")]
@@ -51,8 +51,8 @@ const fn rotations() -> [u32; STATE_LANES] {
     rotations
 }
 
-pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [B128; WIDTH] {
-    const { assert!(N.is_multiple_of(8) && N / 8 < RATE_LANES) };
+pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [Node; WIDTH] {
+    const { assert!(N < RATE_LANES * 8) };
 
     // Each SIMD word holds the same lane from independent sponge states.
     let mut state: [Word; STATE_LANES] = core::array::from_fn(|i| {
@@ -64,18 +64,29 @@ pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [B128; WIDTH] {
             Word::new([0; WIDTH])
         }
     });
-    // Whole-lane inputs fit in one block. EthLib H uses Keccak's 0x01 suffix.
-    state[N / 8] = Word::new([0x01; WIDTH]);
+    // The partial lane and Keccak suffix share the same little-endian word.
+    state[N / 8] = Word::new(core::array::from_fn(|lane| {
+        let mut bytes = [0; 8];
+        let mut index = 0;
+        while index < N % 8 {
+            bytes[index] = inputs[lane][N / 8 * 8 + index];
+            index += 1;
+        }
+        bytes[N % 8] = 0x01;
+        u64::from_le_bytes(bytes)
+    }));
     state[RATE_LANES - 1] |= Word::new([1 << 63; WIDTH]);
     permute(&mut state);
 
     let low = state[0].to_array();
     let high = state[1].to_array();
+    let tail = state[2].to_array();
     core::array::from_fn(|i| {
         let mut bytes = [0; NODE_BYTES];
         bytes[..8].copy_from_slice(&low[i].to_le_bytes());
-        bytes[8..].copy_from_slice(&high[i].to_le_bytes());
-        B128::new(bytes)
+        bytes[8..16].copy_from_slice(&high[i].to_le_bytes());
+        bytes[16..].copy_from_slice(&tail[i].to_le_bytes()[..NODE_BYTES - 16]);
+        Node::new(bytes)
     })
 }
 
@@ -165,7 +176,7 @@ mod tests {
 
     fn check<const N: usize>(inputs: [&[u8; N]; WIDTH]) {
         let expected =
-            inputs.map(|input| B128::from_slice(&keccak256_uncached(input)[..NODE_BYTES]));
+            inputs.map(|input| Node::from_slice(&keccak256_uncached(input)[..NODE_BYTES]));
         assert_eq!(hash(inputs.map(|input| *input)), expected);
     }
 

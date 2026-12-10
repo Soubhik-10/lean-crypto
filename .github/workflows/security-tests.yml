@@ -2,10 +2,10 @@ name: Differential tests and fuzzing
 
 on:
   pull_request:
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.py', '.github/workflows/security-tests.yml']
+    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.sh', '.github/workflows/security-tests.yml']
   push:
     branches: [main]
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.py', '.github/workflows/security-tests.yml']
+    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.sh', '.github/workflows/security-tests.yml']
   schedule:
     - cron: '29 2 * * *'
   workflow_dispatch:
@@ -124,7 +124,7 @@ jobs:
           key: fuzz-corpus-1-${{ matrix.mode.name }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-corpus-1-${{ matrix.mode.name }}-${{ matrix.target }}-
       - name: Seed valid and malformed inputs
-        run: python3 scripts/seed_fuzz.py
+        run: sh scripts/seed_fuzz.sh
       - name: Run instrumented differential fuzzer
         run: |
           feature_args=()
@@ -133,9 +133,9 @@ jobs:
           if [[ "$EVENT_NAME" == schedule ]]; then seconds=600; fi
           if [[ -n "$REQUESTED_SECONDS" ]]; then seconds="$REQUESTED_SECONDS"; fi
           [[ "$seconds" =~ ^[0-9]+$ ]] && (( seconds >= 1 && seconds <= 1800 ))
-          max_len=7805
+          max_len=10003
           if [[ "$FUZZ_TARGET" == mutate_valid ]]; then max_len=257; fi
-          if [[ "$FUZZ_TARGET" == sign_differential ]]; then max_len=64; fi
+          if [[ "$FUZZ_TARGET" == sign_differential ]]; then max_len=68; fi
           cargo +nightly-2026-10-20 metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml "${feature_args[@]}" > /dev/null
           mkdir -p fuzz/logs
           cargo +nightly-2026-10-20 fuzz run "$FUZZ_TARGET" "fuzz/corpus/$FUZZ_TARGET" "${feature_args[@]}" -- -max_total_time="$seconds" -max_len="$max_len" -timeout=120 -rss_limit_mb=4096 -print_final_stats=1 2>&1 | tee "fuzz/logs/$FUZZ_TARGET.log"

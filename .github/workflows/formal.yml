@@ -88,7 +88,7 @@ jobs:
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          python3 -I ../lake-build.py . Sphincs FORS FORS.Axioms signature-kat Implementation Implementation.Axioms implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
+          python3 -I ../lake-build.py . Sphincs FORS FORS.Axioms Implementation Implementation.Axioms native-kat implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
       - name: Check the end theorems' axiom footprint
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
@@ -120,7 +120,7 @@ jobs:
           name: lean-sphincs-model
           include-hidden-files: true
           path: |
-            formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/signature-kat
+            formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/native-kat
             formal/.cache/leanVM/formal/lean_sphincs/.lake/build/bin/implementation-kat
           if-no-files-found: error
           retention-days: 7
@@ -175,7 +175,7 @@ jobs:
             echo 'The AVX2 comparison requires an AVX2-capable runner.' >&2
             exit 1
           fi
-          chmod +x formal/.cache/bin/signature-kat formal/.cache/bin/implementation-kat
+          chmod +x formal/.cache/bin/native-kat formal/.cache/bin/implementation-kat
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: core-${{ matrix.cpu.name }}-${{ matrix.backend.name }}
@@ -187,8 +187,8 @@ jobs:
       - name: Compare every result with the Lean model
         run: |
           python3 -m unittest discover -s scripts -p test_run_formal.py
-          python3 scripts/run_formal.py formal/.cache/bin/signature-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log formal/.cache/comparison.log
-          python3 scripts/check_formal_rejection.py formal/.cache/bin/signature-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log-directory formal/.cache/rejection
+          python3 scripts/run_formal.py formal/.cache/bin/native-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log formal/.cache/comparison.log
+          python3 scripts/check_formal_rejection.py formal/.cache/bin/native-kat "$FORMAL_CASES_DIR" --component-binary formal/.cache/bin/implementation-kat --log-directory formal/.cache/rejection
       - name: Save the replayable corpus and comparison log
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -219,7 +219,7 @@ jobs:
           python3 - <<'PY'
           import json, os, re
           pin = json.load(open('crates/lean-verifier/reference.json'))
-          assert pin['repository'] == 'https://github.com/Rimeeeeee/leanVM'
+          assert pin['repository'] == 'https://github.com/leanEthereum/leanVM'
           assert re.fullmatch('[0-9a-f]{40}', pin['revision'])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print('revision=' + pin['revision'], file=output)
@@ -262,11 +262,11 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: true
-      - name: Build VM end theorems, wire proofs and executable models
+      - name: Build current VM end theorems and executable model
         working-directory: formal/.cache/verifier-reference/formal/lean_vm
         run: |
           set -o pipefail
-          python3 -I ../lake-build.py . LeanVM.Protocol.KnowledgeSoundness LeanVM.Prover.End LeanVM.Wire.OneEncoding leanvm-verify wire-diff --jobs 2 --mem 10 --cap 14 2>&1 | tee "$RUNNER_TEMP/verifier-lean-build.log"
+          python3 -I ../lake-build.py . LeanVM.Protocol.KnowledgeSoundness LeanVM.Protocol.EndToEnd.Complete.Rpm leanvm-verify --jobs 2 --mem 10 --cap 14 2>&1 | tee "$RUNNER_TEMP/verifier-lean-build.log"
       - name: Check all end-theorem dependencies
         working-directory: formal/.cache/verifier-reference/formal/lean_vm
         run: |
@@ -289,7 +289,6 @@ jobs:
           name: lean-verifier-models
           path: |
             formal/.cache/verifier-reference/formal/lean_vm/.lake/build/bin/leanvm-verify
-            formal/.cache/verifier-reference/formal/lean_vm/.lake/build/bin/wire-diff
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

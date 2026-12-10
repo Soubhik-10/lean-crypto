@@ -137,10 +137,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("use 5..=1000 samples and 10..=1000 milliseconds per sample".into());
     }
 
-    let valid: Vec<_> = common::vectors()
+    let valid: Vec<_> = reference::fixtures()
         .into_iter()
-        .filter(|case| case.expected == Some(true))
-        .map(|case| case.valid_inputs())
+        .map(|(seed, message, signature)| (key_gen(&seed), message, signature.to_vec()))
         .collect();
     for (key, message, signature) in &valid {
         assert!(verify(key, message, signature));

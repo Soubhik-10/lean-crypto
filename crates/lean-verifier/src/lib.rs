@@ -9,7 +9,11 @@
 extern crate alloc;
 
 // Keep the reference's numeric indexing and protocol argument lists for review.
-#[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+#[allow(
+    unreachable_pub,
+    clippy::needless_range_loop,
+    clippy::too_many_arguments
+)]
 mod vm;
 
 mod claims;
@@ -19,6 +23,10 @@ mod proof;
 mod verifier;
 
 pub use alloy_primitives::B256;
+/// A signature public key in the pinned 144-bit configuration.
+pub type PublicKey = alloy_primitives::FixedBytes<36>;
+/// An exact message in the pinned 144-bit configuration.
+pub type Message = alloy_primitives::FixedBytes<36>;
 pub use claims::AggregateClaims;
 pub use error::VerifyError;
 pub use profile::{BYTECODE_VARIABLES, PROGRAM_IV, PROGRAM_WORDS, REFERENCE_REVISION};

@@ -37,8 +37,8 @@ use std::sync::OnceLock;
 
 struct Case {
     seed: B256,
-    message: B256,
-    public_key: B256,
+    message: lean_sphincs::Message,
+    public_key: lean_sphincs::PublicKey,
     signature: Signature,
     reference_key: reference::PublicKey,
     reference_signature: reference::ParsedSignature,
@@ -55,21 +55,11 @@ struct Fixtures {
 fn fixtures() -> &'static Fixtures {
     static FIXTURES: OnceLock<Fixtures> = OnceLock::new();
     FIXTURES.get_or_init(|| {
-        let vectors: serde_json::Value = serde_json::from_str(include_str!(
-            "../../crates/lean-sphincs/tests/vectors/sign.json"
-        ))
-        .unwrap();
-        let cases: Vec<_> = vectors
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|case| case["expected"].is_string())
-            .map(|case| {
-                let seed = case["seed"].as_str().unwrap().parse().unwrap();
-                let message = case["message"].as_str().unwrap().parse().unwrap();
+        let cases: Vec<_> = reference::fixtures()
+            .into_iter()
+            .map(|(seed, message, expected)| {
                 let public_key = key_gen(&seed);
                 let signature = sign(&seed, &message).unwrap();
-                let expected: Signature = case["expected"].as_str().unwrap().parse().unwrap();
                 assert_eq!(signature, expected);
                 assert_eq!(reference::key_gen(&seed), public_key);
                 assert_eq!(reference::sign(&seed, &message), expected);

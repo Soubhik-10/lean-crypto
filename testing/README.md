@@ -1,11 +1,11 @@
 # Randomized differential testing
 
 This isolated test package compares this crate with the Rust leanSPHINCS
-implementation in leanVM at `f7ba4999ae523b94c8d0969b32762c3effea4cbd`.
+implementation in leanVM at `f0e952ad405402a2b092b39ba744c1efa8481ded`.
 The Git revision and lockfile are fixed; no neighboring checkout is required.
 The production library gains no reference, RNG or JSON dependency.
 
-Every generated case checks public-key equality, all 7,740 signature bytes,
+Every generated case checks public-key equality, all 9,930 signature bytes,
 and verification of both implementations' signatures by both verifiers.
 One case in 64 repeats both signers to check determinism. Each case also checks
 mutations of the randomizer, FORS secret and path, every layer's counter, chain

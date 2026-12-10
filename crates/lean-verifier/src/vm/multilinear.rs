@@ -1,14 +1,13 @@
 //! Multilinear and stacking helpers.
 
+use super::field::{E, Scaled};
+use super::{VerifierError, require};
 use alloc::{vec, vec::Vec};
 
-use crate::vm::field::{E, GEN, ONE, Scaled, ZERO};
-use crate::vm::{VerifierError, require};
-
 /// `eq(i, point)` for every index `i`, LSB-first, at one product per entry: `v * (1 + r) = v + v * r`.
-pub(crate) fn eq_kernel(point: &[E]) -> Vec<E> {
-    let mut out = vec![ZERO; 1 << point.len()];
-    out[0] = ONE;
+pub fn eq_kernel(point: &[E]) -> Vec<E> {
+    let mut out = vec![E::ZERO; 1 << point.len()];
+    out[0] = E::ONE;
     for (k, &r) in point.iter().enumerate() {
         let (low, high) = out[..2 << k].split_at_mut(1 << k);
         let scale = Scaler::new(r, low.len());
@@ -44,10 +43,7 @@ impl Scaler {
     }
 }
 
-pub(crate) fn multilinear_eval<T: Copy + Into<E>>(
-    mle: &[T],
-    point: &[E],
-) -> Result<E, VerifierError> {
+pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {
     require(
         point.len() < 64 && mle.len() == 1 << point.len(),
         VerifierError::MultilinearSize,
@@ -63,27 +59,27 @@ pub(crate) fn multilinear_eval<T: Copy + Into<E>>(
     Ok(cur[0])
 }
 
-pub(crate) const fn log2_ceil(value: u64) -> usize {
+pub const fn log2_ceil(value: u64) -> usize {
     (64 - value.saturating_sub(1).leading_zeros()) as usize
 }
 
-pub(crate) fn log2_strict(value: u64) -> Result<usize, VerifierError> {
+pub fn log2_strict(value: u64) -> Result<usize, VerifierError> {
     require(value.is_power_of_two(), VerifierError::NotPowerOfTwo)?;
     Ok(value.trailing_zeros() as usize)
 }
 
-pub(crate) fn eq_eval(left: &[E], right: &[E]) -> E {
+pub fn eq_eval(left: &[E], right: &[E]) -> E {
     assert_eq!(left.len(), right.len());
-    let mut result = ONE;
+    let mut result = E::ONE;
     for (&x, &y) in left.iter().zip(right) {
-        result *= ONE + x + y;
+        result *= E::ONE + x + y;
     }
     result
 }
 
-pub(crate) fn dot(left: &[E], right: &[E]) -> E {
+pub fn dot(left: &[E], right: &[E]) -> E {
     assert_eq!(left.len(), right.len());
-    let mut result = ZERO;
+    let mut result = E::ZERO;
     for (&x, &y) in left.iter().zip(right) {
         result += x * y;
     }
@@ -91,55 +87,73 @@ pub(crate) fn dot(left: &[E], right: &[E]) -> E {
 }
 
 /// `pad_n(point)`, the multilinear extension of `[z >= n]`, `n <= 2^len(point)` (lemma lem:suffix).
-pub(crate) fn padding_weight(point: &[E], n: u64) -> E {
+pub fn padding_weight(point: &[E], n: u64) -> E {
     let bit = |k: usize| E::new(n >> k & 1, 0);
-    let low = point.iter().enumerate().fold(ONE, |pad, (k, &r)| {
-        (ONE + bit(k)) * r + (ONE + bit(k) + r) * pad
+    let low = point.iter().enumerate().fold(E::ONE, |pad, (k, &r)| {
+        (E::ONE + bit(k)) * r + (E::ONE + bit(k) + r) * pad
     });
-    (ONE + bit(point.len())) * low
+    (E::ONE + bit(point.len())) * low
 }
 
 /// MLE of `[1, g, g^2, ...]` at an LSB-first point.
-pub(crate) fn index_mle(point: &[E]) -> E {
-    let mut result = ONE;
-    let mut generator_power = GEN;
+pub fn index_mle(point: &[E]) -> E {
+    let mut result = E::ONE;
+    let mut generator_power = E::GEN;
     for &challenge in point {
-        result *= ONE + challenge * (ONE + generator_power);
+        result *= E::ONE + challenge * (E::ONE + generator_power);
         generator_power = generator_power.square();
     }
     result
 }
 
+/// The successor multilinear at `(x, t)`, both LSB-first: 1 on the cube when `t = x + 1`, 0 elsewhere, `x + 1` wrapping
+/// to nothing. `x + 1 = t` when, for some `k`, `x`'s bits below `k` are 1 and `t`'s 0, `x_k = 0`, `t_k = 1`, and they
+/// agree above.
+pub fn next_eval(x: &[E], t: &[E]) -> E {
+    assert_eq!(x.len(), t.len());
+    let mut above = vec![E::ONE; x.len() + 1];
+    for k in (0..x.len()).rev() {
+        above[k] = above[k + 1] * (x[k] * t[k] + (E::ONE + x[k]) * (E::ONE + t[k]));
+    }
+    let mut below = E::ONE;
+    let mut sum = E::ZERO;
+    for k in 0..x.len() {
+        sum += below * (E::ONE + x[k]) * t[k] * above[k + 1];
+        below *= x[k] * (E::ONE + t[k]);
+    }
+    sum
+}
+
 /// A polynomial at `point`, by Horner over its coefficients, constant first.
-pub(crate) fn poly_eval(coefficients: &[E], point: E) -> E {
+pub fn poly_eval(coefficients: &[E], point: E) -> E {
     coefficients
         .iter()
         .rev()
-        .fold(ZERO, |acc, &c| acc * point + c)
+        .fold(E::ZERO, |acc, &c| acc * point + c)
 }
 
 /// Where something sits in the stacked cube: a claim's point fills the low `variables` coordinates, the bits of `index` fixing the rest.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Placement {
-    pub(crate) variables: usize,
-    pub(crate) index: u64,
+pub struct Placement {
+    pub variables: usize,
+    pub index: u64,
 }
 
 impl Placement {
-    pub(crate) fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {
+    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {
         let above = selector_point(self.index >> self.variables, stack_log - self.variables);
         [point, &above].concat()
     }
 
     /// eq weight of the coordinates above the window.
-    pub(crate) fn eq_above(&self, point: &[E]) -> E {
+    pub fn eq_above(&self, point: &[E]) -> E {
         let bits = selector_point(self.index >> self.variables, point.len() - self.variables);
         eq_eval(&bits, &point[self.variables..])
     }
 }
 
 /// Blocks of `2^size` laid end to end, largest first, ties by index: their offsets, and the total's `log2`, rounded up.
-pub(crate) fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {
+pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&index| (core::cmp::Reverse(sizes[index]), index));
     let mut offsets = vec![0; sizes.len()];

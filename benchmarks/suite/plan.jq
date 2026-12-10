@@ -10,10 +10,10 @@ def int_or($value;$fallback): if $value=="" then $fallback else $value|tonumber 
 only_known(csv($targets;[$config.targets[].id]);[$config.targets[].id];"CPU targets") as $targets |
 only_known(csv($hashing;$config.keccak);$config.keccak;"hash backends") as $hashes |
 only_known(csv($recovery;$config.ecrecover);$config.ecrecover;"recovery providers") as $recoveries |
-only_known($settings.groups;["direct","macro","batched","reject","hash","ecrecover"];"case groups") as $groups |
+only_known($settings.groups;["direct","macro","reject","hash","ecrecover"];"case groups") as $groups |
 if $settings.samples<5 or $settings.samples>100000 or $settings.sample_ms<10 or $settings.sample_ms>60000 or
    $settings.passes<1 or $settings.passes>100 then error("Invalid sample/pass bounds") else . end |
-if any($groups[];.=="direct" or .=="batched") and ($settings.samples%(3+$settings.extra_cases)!=0)
+if any($groups[];.=="direct") and ($settings.samples%(3+$settings.extra_cases)!=0)
 then error("Samples must be a multiple of the shared signature corpus size") else . end |
 [$config.targets[] | select(.id as $id|$targets|index($id)) |
   (if .id=="native" and $capabilities.architecture!="x86_64" then .requires=[] else . end) |
@@ -30,11 +30,10 @@ then error("Samples must be a multiple of the shared signature corpus size") els
       keccak:$hash,ecrecover:$provider,groups:$cases,
       features:([if $provider=="libsecp256k1" then "secp256k1" else empty end,
                  if $hash=="assembly" then "asm-keccak" else empty end,
-                 if $hash=="tiny" then "tiny-keccak" else empty end,
-                 if $cases|index("batched") then "experimental-simd" else empty end]),
+                 if $hash=="tiny" then "tiny-keccak" else empty end]),
       extra_rustflags:(if $no_slp then ["-C","no-vectorize-slp"] else [] end),
       case_count:((if $cases|index("macro") then (if $settings.per_fixture then 29 else 8 end) else 0 end)+
-        (if $cases|index("direct") then 6 else 0 end)+(if $cases|index("batched") then 3 else 0 end)+
+        (if $cases|index("direct") then 6 else 0 end)+
         (if $cases|index("reject") then 16 else 0 end)+(if $cases|index("hash") then 42 else 0 end)+
         (if ($cases|index("ecrecover")) and ($cases|index("macro")|not) then 1 else 0 end))}}
   end] as $choices |

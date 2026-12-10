@@ -1,0 +1,14 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "statement",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../.cache/leanVM/formal/Statement",
+   "copy": false,
+   "configFile": "lakefile.toml"}],
+ "name": "lean_sphincs_current",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

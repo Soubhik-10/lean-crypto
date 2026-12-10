@@ -9,12 +9,12 @@ use self::std::{
     vec::Vec,
 };
 use crate::{
-    fors,
+    Message, Node, PublicKey, fors,
     hash::{HashContext, message_digest},
     signature::Reader,
     tree,
 };
-use alloy_primitives::{B128, B256, hex};
+use alloy_primitives::{B256, hex};
 use serde_json::json;
 
 struct Corpus {
@@ -46,7 +46,7 @@ impl Corpus {
 fn bytes(value: impl AsRef<[u8]>) -> String {
     format!("0x{}", hex::encode(value))
 }
-fn context(key: &B256, layer: u32, tree: u64) -> HashContext {
+fn context(key: &PublicKey, layer: u32, tree: u64) -> HashContext {
     let mut address = HashContext::new(key);
     address.set_tree(layer, tree);
     address
@@ -68,15 +68,15 @@ fn export_lean_components() {
         root,
         cases: Vec::new(),
     };
-    let key = B256::new(core::array::from_fn(|i| (i * 7 + 3) as u8));
+    let key = PublicKey::new(core::array::from_fn(|i| (i * 7 + 3) as u8));
     let seed = B256::new(core::array::from_fn(|i| (i * 37 + 11) as u8));
-    let message = B128::new(core::array::from_fn(|i| (i * 13 + 5) as u8));
+    let message = Node::new(core::array::from_fn(|i| (i * 13 + 5) as u8));
 
     // Digest indices at 8-, 16- and 26-bit boundaries are exercised independently
     // below. Real message-digest outputs also check both Keccak calls and byte order.
     for pattern in [0u8, 1, 0x7f, 0x80, 0xff] {
-        let msg = B256::repeat_byte(pattern);
-        let rho = [pattern; 16];
+        let msg = Message::repeat_byte(pattern);
+        let rho = [pattern; 18];
         let digest = message_digest(&key, &msg, &rho);
         corpus.add(
             "digest",
@@ -115,11 +115,13 @@ fn export_lean_components() {
             Some(result.join(";")),
         );
     }
-    // Sum 127/128/129, the extreme digits, byte order and every two-bit position.
-    let mut codes = vec![B128::ZERO, B128::repeat_byte(0xff), B128::repeat_byte(0xaa)];
-    for position in 0..64 {
+    // Sum 141/142/143, the extreme digits, byte order and every two-bit position.
+    let mut near_target = Node::repeat_byte(0xaa);
+    near_target[17] = 0xa8;
+    let mut codes = vec![Node::ZERO, Node::repeat_byte(0xff), near_target];
+    for position in 0..72 {
         for digit in [0u8, 1, 3] {
-            let mut code = B128::repeat_byte(0xaa);
+            let mut code = near_target;
             let shift = 6 - 2 * (position % 4);
             code[position / 4] = (code[position / 4] & !(3 << shift)) | (digit << shift);
             codes.push(code);
@@ -138,7 +140,7 @@ fn export_lean_components() {
     let (layer, tree, leaf) = (0, (1u64 << 18) - 1, 255);
     let mut address = context(&key, layer, tree);
     address.set_domain(7, leaf);
-    let chains: Vec<u8> = (0..1024).map(|i| (i * 29 + 17) as u8).collect();
+    let chains: Vec<u8> = (0..1296).map(|i| (i * 29 + 17) as u8).collect();
     let mut tails = [false; 4];
     let mut digits_seen = [false; 4];
     let mut accepted = 0;
@@ -152,7 +154,7 @@ fn export_lean_components() {
         for &digit in &digits {
             digits_seen[digit as usize] = true;
         }
-        for window in digits.chunks_exact(16) {
+        for window in digits.chunks(16) {
             for step in 0..3 {
                 tails[window.iter().filter(|&&d| d <= step).count() % 4] = true;
             }
@@ -248,7 +250,7 @@ fn export_lean_components() {
     // exhaustion and least-counter behavior without assuming that signing succeeds.
     let first = u64::from(first_counter.unwrap());
     for limit in [0, 1, first, first + 1, 1u64 << 32] {
-        let mut output = [0; 1028];
+        let mut output = [0; 1300];
         let result = super::sign(
             &mut context(&key, layer, tree),
             &seed,
@@ -274,13 +276,13 @@ fn export_lean_components() {
     }
     for pattern in [0u8, 0xff, 0x55, 0xaa] {
         for index in [0u32, 1, 255, 256, 65535, 65536, (1 << 26) - 1] {
-            let mut digest = [pattern; 34];
+            let mut digest = [pattern; 39];
             let tree_index = index >> 8;
-            digest[30] = (tree_index >> 16) as u8;
-            digest[31] = (tree_index >> 8) as u8;
-            digest[32] = tree_index as u8;
-            digest[33] = index as u8;
-            let opening: Vec<u8> = (0..4224)
+            digest[35] = (tree_index >> 16) as u8;
+            digest[36] = (tree_index >> 8) as u8;
+            digest[37] = tree_index as u8;
+            digest[38] = index as u8;
+            let opening: Vec<u8> = (0..5544)
                 .map(|i| (i * 11 + pattern as usize) as u8)
                 .collect();
             let mut reader = Reader::new(&opening);
@@ -305,7 +307,7 @@ fn export_lean_components() {
     }
     for height in [0u32, 1, 8, 10] {
         for position in [0u32, 1, 255, 256, 1023, 24575] {
-            let path: Vec<u8> = (0..height as usize * 16)
+            let path: Vec<u8> = (0..height as usize * 18)
                 .map(|i| (i * 17 + 9) as u8)
                 .collect();
             let mut address = context(&key, 2, 0);

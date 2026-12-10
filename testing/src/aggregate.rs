@@ -26,10 +26,13 @@ pub fn decode_input(data: &[u8]) -> Option<Input<'_>> {
     if version != 1 || xmss > MAX_CLAIMS_PER_SCHEME || sphincs > MAX_CLAIMS_PER_SCHEME || da > 1 {
         return None;
     }
-    let (pairs, rest) = rest.split_at_checked(64 * usize::from(xmss + sphincs))?;
+    let (pairs, rest) = rest.split_at_checked(72 * usize::from(xmss + sphincs))?;
     let mut claims = AggregateClaims::default();
-    for (i, pair) in pairs.chunks_exact(64).enumerate() {
-        let pair = (B256::from_slice(&pair[..32]), B256::from_slice(&pair[32..]));
+    for (i, pair) in pairs.chunks_exact(72).enumerate() {
+        let pair = (
+            lean_verifier::PublicKey::from_slice(&pair[..36]),
+            lean_verifier::Message::from_slice(&pair[36..]),
+        );
         if i < usize::from(xmss) {
             claims.lean_xmss.push(pair);
         } else {
@@ -139,18 +142,25 @@ mod tests {
     #[test]
     fn framing_preserves_both_claim_lists_da_and_proof_bytes() {
         let mut data = vec![1, 1, 1, 1];
-        for value in 1..=5 {
-            data.extend([value; 32]);
+        for value in 1..=4 {
+            data.extend([value; 36]);
         }
+        data.extend([5; 32]);
         data.extend([6, 7, 8]);
         let input = decode_input(&data).unwrap();
         assert_eq!(
             input.claims.lean_xmss,
-            [(B256::repeat_byte(1), B256::repeat_byte(2))]
+            [(
+                lean_verifier::PublicKey::repeat_byte(1),
+                lean_verifier::Message::repeat_byte(2)
+            )]
         );
         assert_eq!(
             input.claims.lean_sphincs,
-            [(B256::repeat_byte(3), B256::repeat_byte(4))]
+            [(
+                lean_verifier::PublicKey::repeat_byte(3),
+                lean_verifier::Message::repeat_byte(4)
+            )]
         );
         assert_eq!(input.claims.da_commitment, Some(B256::repeat_byte(5)));
         assert_eq!(input.proof, [6, 7, 8]);

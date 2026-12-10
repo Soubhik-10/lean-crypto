@@ -1,5 +1,6 @@
 import Implementation.Algorithms
 import Lean.Util.CollectAxioms
+import Lean.Elab.Command
 
 open Lean Elab Command
 

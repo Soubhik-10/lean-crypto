@@ -21,6 +21,15 @@ for setup, compatibility and validation limits.
 
 ## Formal verification
 
+**Current scheme:** `lean-sphincs` implements the 144-bit scheme
+from `bindings-v0.23.0-beta.2`: 36-byte keys/messages and 9,930-byte signatures.
+Its checked Lean algorithm proofs and finite native-to-Lean comparisons are
+documented in [formal/Current](formal/Current/README.md). The complete source
+certificate described below applies to the old source only and must be ported
+before claiming universal source correctness for the updated implementation.
+
+### Historical source certificate
+
 **The SPHINCS crate has completed deterministic source functional verification
 under documented models in five production configurations. The entire workspace
 is not formally verified, and this is not an unconditional cryptographic-security

@@ -1,17 +1,17 @@
 //! Compare matched admission, verification and optional proving with the reference.
 
 use lean_aggregation::{Aggregate, Aggregator, B256, Claims, setup};
-use lean_sphincs::{Signature, key_gen, sign};
+use lean_sphincs::{Message, PublicKey, Signature, key_gen, sign};
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims};
 use std::{hint::black_box, time::Instant};
 
 fn reference_input(
-    key: &B256,
-    message: &B256,
+    key: &PublicKey,
+    message: &Message,
     signature: &Signature,
 ) -> Vec<(
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 32],
+    [u8; 36],
     lean_vm::lean_sphincs::LeanSphincsSignature,
 )> {
     assert!(lean_sphincs::verify(key, message, signature.as_slice()));
@@ -66,7 +66,7 @@ fn main() {
     setup(4);
     let seed = B256::repeat_byte(11);
     let key = key_gen(&seed);
-    let message = B256::repeat_byte(1);
+    let message = Message::repeat_byte(1);
     let signature = sign(&seed, &message).unwrap();
     let claims = Claims::new([(key, message)]);
     let native_claims = AggregateClaims {

@@ -1,5 +1,6 @@
 use crate::{Failure, check_verification};
 use alloy_primitives::B256;
+use lean_sphincs::Message;
 use rand_chacha::{
     ChaCha20Rng,
     rand_core::{RngCore, SeedableRng},
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Case {
     pub secret_seed: [u8; 32],
-    pub message: [u8; 32],
+    pub message: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -26,7 +27,7 @@ pub fn generated_case(master_seed: [u8; 32], index: u64) -> Case {
     rng.set_stream(index);
     let mut case = Case {
         secret_seed: [0; 32],
-        message: [0; 32],
+        message: vec![0; 36],
     };
     rng.fill_bytes(&mut case.secret_seed);
     rng.fill_bytes(&mut case.message);
@@ -35,7 +36,8 @@ pub fn generated_case(master_seed: [u8; 32], index: u64) -> Case {
 
 pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     let seed = B256::new(case.secret_seed);
-    let message = B256::new(case.message);
+    let message = Message::try_from(case.message.as_slice())
+        .map_err(|_| Failure::new("message", "expected 36 bytes"))?;
     let key = lean_sphincs::key_gen(&seed);
     let reference_key = reference_sphincs::key_gen(&case.secret_seed).to_bytes();
     if key.0 != reference_key {
@@ -43,7 +45,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     }
     let signature =
         lean_sphincs::sign(&seed, &message).map_err(|e| Failure::new("signing", e.to_string()))?;
-    let reference_signature = reference_sphincs::sign(&case.secret_seed, &case.message).to_bytes();
+    let reference_signature = reference_sphincs::sign(&case.secret_seed, &message.0).to_bytes();
     if signature.as_slice() != reference_signature {
         return Err(Failure::bytes(
             "deterministic signature",
@@ -64,8 +66,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     if index.is_multiple_of(64) {
         let repeated = lean_sphincs::sign(&seed, &message)
             .map_err(|e| Failure::new("repeat signing", e.to_string()))?;
-        let repeated_reference =
-            reference_sphincs::sign(&case.secret_seed, &case.message).to_bytes();
+        let repeated_reference = reference_sphincs::sign(&case.secret_seed, &message.0).to_bytes();
         if repeated != signature {
             return Err(Failure::bytes(
                 "repeat signing",
@@ -85,20 +86,20 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     // Every major field is tested on every generated valid signature.
     let n = index as usize;
     let bit = 1u8 << (index % 8);
-    let fors_tree = n % 24;
+    let fors_tree = n % 28;
     let offsets = [
-        n % 16,
-        16 + fors_tree * 176 + n % 16,
-        16 + fors_tree * 176 + 16 + (n % 10) * 16 + n % 16,
-        4240 + n % 4,
-        4244 + n % 1024,
-        5268 + n % 128,
-        5396 + n % 4,
-        5400 + n % 1024,
-        6424 + n % 128,
-        6552 + n % 4,
-        6556 + n % 1024,
-        7580 + n % 160,
+        n % 18,
+        18 + fors_tree * 198 + n % 18,
+        18 + fors_tree * 198 + 18 + (n % 10) * 18 + n % 18,
+        5562 + n % 4,
+        5566 + n % 1296,
+        6862 + n % 144,
+        7006 + n % 4,
+        7010 + n % 1296,
+        8306 + n % 144,
+        8450 + n % 4,
+        8454 + n % 1296,
+        9750 + n % 180,
     ];
     let mut mutated = signature;
     for offset in offsets {
@@ -115,7 +116,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.verification_checks += 2;
     }
     let mut wrong_key = key;
-    wrong_key[n % 32] ^= bit;
+    wrong_key[n % 36] ^= bit;
     check_verification(
         &wrong_key,
         &message,
@@ -124,7 +125,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         "wrong key",
     )?;
     let mut wrong_message = message;
-    wrong_message[n % 32] ^= bit;
+    wrong_message[n % 36] ^= bit;
     check_verification(
         &key,
         &wrong_message,
@@ -135,7 +136,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     stats.negative_cases += 2;
     stats.verification_checks += 4;
     let mut swapped = key;
-    swapped.0.rotate_left(16);
+    swapped.0.rotate_left(18);
     if swapped != key {
         check_verification(
             &swapped,
@@ -147,7 +148,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.negative_cases += 1;
         stats.verification_checks += 2;
     }
-    for length in [0, 15, 16, 4239, 4240, 5395, 5396, 6551, 6552, 7739] {
+    for length in [0, 17, 18, 5561, 5562, 7005, 7006, 8449, 8450, 9929] {
         check_verification(
             &key,
             &message,

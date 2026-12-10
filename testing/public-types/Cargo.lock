@@ -192,6 +192,7 @@ name = "lean-sphincs"
 version = "0.1.0"
 dependencies = [
  "alloy-primitives",
+ "sha3",
  "wide",
 ]
 

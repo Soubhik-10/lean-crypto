@@ -16,4 +16,5 @@
 /fuzz/logs/
 
 /formal/.cache/
+/formal/Current/.lake/
 /scripts/__pycache__/

@@ -1,20 +1,21 @@
 //! Streaming Merkle construction, authentication paths and top-tree caching.
 
 use crate::{
-    hash::HashContext,
+    Node,
+    hash::{HashContext, SecretReader},
     params::{LAYER_HEIGHTS, MAX_TREE_HEIGHT},
     signature::Reader,
     wots,
 };
-use alloy_primitives::{B128, B256};
+use alloy_primitives::B256;
 
 pub(crate) fn climb(
     address: &mut HashContext,
     reader: &mut Reader<'_>,
     mut position: u32,
     height: u32,
-    mut node: B128,
-) -> Option<B128> {
+    mut node: Node,
+) -> Option<Node> {
     let mut level = 0;
     while level < height {
         level += 1;
@@ -27,27 +28,33 @@ pub(crate) fn climb(
 
 const HYPERTREE: u32 = 2;
 const FORS_TREE: u32 = 3;
-const FORS_PRF: u32 = 6;
 const TOP_LEAVES: usize = 1 << MAX_TREE_HEIGHT;
 
-#[derive(Clone, Copy)]
-pub(crate) enum TreeKind {
+pub(crate) enum TreeKind<'a> {
     Xmss,
-    Fors { tree_index: u32, key_pair: u32 },
+    Fors {
+        tree_index: u32,
+        key_pair: u32,
+        secrets: &'a mut SecretReader,
+    },
 }
 
-fn tree_leaf(address: &mut HashContext, seed: &B256, kind: TreeKind, index: u32) -> (B128, B128) {
+fn tree_leaf(
+    address: &mut HashContext,
+    seed: &B256,
+    kind: &mut TreeKind,
+    index: u32,
+) -> (Node, Node) {
     match kind {
-        TreeKind::Xmss => (wots::public_leaf(address, seed, index), B128::ZERO),
+        TreeKind::Xmss => (wots::public_leaf(address, seed, index), Node::ZERO),
         TreeKind::Fors {
             tree_index,
             key_pair,
+            secrets,
         } => {
-            address.set_domain(FORS_PRF, key_pair);
-            address.set_position(0, (tree_index << crate::params::FORS_HEIGHT) | index);
-            let secret = address.derive_secret(seed);
-            address.set_domain(FORS_TREE, key_pair);
-            address.set_position(0, (tree_index << crate::params::FORS_HEIGHT) | index);
+            let secret = Node::new(secrets.take());
+            address.set_domain(FORS_TREE, *key_pair);
+            address.set_position(0, (*tree_index << crate::params::FORS_HEIGHT) | index);
             (address.hash_node(&secret.0), secret)
         }
     }
@@ -55,12 +62,12 @@ fn tree_leaf(address: &mut HashContext, seed: &B256, kind: TreeKind, index: u32)
 
 fn tree_parent(
     address: &mut HashContext,
-    kind: TreeKind,
+    kind: &TreeKind,
     height: u32,
     index: u32,
-    left: &B128,
-    right: &B128,
-) -> B128 {
+    left: &Node,
+    right: &Node,
+) -> Node {
     match kind {
         TreeKind::Xmss => {
             address.set_domain(HYPERTREE, 0);
@@ -69,11 +76,12 @@ fn tree_parent(
         TreeKind::Fors {
             tree_index,
             key_pair,
+            ..
         } => {
-            address.set_domain(FORS_TREE, key_pair);
+            address.set_domain(FORS_TREE, *key_pair);
             address.set_position(
                 height,
-                (tree_index << (crate::params::FORS_HEIGHT - height)) | index,
+                (*tree_index << (crate::params::FORS_HEIGHT - height)) | index,
             );
         }
     }
@@ -85,15 +93,15 @@ fn tree_parent(
 fn build_subtree(
     address: &mut HashContext,
     seed: &B256,
-    kind: TreeKind,
+    kind: &mut TreeKind,
     position: (u32, u32),
     target: u32,
-    path: &mut [B128],
-) -> (B128, B128) {
+    path: &mut [Node],
+) -> (Node, Node) {
     let (height, index) = position;
     let (node, selected_secret) = if height == 0 {
         let (leaf, secret) = tree_leaf(address, seed, kind, index);
-        (leaf, if index == target { secret } else { B128::ZERO })
+        (leaf, if index == target { secret } else { Node::ZERO })
     } else {
         let child_height = height - 1;
         let (left, left_secret) =
@@ -126,12 +134,12 @@ fn build_subtree(
 pub(crate) fn build_tree(
     address: &mut HashContext,
     seed: &B256,
-    kind: TreeKind,
+    mut kind: TreeKind,
     height: u32,
     target: u32,
-    path: &mut [B128],
-) -> (B128, B128) {
-    build_subtree(address, seed, kind, (height, 0), target, path)
+    path: &mut [Node],
+) -> (Node, Node) {
+    build_subtree(address, seed, &mut kind, (height, 0), target, path)
 }
 
 pub(crate) fn build_xmss(
@@ -139,21 +147,21 @@ pub(crate) fn build_xmss(
     seed: &B256,
     height: u32,
     target: u32,
-    path: &mut [B128],
-) -> B128 {
+    path: &mut [Node],
+) -> Node {
     build_tree(address, seed, TreeKind::Xmss, height, target, path).0
 }
 
 // Public nodes only. Retaining every level lets signing select a path after H_msg
 // derives the leaf index from the public root.
 pub(crate) struct TopTree {
-    nodes: [B128; 2 * TOP_LEAVES],
+    nodes: [Node; 2 * TOP_LEAVES],
 }
 
 impl TopTree {
     pub(crate) fn new(address: &mut HashContext, seed: &B256) -> Self {
         address.set_tree((LAYER_HEIGHTS.len() - 1) as u32, 0);
-        let mut nodes = [B128::ZERO; 2 * TOP_LEAVES];
+        let mut nodes = [Node::ZERO; 2 * TOP_LEAVES];
         let mut index = 0;
         while index < TOP_LEAVES {
             nodes[TOP_LEAVES + index] = wots::public_leaf(address, seed, index as u32);
@@ -176,11 +184,11 @@ impl TopTree {
         Self { nodes }
     }
 
-    pub(crate) fn root(&self) -> B128 {
+    pub(crate) fn root(&self) -> Node {
         self.nodes[1]
     }
 
-    pub(crate) fn path(&self, leaf: u32) -> [B128; MAX_TREE_HEIGHT] {
+    pub(crate) fn path(&self, leaf: u32) -> [Node; MAX_TREE_HEIGHT] {
         core::array::from_fn(|level| self.nodes[((TOP_LEAVES + leaf as usize) >> level) ^ 1])
     }
 }

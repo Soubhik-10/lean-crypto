@@ -1,54 +1,45 @@
-//! The pinned aggregate proof encoding, without a trusted verdict or claim list.
+//! The pinned aggregate proof: fixed deferred claim followed by VM proof bytes.
 
 use crate::{BYTECODE_VARIABLES, VerifyError, vm};
 use alloc::vec::Vec;
 
-/// Decoded aggregate proof bytes. Decoding does not verify a proof.
-///
-/// Call [`crate::Verifier::verify`] with independently reconstructed expected
-/// claims. The caller must bound untrusted byte lengths before decoding.
+/// A decoded aggregate. Decoding does not verify the proof or its expected claims.
 #[derive(Clone, Debug)]
 pub struct AggregateProof {
     pub(crate) point: Vec<vm::E>,
-    pub(crate) execution: vm::Proof,
+    pub(crate) value: vm::E,
+    pub(crate) execution: Vec<u8>,
 }
 
 impl AggregateProof {
-    /// Decodes exactly one reference aggregate, rejecting malformed counts,
-    /// truncation, noncanonical Merkle encodings and trailing bytes.
-    /// No claim is accepted until [`crate::Verifier::verify`] succeeds.
+    /// Reads the fixed deferred point and value, then the remaining VM proof.
+    /// Call [`crate::Verifier::verify`] to authenticate the complete encoding.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, VerifyError> {
-        let (count, rest) = bytes
-            .split_first_chunk::<8>()
+        let (claim, execution) = bytes
+            .split_at_checked((BYTECODE_VARIABLES + 1) * 16)
             .ok_or(VerifyError::Encoding)?;
-        if u64::from_le_bytes(*count) != BYTECODE_VARIABLES as u64 {
-            return Err(VerifyError::Encoding);
-        }
-        let (coordinates, proof) = rest
-            .split_at_checked(BYTECODE_VARIABLES * 16)
-            .ok_or(VerifyError::Encoding)?;
-        let point = coordinates
-            .chunks_exact(16)
-            .map(|coordinate| {
-                let mut low = [0u8; 8];
-                let mut high = [0u8; 8];
-                low.copy_from_slice(&coordinate[..8]);
-                high.copy_from_slice(&coordinate[8..]);
-                vm::E::new(u64::from_le_bytes(low), u64::from_le_bytes(high))
-            })
-            .collect();
-        let execution = vm::Proof::from_bytes(proof).ok_or(VerifyError::Encoding)?;
-        Ok(Self { point, execution })
+        let field = |bytes: &[u8]| {
+            vm::E::new(
+                u64::from_le_bytes(bytes[..8].try_into().unwrap()),
+                u64::from_le_bytes(bytes[8..].try_into().unwrap()),
+            )
+        };
+        let (value, point) = claim.as_chunks::<16>().0.split_last().unwrap();
+        Ok(Self {
+            point: point.iter().map(|bytes| field(bytes)).collect(),
+            value: field(value),
+            execution: execution.to_vec(),
+        })
     }
 
-    /// Serializes in the reference's unchanged format, without claims.
+    /// Serializes the deferred claim and VM proof without claims or a version tag.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = (BYTECODE_VARIABLES as u64).to_le_bytes().to_vec();
-        for value in &self.point {
+        let mut bytes = Vec::with_capacity((BYTECODE_VARIABLES + 1) * 16 + self.execution.len());
+        for value in self.point.iter().chain(core::iter::once(&self.value)) {
             bytes.extend(value.c0.to_le_bytes());
             bytes.extend(value.c1.to_le_bytes());
         }
-        bytes.extend(self.execution.to_bytes());
+        bytes.extend_from_slice(&self.execution);
         bytes
     }
 }

@@ -37,12 +37,11 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     directories = sorted(p for p in fixtures.iterdir() if p.is_dir())
     assert directories, "empty fixture corpus"
-    # Exercise both transports of every honest proof before mutation testing.
+    # Exercise the current byte transport of every honest proof before mutation testing.
     commands = []
     for directory in directories:
         base = [directory / "bytecode.bin", directory / "public_input.bin"]
-        commands += [base + [directory / "proof.wire"],
-                     base + [directory / "stream.bin", directory / "merkle_phases.bin"]]
+        commands.append(base + [directory / "proof.bin"])
     sys.path.insert(0, str(reference / "formal/lean_vm/scripts"))
     import proofio
     verdicts = proofio.batch(rust, commands, 10, strict=True)
@@ -53,7 +52,7 @@ def main():
                                 capture_output=True, text=True, timeout=300, check=True,
                                 preexec_fn=proofio.limit(10))
         assert result.stdout.strip() == "verification succeeded", result.stdout
-    print(f"Accepted {len(commands)} honest wire/structured cases in Rust and Lean", flush=True)
+    print(f"Accepted {len(commands)} honest cases in Rust and Lean", flush=True)
     fuzz = load(reference / "formal/lean_vm/scripts/fuzz-verifier.py", "verifier_fuzz")
     log = output / "verifier.tsv"
     invoke(fuzz, [fixtures, "--lean-exe", models / "leanvm-verify", "--rust-exe", rust,
@@ -67,17 +66,7 @@ def main():
         assert row[4] == row[6], row
         if row[2] == "honest":
             assert row[4] == "accept", row
-    wire = load(reference / "formal/lean_vm/scripts/wire-diff.py", "verifier_wire")
-    wire.LEAN_EXE, wire.RUST_EXE = models / "wire-diff", rust
-    # The upstream wire driver tolerates process failures while collecting results.
-    # Require successful processes and exactly one result per command on both sides.
-    def strict_batch(exe, commands, memory_gb, strict=False):
-        return proofio.batch(exe, commands, memory_gb, strict=True)
-    wire.batch = strict_batch
-    invoke(wire, [fixtures, "--jobs", args.jobs, "--all-phases", "--random", 16,
-                  "--seed", 1, "--memory-gb", 10,
-                  "--keep", output / "wire-failures", "--log", output / "wire.tsv"])
-    print("Verifier and wire conformance passed without crashes", flush=True)
+    print("Verifier conformance passed without crashes", flush=True)
 
 
 if __name__ == "__main__":
