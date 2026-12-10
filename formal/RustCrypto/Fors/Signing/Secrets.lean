@@ -139,28 +139,21 @@ theorem subtree_cursor (n : Nat) (address : Address) (seed : Aeneas.Std.Array U8
   WP.spec_mono (subtree_stream n address seed tree pair reader height index target path hvalue hh hi)
     (fun _ hout => hout.1)
 
-/-- For the upstream FORS stream, the secret returned by the extracted 1024-leaf
-tree is exactly the upstream digest at the selected leaf. -/
-theorem build_tree_secret (key : Sphincs.KeyGenerationAndSigning.ExpandedKey) (idx : Sphincs.Index)
-    (t : Sphincs.ForsTreeIndex) (selected : Sphincs.ForsLeafIndex) (address : Address)
+/-- Selecting a leaf in the native FORS tree returns the same 18 bytes as the release SHAKE stream. -/
+theorem build_tree_secret (P S addr : Sphincs.Bytes) (selected : Fin 1024) (address : Address)
     (seed : Aeneas.Std.Array U8 32#usize) (tree pair target : U32) (path : Slice Node)
     (ht : target.val = selected.val) :
-    let input := Sphincs.addressedHashInput key.publicSeed (Sphincs.keygenDomainFields (.forsTree idx t))
-      key.secretSeed.bytes.toList
-    lean_sphincs.tree.build_tree address seed (.Fors tree pair ⟨input, 0⟩) 10#u32 target path ⦃ out =>
-      HashSig.ofLittleEndianBytes 18 (out.1.2.val.map fun b => UInt8.ofBitVec b.bv) =
-        (Sphincs.KeyGenerationAndSigning.forsSecrets (m := Id) LeanVM.Semantics.keccakF1600 key idx t) selected ⦄ := by
-  dsimp only
+    lean_sphincs.tree.build_tree address seed (.Fors tree pair ⟨P ++ addr ++ S, 0⟩) 10#u32 target path ⦃ out =>
+      out.1.2.val.map (fun b => UInt8.ofBitVec b.bv) =
+        (Sphincs.secrets (m := Id) LeanVM.Semantics.keccakF1600 P S 1024 addr).getD selected.val [] ⦄ := by
   unfold lean_sphincs.tree.build_tree
   step with subtree_stream 10 address seed tree pair _ 10#u32 0#u32 target path rfl (by decide) (by decide)
     as ⟨out, next, kind, rest, hkind, hsecret⟩
-  have hb : target.val < 2^10 := by simpa only [ht, Sphincs.forsTreeHeight] using selected.isLt
+  have hb : target.val < 2^10 := ht ▸ selected.isLt
   have hout := hsecret 0 (by decide) (Nat.div_eq_of_lt hb)
   rw [hout, ht]
-  simpa only [Nat.zero_add, List.map_map, Function.comp_def, UInt8.ofBitVec_toBitVec, List.map_id_fun',
-    id_eq, Sphincs.KeyGenerationAndSigning.forsSecrets, Sphincs.addressedHashInput,
-    Implementation.Shake256.finalize, Implementation.Shake256.update, List.nil_append]
-    using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 key (.forsTree idx t) _ selected
+  simpa only [Nat.zero_add, List.map_map, Function.comp_def, UInt8.ofBitVec_toBitVec, List.map_id_fun',id_eq]
+    using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 P S addr 1024 selected
 
 end ForsStream
 

@@ -2,21 +2,11 @@
 
 The normative scheme is [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean). The [pins](../upstream.json) identify its revision and the matching leanVM beta.3 bindings. CI compares the scheme, SHAKE, Keccak and signature-model sources after accounting for the Lean import prefix. The standard signer keeps 1,024 top-tree leaves. Signatures contain 5,646 bytes and use 16 FORS trees and 36 WOTS chains with target sum 340.
 
-This package kernel-checks the selected algorithm equalities in
-`Implementation/Algorithms.lean` against that statement: layer indices,
-step-major chain scheduling, least-counter search, bounded exhaustion and the
-complete WOTS signer description. `Implementation/Shake256.lean` models SHAKE
-updates as byte concatenation and finalization as a reader at offset zero. It
-proves arbitrary reads fill the requested slice of the pinned SHAKE256 output,
-including across 136-byte rate boundaries. The 18-byte and 32-byte reads agree
-with `expandKey`, and each 18-byte WOTS or FORS read agrees with the corresponding
-entry of `secrets`. `RustCrypto/Hash/Secrets.lean` connects the translated `HashContext::secrets`
-and `SecretReader::take` bodies to this interface. Its digest theorem assumes
-the specified address bytes and the cursor for the selected secret.
-`RustCrypto/Signing/Bytes.lean` proves the complete translated key expansion
-for every 32-byte secret seed and the 128-byte randomizer preimage. The pinned `sha3` 0.11.0 implementation absorbs with suffix `0x1f`
-and emits each 136-byte block in little-endian lane order. Its `digest` 0.11.3
-reader retains unused bytes between calls through `block-buffer` 0.12.1.
+The translated Rust key generator returns the specified public key for every 32-byte seed. The signing contracts cover key expansion, the big-endian 18-byte randomizer and its bounded search, the 16 FORS openings, and all three WOTS signatures and Merkle paths. The bounded signer returns the exact signature bytes or the corresponding randomizer or layer counter error. The default signer uses the release limit of 2^32 attempts.
+
+The public verification contract covers every input slice, including malformed lengths and truncated authentication paths. Its component contracts cover both the scalar recovery loop and the grouped SSE2 and AVX2 Keccak schedules. These functional claims use the translated source and explicit library models.
+
+`Implementation/Shake256.lean` proves that reads at any cursor yield the matching bytes from the SHAKE256 output, including across 136-byte rate boundaries. `RustCrypto/Hash/Secrets.lean` connects those reads to the translated Rust secret reader.
 
 `Implementation/Axioms.lean` requires every
 named theorem and checks transitive dependencies against Lean's standard
@@ -25,11 +15,10 @@ foundations. No `sorry`, new axioms or kernel bypass is used.
 `native-kat` executes the pinned Lean statement's actual key generation, signer
 and verifier. `implementation-kat` executes its component definitions. The Rust
 exporters call production code and save outputs; `run_formal.py` requires every
-manifest case to match. Negative controls deliberately corrupt outputs and must
-fail both comparison executables. These comparisons are finite tests, not a
+manifest case to match. Both comparison executables must reject a wrong expectation in a CRLF fixture and a fixture with missing data. These comparisons are finite tests, not a
 universal source-refinement proof.
 
-The [source verification workflow](../../.github/workflows/sphincs-source.yml) requires all-input proofs of the translated key generator, bounded and default signing, verification for every signature length, and successful roundtrip in all five configurations. The complete beta.3 source proof is pending. The formal VM workflow builds the proof at the pinned beta.3 revision.
+The [source verification workflow](../../.github/workflows/sphincs-source.yml) checks the public contracts, the successful-signature roundtrip, their transitive assumptions, and deliberate source and proof mutations across five configurations. The full beta.3 certificate is pending. The formal VM workflow builds the proof at the pinned beta.3 revision.
 
 With the exact upstream source available at `formal/.cache/leanVM`:
 

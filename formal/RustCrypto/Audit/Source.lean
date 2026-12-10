@@ -13,6 +13,7 @@ import all RustCrypto.Tree.Cache.Update
 import all RustCrypto.Tree.Cache.ParentLoop
 import all RustCrypto.Tree.Cache.LevelsBody
 import all RustCrypto.Tree.Cache.LevelsLoop
+import all RustCrypto.Tree.Cache.Surrogates
 import all RustCrypto.Tree.Cache.New
 import all RustCrypto.Tree.Cache.PathIndex
 import all RustCrypto.Tree.Cache.Path
@@ -47,7 +48,6 @@ import all RustCrypto.Common.ByteRelations
 import all RustCrypto.Signing.Bytes
 import all RustCrypto.Tree.Climb
 import all RustCrypto.Wots.Source
-import all RustCrypto.Common.BigEndian
 import all RustCrypto.Hash.AddressBridge
 import all RustCrypto.Serialization.Parser
 import all RustCrypto.Serialization.SignatureFields
@@ -116,11 +116,11 @@ import all RustCrypto.Signing.Full.Failure
 import all RustCrypto.Signing.Full.SelectPath
 import all RustCrypto.Signing.Full.Success
 import all RustCrypto.Signing.Full.Loop
-import all RustCrypto.Signing.Full.Native
+import all RustCrypto.Signing.Randomizer
 import all RustCrypto.Signing.Full.Public
 import all RustCrypto.Signing.Full.Core
 import all RustCrypto.Correctness.Wots
-import all Sphincs.Codec
+import all Statement.LeanSphincs
 import all RustCrypto.Correctness.Signing.Core
 import all RustCrypto.Correctness.Signing.Success
 import all RustCrypto.Correctness.Signing.Api
@@ -139,7 +139,9 @@ run_cmd do
     `RustCrypto.FullSign.sign_statement,
     `RustCrypto.FullSign.sign_release,
     `RustCrypto.FullSign.release_layer,
-    `RustCrypto.FullSign.runStages_release,
+    `RustCrypto.FullSign.runStages_three,
+    `RustCrypto.FullSign.default_release,
+    `RustCrypto.FullSign.write_path_spec,
     `RustCrypto.FullSign.select_path_spec,
     `RustCrypto.FullSign.stage_spec,
     `RustCrypto.FullSign.loop_spec,
@@ -163,6 +165,9 @@ run_cmd do
     `RustCrypto.ErrorFormatting.source_equality,
     `RustCrypto.ErrorFormatting.source_equality_iff,
     `RustCrypto.ErrorFormatting.source_eq_assertion,
+    `RustCrypto.ErrorFormatting.randomizer_debug_program,
+    `RustCrypto.ErrorFormatting.randomizer_display_program,
+    `RustCrypto.ErrorFormatting.different_errors,
     `RustCrypto.ErrorFormatting.source_error_debug,
     `RustCrypto.ErrorFormatting.source_error_display,
     `RustCrypto.ErrorFormatting.display_output,
@@ -180,17 +185,22 @@ run_cmd do
     `RustCrypto.LayerInput.recover_layer_with_backend,
     `RustCrypto.LayerInput.recover_layer_short_with_backend,
     `RustCrypto.LayerInput.recover_layer_total_with_backend,
-    `RustCrypto.MessageHashBridge.native_digest_list,
+    `RustCrypto.MessageHashBridge.message_digest_keccak_spec,
     `RustCrypto.MessageHashBridge.randomizer_statement_spec,
-    `RustCrypto.MessageHashBridge.hmsg_list,
+    `RustCrypto.Randomizer.next_randomizer_spec,
+    `RustCrypto.Randomizer.find_randomizer_statement_spec,
+    `RustCrypto.MessageHashBridge.message_input,
     `RustCrypto.MessageHashBridge.message_digest_statement_spec,
     `RustCrypto.MessageHashBridge.digest_index_native,
+    `RustCrypto.MessageHashBridge.digest_index_spec,
     `RustCrypto.MessageHashBridge.masked_tree_val,
     `RustCrypto.MessageHashBridge.merge_index_spec,
 
     `RustCrypto.TopCache.new_statement_spec,
     `RustCrypto.TopCache.root_statement_spec,
     `RustCrypto.TopCache.path_statement_spec,
+    `RustCrypto.TopCache.top_root_statement_spec,
+    `RustCrypto.TopCache.surrogate_loop_spec,
     `RustCrypto.TopCache.leaf_loop_spec,
     `RustCrypto.TopCache.parent_loop_spec,
     `RustCrypto.TopCache.levels_loop_spec,
@@ -200,7 +210,9 @@ run_cmd do
     `RustCrypto.ContextFrame.set_tree_frame_spec,
     `RustCrypto.KeyGen.max_tree_height_spec,
     `RustCrypto.KeyGen.key_gen_statement,
+    `RustCrypto.KeyGen.keygen_fields,
     `RustCrypto.WotsEthlib.sign_statement,
+    `RustCrypto.WotsEthlib.sign_output_length,
     `RustCrypto.BuildRoot.build_xmss_statement,
     `RustCrypto.BuildRoot.build_xmss_path_statement,
     `RustCrypto.ForsSigning.tree_open_statement,
@@ -212,7 +224,9 @@ run_cmd do
     `RustCrypto.WotsRecover.walk_end_spec,
     `RustCrypto.WotsRecover.digit_relation_of_values,
     `RustCrypto.WotsRecover.ends_before_succ,
-    `RustCrypto.WotsRecover.canonical_leaf,
+    `RustCrypto.WotsRecover.canonical_ends,
+    `RustCrypto.WotsRecover.expectedLeaf_full,
+    `RustCrypto.WotsRecover.entry_full_with_backend,
     `RustCrypto.WotsRecover.ends_full,
     `RustCrypto.ForsBatch.nodeAt_val,
     `RustCrypto.ForsBatch.nativeOpening_eq,
@@ -291,15 +305,14 @@ run_cmd do
     `RustCrypto.ByteBridge.decode_eight,
     `RustCrypto.ByteBridge.encode_eight,
     `RustCrypto.ByteBridge.digest_native,
-    `RustCrypto.ByteBridge.encode32,
-    `RustCrypto.ByteBridge.encode64,
-    `RustCrypto.ByteBridge.tree96,
-    `RustCrypto.SigningBytes.expand_key_spec,
+    `RustCrypto.AddressBridge.be32,
+    `RustCrypto.AddressBridge.be64,
     `RustCrypto.SigningBytes.randomizer_spec,
     `RustCrypto.Climb.climb_spec,
     `RustCrypto.WotsSource.chain_secrets_spec,
     `RustCrypto.WotsSource.public_leaf_spec,
     `RustCrypto.AddressBridge.canonical_prefix,
+    `RustCrypto.TweakableBridge.digest_statement,
     `RustCrypto.TweakableBridge.hash_node_statement_spec,
     `RustCrypto.WotsSignSource.sign_spec,
     `RustCrypto.WotsSource.streamNode_otsSecrets,
@@ -371,29 +384,30 @@ run_cmd do
     `RustCrypto.WotsRecover.scalar_chains_total_spec]
   let wotsAvx2Required : List Name := if env.contains `lean_sphincs.wots.recover_window then [
     `RustCrypto.WotsAvx2.read_window_total_spec,
-    `RustCrypto.WotsAvx2.scatter_four_native,
+    `RustCrypto.WotsAvx2.scatter_native,
     `RustCrypto.WotsAvx2.progress_end,
     `RustCrypto.WotsAvx2.recover_group_spec,
     `RustCrypto.WotsAvx2.scan_loop_spec,
     `RustCrypto.WotsAvx2.tail_loop_spec,
     `RustCrypto.WotsAvx2.round_body_spec,
     `RustCrypto.WotsAvx2.recover_window_statement_spec,
-    `RustCrypto.WotsAvx2.chains_loop_spec,
-    `RustCrypto.WotsAvx2.chains_short_loop_spec,
-    `RustCrypto.WotsAvx2.avx2_chains_total_spec,
-    `RustCrypto.WotsRecover.avx2_backend_contract,
-    `RustCrypto.WotsRecover.recover_wots_avx2_statement_spec] else []
+    `RustCrypto.WotsAvx2.QueueState.fresh,
+    `RustCrypto.WotsAvx2.queue_advance,
+    `RustCrypto.WotsAvx2.tail_loops_eq,
+    `RustCrypto.WotsRecover.simd_backend_contract,
+    `RustCrypto.WotsRecover.recover_wots_simd_statement_spec] else []
   let recoverLayerRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
     `RustCrypto.LayerInput.recover_layer_avx2_statement_spec] else [
     `RustCrypto.LayerInput.recover_layer_scalar_statement_spec]
-  let wholeVerifierRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
+  let width4 := env.contains `lean_sphincs.hash.batch.hash.closure.Insts.CoreOpsFunctionFnMutTupleUsizeu64x4.call_mut
+  let wholeVerifierRequired : List Name := if width4 then [
     `RustCrypto.WholeVerifier.recover_root_avx2_contract,
     `RustCrypto.WholeVerifier.verify_avx2_statement] else if env.contains `lean_sphincs.hash.batch.hash then [
     `RustCrypto.WholeVerifier.recover_root_sse2_contract,
     `RustCrypto.WholeVerifier.verify_sse2_statement] else [
     `RustCrypto.WholeVerifier.recover_root_scalar_contract,
     `RustCrypto.WholeVerifier.verify_scalar_statement]
-  let signingRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [
+  let signingRequired : List Name := if width4 then [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_avx2,
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_avx2] else if env.contains `lean_sphincs.hash.batch.hash then [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_sse2,

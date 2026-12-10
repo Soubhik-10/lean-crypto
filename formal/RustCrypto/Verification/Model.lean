@@ -7,6 +7,11 @@ namespace RustCrypto.WholeVerifier
 open RustCrypto.AddressBridge RustCrypto.TweakableBridge
 def publicKey (key : Aeneas.Std.Array U8 36#usize) : Sphincs.PublicKey := ⟨native key⟩
 
+theorem public_fields (key : Aeneas.Std.Array U8 36#usize) :
+    (publicKey key).bytes.toList.take 18 = (native (MessageHashBridge.keySeed key)).toList ∧
+    (publicKey key).bytes.toList.drop 18 = (native (MessageHashBridge.keyRoot key)).toList := by
+  simp [publicKey,MessageHashBridge.keySeed,MessageHashBridge.keyRoot,native_list,List.map_take,List.map_drop]
+
 def signature (bytes : List U8) (size : bytes.length = 5646) : Sphincs.Signature :=
   ⟨⟨(bytes.map fun b => UInt8.ofBitVec b.bv).toArray, by
     rw [List.size_toArray, List.length_map, size]

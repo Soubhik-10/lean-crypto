@@ -3,43 +3,42 @@ public import RustCrypto.Serialization.Parser
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
-abbrev Window := Aeneas.Std.Array (Aeneas.Std.Array U8 18#usize) 16#usize
+abbrev Window := Aeneas.Std.Array (Aeneas.Std.Array U8 18#usize) 36#usize
 
-private theorem window_body (reader : Slice U8) (count lane : Usize) (nodes : Window)
-    (hcount : count.val ≤ 16) (hl : lane.val < count.val) (hr : 18 ≤ reader.val.length) :
-    lean_sphincs.wots.read_window_loop.body count reader nodes lane ⦃ out =>
+private theorem window_body (reader : Slice U8) (lane : Usize) (nodes : Window)
+    (hl : lane.val < 36) (hr : 18 ≤ reader.val.length) :
+    lean_sphincs.wots.read_window_loop.body reader nodes lane ⦃ out =>
       match out with
       | .cont (next, values, j) =>
         next.val = reader.val.drop 18 ∧ values = nodes.set lane (RustParser.readPrefix 18#usize reader hr) ∧
           j.val = lane.val + 1
       | .done _ => False ⦄ := by
   unfold lean_sphincs.wots.read_window_loop.body
-  have hb : lane < count := by scalar_tac
+  have hb : lane < lean_sphincs.params.WOTS_CHAINS := by simp only [lean_sphincs.params.WOTS_CHAINS]; scalar_tac
   simp only [ite_eq_left hb, RustParser.take_success 18#usize reader hr, Aeneas.Std.uncurry,
     bind_ok, core.option.Option.Insts.CoreOpsTry_traitTry.branch, alloy_primitives.bits.fixed.FixedBytes.new]
   step*
   exact ⟨by simp [RustParser.readSuffix], a_post, lane1_post⟩
 
 /-- The window parser consumes every complete node before a short read and leaves the incomplete bytes. -/
-@[step] theorem read_window_loop_spec (reader : Slice U8) (count : Usize) (initial : Window)
-    (hc : count.val ≤ 16) :
-    lean_sphincs.wots.read_window_loop reader count initial 0#usize ⦃ out =>
-      out.2.val = reader.val.drop (18 * min count.val (reader.val.length / 18)) ∧
+@[step] theorem read_window_loop_spec (reader : Slice U8) (initial : Window) :
+    lean_sphincs.wots.read_window_loop reader initial 0#usize ⦃ out =>
+      out.2.val = reader.val.drop (18 * min 36 (reader.val.length / 18)) ∧
       match out.1 with
-      | none => reader.val.length < 18 * count.val
-      | some values => 18 * count.val ≤ reader.val.length ∧ ∀ j < 16,
-        (values[j]!).val = if j < count.val then (reader.val.drop (18*j)).take 18 else (initial[j]!).val ⦄ := by
+      | none => reader.val.length < 18 * 36
+      | some values => 18 * 36 ≤ reader.val.length ∧ ∀ j < 36,
+        (values[j]!).val = (reader.val.drop (18*j)).take 18 ⦄ := by
   unfold lean_sphincs.wots.read_window_loop
   apply loop.spec_decr_nat
-    (fun s : Slice U8 × Window × Usize => count.val - s.2.2.val)
-    (fun s => s.2.2.val ≤ count.val ∧ 18*s.2.2.val ≤ reader.val.length ∧
-      s.1.val = reader.val.drop (18*s.2.2.val) ∧ ∀ j < 16,
+    (fun s : Slice U8 × Window × Usize => 36 - s.2.2.val)
+    (fun s => s.2.2.val ≤ 36 ∧ 18*s.2.2.val ≤ reader.val.length ∧
+      s.1.val = reader.val.drop (18*s.2.2.val) ∧ ∀ j < 36,
         (s.2.1[j]!).val = if j < s.2.2.val then (reader.val.drop (18*j)).take 18 else (initial[j]!).val)
   · rintro ⟨r, nodes, lane⟩ ⟨hl, hlen, hreader, hnodes⟩
     dsimp only at hl hlen hreader hnodes
-    by_cases hmore : lane.val < count.val
+    by_cases hmore : lane.val < 36
     · by_cases hroom : 18 ≤ r.val.length
-      · apply WP.spec_mono (window_body r count lane nodes hc hmore hroom)
+      · apply WP.spec_mono (window_body r lane nodes hmore hroom)
         intro out hout
         cases out with
         | done => exact False.elim hout
@@ -61,20 +60,20 @@ private theorem window_body (reader : Slice U8) (count lane : Usize) (nodes : Wi
             · rw [Aeneas.Std.Array.getElem!_Nat_set_ne _ _ _ _ (Ne.symm hkeq), hnodes k hk]
               have heq : k < lane.val + 1 ↔ k < lane.val := by omega
               simp only [heq]
-      · have hb : lane < count := by scalar_tac
+      · have hb : lane < lean_sphincs.params.WOTS_CHAINS := by simp only [lean_sphincs.params.WOTS_CHAINS]; scalar_tac
         have hshort : r.val.length < (18#usize).val := by change r.val.length < 18; omega
         simp only [lean_sphincs.wots.read_window_loop.body, ite_eq_left hb, RustParser.take_failure _ _ hshort,
           Aeneas.Std.uncurry, bind_ok, core.option.Option.Insts.CoreOpsTry_traitTry.branch,
           core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, WP.spec_ok]
         have hremaining := congrArg List.length hreader
         simp only [List.length_drop] at hremaining
-        have hd : min count.val (reader.val.length / 18) = lane.val := by omega
+        have hd : min 36 (reader.val.length / 18) = lane.val := by omega
         exact ⟨by simpa only [hd] using hreader, by omega⟩
-    · have hdone : lane.val = count.val := by omega
-      have hb : ¬ lane < count := by scalar_tac
+    · have hdone : lane.val = 36 := by omega
+      have hb : ¬ lane < lean_sphincs.params.WOTS_CHAINS := by simp only [lean_sphincs.params.WOTS_CHAINS]; scalar_tac
       simp only [lean_sphincs.wots.read_window_loop.body, ite_eq_right hb, WP.spec_ok]
-      have hd : min count.val (reader.val.length / 18) = lane.val := by omega
-      exact ⟨by simpa only [hd] using hreader, by omega, by simpa only [hdone] using hnodes⟩
+      have hd : min 36 (reader.val.length / 18) = lane.val := by omega
+      exact ⟨by simpa only [hd] using hreader, by omega, by intro j hj; simpa only [hdone,ite_eq_left hj] using hnodes j hj⟩
   · simp
 
 end RustCrypto.WotsAvx2

@@ -1,53 +1,71 @@
 module
 public import RustCrypto.Fors.Signing.Nodes
-public import RustCrypto.Tree.Build.RootBridge
+public import RustCrypto.Tree.Build.Levels
+public import RustCrypto.Tree.Build.Root
+public import RustCrypto.Tree.Build.RootCoverage
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsSigning
 set_option maxRecDepth 4096
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.ForsPrimitives RustCrypto.BuildRoot
-open Sphincs.KeyGenerationAndSigning (ExpandedKey forsSecrets forsTreeOpen levelNode merkleLevels)
-open Sphincs (ForsLeafIndex ForsTreeIndex Index)
+open Sphincs (Bytes SigningKey)
 
-def leafValue (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex) (i : Nat) :=
-  Sphincs.Verification.forsLeafHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed idx t
-    (Sphincs.forsLeafOfNat i) (forsSecrets (m := Id) LeanVM.Semantics.keccakF1600 key idx t (Sphincs.forsLeafOfNat i))
+abbrev parentValue (key : SigningKey) (idx : Nat) (t : Nat) :=
+  Sphincs.forsNode (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+    (Sphincs.position idx 0).1 (Sphincs.position idx 0).2 t
 
-def parentValue (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex) (h i : Nat) :=
-  Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed (.forsNode idx t h i)
+def leafValue (key : SigningKey) (idx : Nat) (t : Nat) (i : Nat) : Bytes :=
+  parentValue key idx t 0 i ((treeSecrets key idx t).getD i [])
 
-theorem open_recursive (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex) (l : ForsLeafIndex) :
+def treeParts (key : SigningKey) (idx : Nat) (t : Nat) (l : Nat) : Bytes × Bytes × List Bytes :=
+  let sk := treeSecrets key idx t
+  let node := parentValue key idx t
+  let leaves := sk.zipIdx.map fun (x,j) => node 0 j x
+  let levels := Sphincs.merkleLevels (m := Id) node 10 leaves
+  ((levels.getD 10 []).getD 0 [], sk.getD l [],
+   (List.range 10).map fun z => (levels.getD z []).getD (siblingIndex l z) [])
+
+set_option maxHeartbeats 2000000 in
+theorem open_recursive (key : SigningKey) (idx : Nat) (t : Fin 16) (l : Fin 1024) :
     let node := merkleNode (leafValue key idx t) (parentValue key idx t)
-    forsTreeOpen (m := Id) LeanVM.Semantics.keccakF1600 key idx t l = (node 10 0,
-      ⟨forsSecrets (m := Id) LeanVM.Semantics.keccakF1600 key idx t l, fun z => node z.val (siblingIndex l.val z.val)⟩) := by
-  let row := (List.range (2^Sphincs.forsTreeHeight)).map (leafValue key idx t)
-  let levels := merkleLevels (m := Id) (parentValue key idx t) row Sphincs.forsTreeHeight
-  have at_level (level index : Nat) (hl : level ≤ 10) (hi : index < 2^(10-level)) :
-      levelNode levels level index = merkleNode (leafValue key idx t) (parentValue key idx t) level index := by
-    simpa only [levels, merkleLevels, row, Sphincs.forsTreeHeight, merkleNode, Nat.zero_add] using
-      level_at (leafValue key idx t) (parentValue key idx t) 10 0 level index hl hi
-  have hm : (List.range (2^Sphincs.forsTreeHeight)).mapM (m := Id) (leafValue key idx t) = row := List.idRun_mapM
-  unfold forsTreeOpen
-  simp only [Bind.bind, Pure.pure]
-  unfold leafValue at hm
-  rw [hm]
-  apply Prod.ext
-  · exact at_level 10 0 (by decide) (by decide)
-  · apply congrArg (Sphincs.ForsTreeOpening.mk (forsSecrets (m := Id) LeanVM.Semantics.keccakF1600 key idx t l))
-    funext z
-    change levelNode levels z.val ((l.val >>> z.val) ^^^ 1) = _
-    rw [Nat.shiftRight_eq_div_pow]
-    exact at_level z.val _ (by have h : z.val < 10 := z.isLt; omega) (sibling_in_range 10 _ _ z.isLt l.isLt)
+    treeParts key idx t l = (node 10 0,(treeSecrets key idx t).getD l.val [],
+      List.ofFn fun z : Fin 10 => node z.val (siblingIndex l.val z.val)) := by
+  let sk := treeSecrets key idx t
+  let f := parentValue key idx t
+  have hs : sk.length = 1024 := by
+    have h := Implementation.Shake256.read_length LeanVM.Semantics.keccakF1600
+      (Implementation.Shake256.finalize (key.publicSeed ++ secretAddress idx t ++ key.seed)) (1024*18)
+    simp only [Implementation.Shake256.read,Implementation.Shake256.finalize,Nat.zero_add,List.drop_zero] at h
+    simp only [sk,treeSecrets,Sphincs.secrets,Sphincs.chunks,Sphincs.shake,Functor.map,
+      Sphincs.valueBytes,List.length_map,List.length_range]
+    rw [show (HashSig.OverPermutation.shake256 (m := Id) LeanVM.Semantics.keccakF1600
+      (key.publicSeed ++ secretAddress idx t ++ key.seed) (1024*18)).length = 1024*18 from h]
+  have hl : sk.zipIdx.map (fun (x,j) => f 0 j x) = (List.range (2^10)).map (leafValue key idx t) := by
+    apply List.ext_getElem
+    · simp [hs]
+    · intro i hi hj
+      have hi' : i < sk.length := by simpa using hi
+      simp only [List.getElem_map,List.getElem_zipIdx,List.getElem_range,Nat.zero_add,leafValue]
+      rw [List.getD_eq_getElem?_getD, getElem?_pos sk i hi', Option.getD_some]
+  dsimp only [treeParts]
+  rw [hl]
+  refine Prod.ext (level_at _ _ 10 10 0 (by decide) (by decide)) (Prod.ext rfl ?_)
+  apply List.ext_getElem
+  · simp
+  · intro i hi hj
+    have hir : i < 10 := by simpa using hi
+    simp only [List.getElem_map,List.getElem_range,List.getElem_ofFn]
+    exact level_at _ _ 10 i _ (by omega) (sibling_in_range 10 i l.val hir l.isLt)
 
 /-- A FORS tree returns the release's root, selected secret, and all ten authentication siblings. -/
-theorem tree_open_statement (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex) (l : ForsLeafIndex)
+theorem tree_open_statement (key : SigningKey) (idx : Nat) (t : Fin 16) (l : Fin 1024)
     (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (target : U32) (path : Slice Node)
     (ht : target.val = l.val) (hlen : path.val.length = 10) (hpk : nativeNode seed = key.publicSeed)
     (hf : frame address seed idx) :
-    let opening := forsTreeOpen (m := Id) LeanVM.Semantics.keccakF1600 key idx t l
+    let opening := treeParts key idx t l
     lean_sphincs.tree.build_tree address secret (kindAt key idx t 0) 10#u32 target path ⦃ out =>
-      nativeNode out.1.1 = opening.1 ∧ nativeNode out.1.2 = opening.2.secret ∧
-      out.2.2.val.map nativeNode = List.ofFn opening.2.path ∧ frame out.2.1 seed idx ⦄ := by
+      nativeNode out.1.1 = opening.1 ∧ nativeNode out.1.2 = opening.2.1 ∧
+      out.2.2.val.map nativeNode = opening.2.2 ∧ frame out.2.1 seed idx ⦄ := by
   dsimp only
   rw [open_recursive]
   let value := merkleNode (leafValue key idx t) (parentValue key idx t)
@@ -61,7 +79,7 @@ theorem tree_open_statement (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex
     refine ⟨?_, hnode.2⟩
     rw [hnode.1, hl, hr]
     have hn (k : Nat) (hk : 0 < k) : value k i.val = parentValue key idx t k i.val
-        (Sphincs.nodePayload (value (k-1) (2*i.val)) (value (k-1) (2*i.val+1))) := by
+        (value (k-1) (2*i.val) ++ value (k-1) (2*i.val+1)) := by
       cases k with
       | zero => omega
       | succ k => rfl
@@ -69,8 +87,8 @@ theorem tree_open_statement (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex
   have nodes := subtree_path value (fun a => frame a seed idx) (kindAt key idx t) secret
     (fun a i hi hf => leaf_statement key idx t a seed secret i hi hpk hf) parent_ok
     10 address 10#u32 0#u32 target path rfl (by decide) (by decide) hf
-  have selected := ForsStream.build_tree_secret key idx t l address secret (stepWord t.val)
-    (stepWord (Sphincs.leafOfIndex 0 idx).val) target path ht
+  have selected := ForsStream.build_tree_secret key.publicSeed key.seed (secretAddress idx t) l address secret (stepWord t.val)
+    (stepWord (Sphincs.position idx 0).2) target path ht
   have reduced : lean_sphincs.tree.build_tree address secret (kindAt key idx t 0) 10#u32 target path ⦃ out =>
       nativeNode out.1.1 = value 10 0 ∧ frame out.2.1 seed idx ∧
       out.2.2.val.map nativeNode = List.ofFn (fun z : Fin 10 => value z.val (siblingIndex l.val z.val)) ⦄ := by

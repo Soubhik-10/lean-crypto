@@ -5,36 +5,51 @@ public import RustCrypto.Verification.Layer.Index
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.FullSign
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-open Sphincs.KeyGenerationAndSigning (ExpandedKey treeLevels levelNode)
+open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge
+open RustCrypto.BuildRoot (treeLevels levelNode)
 
-def pathValue (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer)
-    (z : Fin (Sphincs.layerHeight l)) : Sphincs.Digest :=
-  levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key l (Sphincs.treeOfIndex l idx)) z.val
-    (((Sphincs.leafOfIndex l idx).val >>> z.val) ^^^ 1)
+def pathValues (key : Sphincs.SigningKey) (idx : Nat) (l : Fin 3) : List Sphincs.Bytes :=
+  let tree := (Sphincs.position idx l.val).1
+  let leaf := (Sphincs.position idx l.val).2
+  let height := Sphincs.layerHeights.getD l.val 0
+  if l.val < Sphincs.topLayer then
+    (List.range height).map fun z => levelNode (treeLevels key l.val tree height) z ((leaf/2^z) ^^^ 1)
+  else
+    (List.range key.keptHeight).map (fun z => levelNode key.kept z ((leaf/2^z) ^^^ 1)) ++ key.surrogates
 
-def rootValue (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer) : Sphincs.Digest :=
-  levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key l (Sphincs.treeOfIndex l idx)) (Sphincs.layerHeight l) 0
+def cachePaths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean_sphincs.tree.TopTree) : Prop :=
+  lean_sphincs.tree.TopTree.path cache (stepWord (Sphincs.position idx 2).2) ⦃ p =>
+    p.val.map nativeNode = pathValues key idx 2 ⦄
 
-theorem write_path_spec (path : Aeneas.Std.Array Node 10#usize) (out : Slice U8)
-    (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer)
-    (hlen : out.val.length = 18 * Sphincs.layerHeight l)
-    (hp : (path.val.take (Sphincs.layerHeight l)).map nativeNode = List.ofFn (pathValue key idx l)) :
+def rootValue (key : Sphincs.SigningKey) (idx : Nat) (l : Fin 3) : Sphincs.Bytes :=
+  let height := Sphincs.layerHeights.getD l.val 0
+  levelNode (treeLevels key l.val (Sphincs.position idx l.val).1 height) height 0
+
+theorem height_le (l : Fin 3) : Sphincs.layerHeights.getD l.val 0 ≤ 18 := by
+  obtain ⟨n,hn⟩ := l
+  interval_cases n <;> decide +revert
+
+theorem write_path_spec (path : Aeneas.Std.Array Node 18#usize) (out : Slice U8)
+    (key : Sphincs.SigningKey) (idx : Nat) (l : Fin 3)
+    (hlen : out.val.length = 18 * Sphincs.layerHeights.getD l.val 0)
+    (hp : (path.val.take (Sphincs.layerHeights.getD l.val 0)).map nativeNode = pathValues key idx l) :
     lean_sphincs.signature.write_nodes out path ⦃ result =>
-      result.val.map (fun b => UInt8.ofBitVec b.bv) = Sphincs.digestsPayload (pathValue key idx l) ⦄ := by
-  have hh : Sphincs.layerHeight l ≤ 10 := by unfold Sphincs.layerHeight; split <;> decide
+      result.val.map (fun b => UInt8.ofBitVec b.bv) = (pathValues key idx l).flatten ⦄ := by
   apply WP.spec_mono (Writer.write_nodes_spec path out)
   intro result hr
-  have hc : min (10#usize).val (out.val.length / 18) = Sphincs.layerHeight l := by
-    change min 10 (out.val.length / 18) = _
-    rw [hlen]; omega
+  have hc : min (18#usize).val (out.val.length / 18) = Sphincs.layerHeights.getD l.val 0 := by
+    change min 18 _ = _
+    rw [hlen]
+    have := height_le l
+    omega
   dsimp only at hr
-  rw [hc, List.drop_eq_nil_iff.mpr (show out.val.length ≤ Sphincs.layerHeight l * 18 by omega), List.append_nil] at hr
-  rw [hr, Sphincs.digestsPayload, ← hp]
-  simp only [Writer.headBytes, List.map_flatMap]
-  apply Eq.trans _ (List.flatMap_map nativeNode (HashSig.littleEndianBytes 18) _).symm
-  apply List.flatMap_congr
-  intro node _
-  exact (asBits_bytes node).symm
+  rw [hc, List.drop_eq_nil_iff.mpr (show out.val.length ≤ Sphincs.layerHeights.getD l.val 0 * 18 by omega), List.append_nil] at hr
+  rw [hr, ← hp]
+  unfold Writer.headBytes
+  rw [List.map_flatMap,List.flatMap_def]
+  apply congrArg List.flatten
+  apply List.map_congr_left
+  intro v _
+  exact (native_list v).symm
 
 end RustCrypto.FullSign

@@ -5,17 +5,18 @@ public import RustCrypto.Hash.Batch.Nodes
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
 open RustCrypto.WotsChain
+open RustCrypto.BatchNodes (width)
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 
-def scatter (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array Node 4#usize) :
-    Nat → Nat → Aeneas.Std.Array Node 16#usize → Aeneas.Std.Array Node 16#usize
+def scatter (chains : Aeneas.Std.Array Usize width) (values : Aeneas.Std.Array Node width) :
+    Nat → Nat → Aeneas.Std.Array Node 36#usize → Aeneas.Std.Array Node 36#usize
   | 0,_,nodes => nodes
   | fuel+1,lane,nodes => scatter chains values fuel (lane+1) (nodes.set (chains[lane]!) (values[lane]!))
 
-@[step] theorem scatter_body_spec (nodes : Aeneas.Std.Array Node 16#usize)
-    (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array Node 4#usize) (lane : Usize)
-    (hlane : lane.val < 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) :
+@[step] theorem scatter_body_spec (nodes : Aeneas.Std.Array Node 36#usize)
+    (chains : Aeneas.Std.Array Usize width) (values : Aeneas.Std.Array Node width) (lane : Usize)
+    (hlane : lane.val < width.val) (hchains : ∀ j < width.val, (chains[j]!).val < 36) :
     lean_sphincs.wots.recover_group_loop1.body chains values nodes lane ⦃ out =>
       match out with
       | .done _ => False
@@ -30,7 +31,7 @@ def scatter (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array
   have hi : index = chains[lane.val]! := by
     rw [Aeneas.Std.Array.getElem!_Nat_eq,getElem!_pos chains.val lane.val (by scalar_tac)]
     exact hindex
-  have hbound : index.val < 16 := by rw [hi]; exact hchains lane.val hlane
+  have hbound : index.val < 36 := by rw [hi]; exact hchains lane.val hlane
   step as ⟨next,hnext⟩
   step as ⟨nextLane,hnextLane⟩
   have hv : value = values[lane.val]! := by
@@ -39,19 +40,19 @@ def scatter (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array
   refine ⟨hnextLane,?_⟩
   simpa only [hi,hv] using hnext
 
-@[step] theorem scatter_loop_spec (nodes : Aeneas.Std.Array Node 16#usize)
-    (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array Node 4#usize) (lane : Usize)
-    (hlane : lane.val ≤ 4) (hchains : ∀ j < 4, (chains[j]!).val < 16) :
-    lean_sphincs.wots.recover_group_loop1 nodes chains values lane ⦃ out => out = scatter chains values (4-lane.val) lane.val nodes ⦄ := by
-  let expected := scatter chains values (4-lane.val) lane.val nodes
+@[step] theorem scatter_loop_spec (nodes : Aeneas.Std.Array Node 36#usize)
+    (chains : Aeneas.Std.Array Usize width) (values : Aeneas.Std.Array Node width) (lane : Usize)
+    (hlane : lane.val ≤ width.val) (hchains : ∀ j < width.val, (chains[j]!).val < 36) :
+    lean_sphincs.wots.recover_group_loop1 nodes chains values lane ⦃ out => out = scatter chains values (width.val-lane.val) lane.val nodes ⦄ := by
+  let expected := scatter chains values (width.val-lane.val) lane.val nodes
   unfold lean_sphincs.wots.recover_group_loop1
   apply loop.spec_decr_nat
-    (fun state : Aeneas.Std.Array Node 16#usize × Usize => 4-state.2.val)
-    (fun state => state.2.val ≤ 4 ∧ expected = scatter chains values (4-state.2.val) state.2.val state.1)
+    (fun state : Aeneas.Std.Array Node 36#usize × Usize => width.val-state.2.val)
+    (fun state => state.2.val ≤ width.val ∧ expected = scatter chains values (width.val-state.2.val) state.2.val state.1)
   · rintro ⟨current,currentLane⟩ ⟨hbound,hmodel⟩
     dsimp only at hbound hmodel
     dsimp only
-    by_cases hrun : currentLane.val < 4
+    by_cases hrun : currentLane.val < width.val
     · apply WP.spec_mono (scatter_body_spec current chains values currentLane hrun hchains)
       intro result hresult
       cases result with
@@ -61,11 +62,11 @@ def scatter (chains : Aeneas.Std.Array Usize 4#usize) (values : Aeneas.Std.Array
         rcases hresult with ⟨hnextLane,hnext⟩
         dsimp only
         refine ⟨⟨by omega,?_⟩,by omega⟩
-        have hfuel : 4-currentLane.val = (4-(currentLane.val+1))+1 := by omega
+        have hfuel : width.val-currentLane.val = (width.val-(currentLane.val+1))+1 := by omega
         rw [hnextLane,hnext]
         rw [hfuel,scatter] at hmodel
         exact hmodel
-    · have hc : currentLane.val = 4 := by omega
+    · have hc : currentLane.val = width.val := by omega
       have hstop : ¬currentLane < lean_sphincs.hash.batch.WIDTH := by
         simp only [lean_sphincs.hash.batch.WIDTH]
         scalar_tac

@@ -7,9 +7,9 @@ open Aeneas Aeneas.Std Result
 namespace RustCrypto.WholeVerifier
 
 theorem recover_root_avx2_contract : RootContract :=
-  recover_root_with_backends WotsRecover.avx2_backend_contract fors_simd_contract
+  recover_root_with_backends WotsRecover.simd_backend_contract fors_simd_contract
 
-/-- Actual public verification agrees with beta.2 for every key, message and input length. -/
+/-- Actual public verification agrees with beta.3 for every key, message and input length. -/
 @[step] theorem verify_avx2_statement (key message : Aeneas.Std.Array U8 36#usize) (bytes : Slice U8) :
     lean_sphincs.verify key message bytes ⦃ out => out = expectedVerify key message bytes.val ⦄ :=
   verify_with_recovery recover_root_avx2_contract key message bytes

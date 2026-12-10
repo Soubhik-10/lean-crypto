@@ -6,7 +6,7 @@ public import RustCrypto.Serialization.Writer
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsSigning
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.ForsPrimitives
-open Sphincs.KeyGenerationAndSigning (ExpandedKey forsTreeOpen)
+open Sphincs (SigningKey Bytes)
 set_option maxRecDepth 4096
 
 abbrev asBytes (values : List U8) := values.map fun b => UInt8.ofBitVec b.bv
@@ -25,48 +25,48 @@ private theorem section_write (input head tail : List U8) (hi : input.length = 1
   rw [hh] at hp
   rw [hp, List.drop_drop, ht, List.drop_eq_nil_iff.mpr (by omega), List.append_nil]
 
-private theorem path_bytes (nodes : Aeneas.Std.Array Node 10#usize) (path : Fin 10 → Sphincs.Digest)
-    (hpath : nodes.val.map nativeNode = List.ofFn path) :
-    asBytes (Writer.headBytes nodes 10) = Sphincs.digestsPayload path := by
+private theorem path_bytes (nodes : Aeneas.Std.Array Node 10#usize) (path : List Bytes)
+    (hpath : nodes.val.map nativeNode = path) :
+    asBytes (Writer.headBytes nodes 10) = path.flatten := by
   have ht : nodes.val.take 10 = nodes.val := List.take_of_length_le (by simp)
-  unfold Writer.headBytes Sphincs.digestsPayload
-  rw [ht, ← hpath]
-  simp only [asBytes, List.map_flatMap]
-  apply Eq.trans _ (List.flatMap_map nativeNode (HashSig.littleEndianBytes 18) nodes.val).symm
-  apply List.flatMap_congr
-  intro node _
-  exact (asBits_bytes node).symm
+  rw [Writer.headBytes, ht, ← hpath]
+  simp only [asBytes,List.map_flatMap,←List.flatMap_def]
+  rfl
 
 @[step] theorem opening_bytes_spec : lean_sphincs.params.FORS_OPENING_BYTES ⦃ out => out.val = 198 ⦄ := by
   unfold lean_sphincs.params.FORS_OPENING_BYTES
   simp only [lean_sphincs.params.FORS_HEIGHT, lean_sphincs.params.NODE_BYTES]
   step*
 
-def reference (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.MessageDigest)
-    (tree : Sphincs.ForsTreeIndex) : Sphincs.Digest × Sphincs.ForsTreeOpening :=
-  forsTreeOpen (m := Id) LeanVM.Semantics.keccakF1600 key idx tree (Sphincs.digestForsLeaves digest tree)
+def leafIndex (d : Aeneas.Std.Array U8 32#usize) (t : Fin 16) : Fin 1024 :=
+  ⟨ForsDigest.selected d t.val, Nat.mod_lt _ (by decide)⟩
 
-theorem body_spec (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.MessageDigest)
+def reference (key : SigningKey) (idx : Nat) (digest : Aeneas.Std.Array U8 32#usize)
+    (tree : Fin 16) : Bytes × Bytes × List Bytes := treeParts key idx tree (leafIndex digest tree)
+
+def encoded (parts : Bytes × Bytes × List Bytes) : Bytes := parts.2.1 ++ parts.2.2.flatten
+
+theorem body_spec (key : SigningKey) (idx : Nat) (digest : Aeneas.Std.Array U8 32#usize)
     (address : Address) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
     (output : Slice U8) (roots : List U8) (kappa : Usize)
-    (hkappa : kappa.val < 28) (hsize : 5544 ≤ output.val.length) (hframe : frame address seed idx)
+    (hkappa : kappa.val < 16) (hsize : 3168 ≤ output.val.length) (hframe : frame address seed idx)
     (hpk : nativeNode seed = key.publicSeed)
-    (hsk : asBytes secret.val = key.secretSeed.bytes.toList) :
-    lean_sphincs.fors.sign_loop.body secret (ForsDigest.digestBytes digest)
-      (stepWord (Sphincs.leafOfIndex 0 idx).val) address output roots kappa ⦃ out =>
+    (hsk : asBytes secret.val = key.seed) :
+    lean_sphincs.fors.sign_loop.body secret digest
+      (stepWord (Sphincs.position idx 0).2) address output roots kappa ⦃ out =>
       match out with
       | .done _ => False
       | .cont (next, nextOutput, nextRoots, nextKappa) =>
           let ref := reference key idx digest ⟨kappa.val,hkappa⟩
           nextKappa.val = kappa.val+1 ∧ frame next seed idx ∧
-          asBytes nextOutput.val = (asBytes output.val).take (198*kappa.val) ++ ref.2.toBytes ++
+          asBytes nextOutput.val = (asBytes output.val).take (198*kappa.val) ++ encoded ref ++
             (asBytes output.val).drop (198*(kappa.val+1)) ∧
-          asBytes nextRoots = asBytes roots ++ HashSig.littleEndianBytes 18 ref.1 ⦄ := by
-  let tree : Sphincs.ForsTreeIndex := ⟨kappa.val,hkappa⟩
-  let bytes := ForsDigest.digestBytes digest
+          asBytes nextRoots = asBytes roots ++ ref.1 ⦄ := by
+  let tree : Fin 16 := ⟨kappa.val,hkappa⟩
+  let bytes := digest
   unfold lean_sphincs.fors.sign_loop.body
   simp only [lean_sphincs.params.FORS_TREES, lean_sphincs.params.FORS_HEIGHT, alloy_primitives.bits.fixed.FixedBytes.ZERO]
-  have hrun : kappa < 28#usize := by scalar_tac
+  have hrun : kappa < 16#usize := by scalar_tac
   rw [ite_eq_left hrun]
   iterate 17 step
   have hat : «at».val = kappa.val*10/8 := by scalar_tac
@@ -84,7 +84,7 @@ theorem body_spec (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.Me
   have hselected : selected.val = ForsDigest.selected bytes kappa.val := by
     rw [selected_post,UScalar.val_and,hmask, show (1023#u32).val = 1023 by rfl, hmod,i10_post,field_post,hshift,h1,h3,h5]
     rfl
-  have hleaf := hselected.trans (ForsDigest.selected_eq digest tree)
+  have hleaf : selected.val = (leafIndex digest tree).val := hselected
   step with WotsSource.domain_spec as ⟨d,hd⟩
   step as ⟨cast,hcast⟩
   have hc : cast = stepWord tree.val := by
@@ -108,23 +108,22 @@ theorem body_spec (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.Me
   rw [hr,hc2]
   step as ⟨s,back,hs,hback⟩
   have hslen : s.val.length = 10 := by rw [hs]; simp
-  have hop := tree_open_statement key idx tree (Sphincs.digestForsLeaves digest tree) pos seed secret selected s
+  have hop := tree_open_statement key idx tree (leafIndex digest tree) pos seed secret selected s
     hleaf hslen hpk hfr
   unfold kindAt at hop
   step with hop as ⟨pair,next,nextPath,hroot,hsecret,hpath,hnext⟩
   rcases pair with ⟨root,chosenSecret⟩
   change nativeNode root = (reference key idx digest tree).1 at hroot
-  change nativeNode chosenSecret = (reference key idx digest tree).2.secret at hsecret
-  change nextPath.val.map nativeNode = List.ofFn (reference key idx digest tree).2.path at hpath
+  change nativeNode chosenSecret = (reference key idx digest tree).2.1 at hsecret
+  change nextPath.val.map nativeNode = (reference key idx digest tree).2.2 at hpath
   have hpathLen : nextPath.val.length = 10 := by
-    calc
-      _ = Sphincs.forsTreeHeight := by simpa only [List.length_map, List.length_ofFn] using congrArg List.length hpath
-      _ = 10 := rfl
+    have h := congrArg List.length hpath
+    simpa only [reference,treeParts,List.length_map,List.length_range] using h
   have harray : (back nextPath).val = nextPath.val := by
     rw [hback]
     apply Aeneas.Std.Array.from_slice_val
     simpa using hpathLen
-  have hpathBytes := path_bytes (back nextPath) (reference key idx digest tree).2.path (by rw [harray]; exact hpath)
+  have hpathBytes := path_bytes (back nextPath) (reference key idx digest tree).2.2 (by rw [harray]; exact hpath)
   simp only [Aeneas.Std.uncurry,alloy_primitives.utils.Keccak256.update,
     alloy_primitives.bits.fixed.FixedBytes.Insts.CoreConvertAsRefSliceU8.as_ref,
     alloy_primitives.bits.fixed.FixedBytes.as_slice,lean_sphincs.params.NODE_BYTES]
@@ -157,9 +156,9 @@ theorem body_spec (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.Me
   have hsection : (index_mut_back2 s6).val = chosenSecret.val ++ Writer.headBytes (back nextPath) 10 := by
     rw [s5_post2,hhead,hs6]
     exact section_write _ _ _ hopen hn hns
-  have hb (node : Node) : asBytes node.val = HashSig.littleEndianBytes 18 (nativeNode node) := (asBits_bytes node).symm
+  have hb (node : Node) : asBytes node.val = nativeNode node := rfl
   have hencoded : asBytes (chosenSecret.val ++ Writer.headBytes (back nextPath) 10) =
-      (reference key idx digest tree).2.toBytes := by
+      encoded (reference key idx digest tree) := by
     rw [asBytes,List.map_append]
     change asBytes chosenSecret.val ++ asBytes (Writer.headBytes (back nextPath) 10) = _
     rw [hb,hsecret,hpathBytes]
@@ -172,6 +171,6 @@ theorem body_spec (key : ExpandedKey) (idx : Sphincs.Index) (digest : Sphincs.Me
     rw [hstart, show 198*kappa.val+(18+180) = 198*(kappa.val+1) by omega]
     exact congrArg (fun value => _ ++ value ++ _) hencoded
   · simp only [Aeneas.Std.Array.to_slice, Slice.from_val, asBytes, List.map_append]
-    exact congrArg _ ((hb root).trans (congrArg (HashSig.littleEndianBytes 18) hroot))
+    exact congrArg _ ((hb root).trans hroot)
 
 end RustCrypto.ForsSigning

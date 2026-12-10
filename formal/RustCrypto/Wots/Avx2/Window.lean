@@ -4,59 +4,56 @@ public import RustCrypto.Wots.Avx2.RoundBody
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsAvx2
 open RustCrypto.WotsChain RustCrypto.TweakableBridge
+open RustCrypto.BatchNodes (width)
 set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
 
-@[step] theorem recover_window_statement_spec (address : Address) (addresses : Aeneas.Std.Array Address 4#usize)
-    (original : Aeneas.Std.Array Node 16#usize) (digits : WotsRecover.Digits)
-    (word : Sphincs.Encoding) (offset width : Usize)
-    (seed : Node) (layer : Sphincs.Layer) (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex)
-    (hoffset : offset.val < 72) (hw : width.val ≤ 16) (hroom : offset.val+width.val ≤ 72) (hdigits : WotsRecover.digitRelation digits word)
-    (hframe : chainFrame address seed layer tree leaf)
-    (hframes : ∀ j < 4, chainFrame (addresses[j]!) seed layer tree leaf) :
-    lean_sphincs.wots.recover_window address addresses digits offset width original ⦃ out =>
-      chainFrame out.2.1 seed layer tree leaf ∧
-      (∀ j < 4, chainFrame (out.2.2[j]!) seed layer tree leaf) ∧
-      ∀ (j : Nat) (hj : j < width.val), nativeNode (out.1[j]!) = Sphincs.Verification.recoverChain (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf
-        ⟨offset.val+j,by change offset.val+j < 72; omega⟩ (word ⟨offset.val+j, by change offset.val+j < 72; omega⟩) (nativeNode (original[j]!)) ⦄ := by
-  classical
+/-- The release applies exactly the remaining chain steps to each of the 36 supplied nodes. -/
+@[step] theorem recover_window_statement_spec (a : Address) (aa : Aeneas.Std.Array Address width)
+    (digits : WotsRecover.Digits) (nodes : Aeneas.Std.Array Node 36#usize) (word : List Nat)
+    (seed : Node) (layer tree leaf : Nat) (hd : WotsRecover.digitRelation digits word)
+    (hf : chainFrame a seed layer tree leaf) (ha : ∀ j < width.val, chainFrame (aa[j]!) seed layer tree leaf) :
+    lean_sphincs.wots.recover_window a aa digits nodes ⦃ out =>
+      chainFrame out.2.1 seed layer tree leaf ∧ ∀ i : Fin 36, nativeNode (out.1[i.val]!) =
+        Sphincs.chain (m := Id) LeanVM.Semantics.keccakF1600 (nativeNode seed) layer tree leaf i.val
+          (nativeNode (nodes[i.val]!)) (word.getD i.val 0) 15 ⦄ := by
+  let initial := fun i : Fin 36 => nativeNode (nodes[i.val]!)
   unfold lean_sphincs.wots.recover_window lean_sphincs.wots.recover_window_loop0
   apply loop.spec_decr_nat
-    (fun state : Address × Aeneas.Std.Array Address 4#usize × Aeneas.Std.Array Node 16#usize × U8 => 3-state.2.2.2.val)
-    (fun state => state.2.2.2.val ≤ 3 ∧ chainFrame state.1 seed layer tree leaf ∧
-      (∀ j < 4, chainFrame (state.2.1[j]!) seed layer tree leaf) ∧
-      ∀ (j : Nat) (hj : j < width.val), nativeNode (state.2.2.1[j]!) = progress seed layer tree leaf word
-        ⟨offset.val+j,by change offset.val+j < 72; omega⟩ (nativeNode (original[j]!)) state.2.2.2.val)
-  · rintro ⟨currentAddress,currentAddresses,currentNodes,currentStep⟩ ⟨hbound,hcurrentFrame,hcurrentFrames,hvalues⟩
-    dsimp only at hbound hcurrentFrame hcurrentFrames hvalues
-    dsimp only
-    by_cases hrun : currentStep.val < 3
-    · apply WP.spec_mono (round_body_spec currentAddress currentAddresses currentNodes digits offset width currentStep seed layer tree leaf
-        hrun hoffset hw hroom hcurrentFrame hcurrentFrames)
-      intro result hresult
-      cases result with
-      | done value => exact False.elim hresult
-      | cont state =>
-        rcases state with ⟨nextAddress,nextAddresses,nextNodes,nextStep⟩
-        rcases hresult with ⟨hnext,hnextFrame,hnextFrames,hnextValues⟩
+    (fun t : Address × _ × _ × _ × _ × Bool × Usize × U8 => 15-t.2.2.2.2.2.2.2.val)
+    (fun t => t.2.2.2.2.2.2.2.val ≤ 15 ∧ (t.2.2.2.2.2.2.2.val = 15 → t.2.2.2.2.2.2.1.val = 0) ∧
+      chainFrame t.1 seed layer tree leaf ∧ ScanState seed layer tree leaf word initial t.2.2.2.2.2.2.2.val
+        0 t.2.1 t.2.2.1 t.2.2.2.1 t.2.2.2.2.1 t.2.2.2.2.2.2.1.val t.2.2.2.2.2.1)
+  · rintro ⟨addr,addrs,vs,cs,st,c,n,p⟩ ⟨hb,hend,frame,state⟩
+    dsimp only at hb hend frame state
+    by_cases hr : p.val < 15
+    · apply WP.spec_mono (round_body_spec seed layer tree leaf word initial digits hd p addr addrs vs cs st c n
+        state frame hr)
+      intro out ho
+      cases out with
+      | done _ => exact False.elim ho
+      | cont t =>
+        rcases t with ⟨a',aa',v',cs',st',c',n',p'⟩
+        obtain ⟨hp,hf',hs',hend'⟩ := ho
         dsimp only
-        refine ⟨⟨by omega,hnextFrame,hnextFrames,?_⟩,by omega⟩
-        intro j hj
-        let chain : Sphincs.ChainIndex := ⟨offset.val+j,by change offset.val+j < 72; omega⟩
-        have hd := hdigits chain
-        dsimp only [chain] at hd
-        rw [hnextValues j hj,hvalues j hj,hnext,progress]
-        simp only [eligible,hd]
-    · have hstep : currentStep.val = 3 := by omega
-      have hstop : ¬currentStep < lean_sphincs.params.CHAIN_END := by
-        simp only [lean_sphincs.params.CHAIN_END]
-        scalar_tac
-      simp only [lean_sphincs.wots.recover_window_loop0.body,ite_eq_right hstop,WP.spec_ok]
-      refine ⟨hcurrentFrame,hcurrentFrames,?_⟩
-      intro j hj
-      rw [hvalues j hj,hstep,progress_end]
-  · refine ⟨by scalar_tac,hframe,hframes,?_⟩
-    intro j hj
-    rfl
+        exact ⟨⟨by omega,hend',hf',hs'⟩,by omega⟩
+    · have doneStep : p.val = 15 := by omega
+      have stop : ¬p < lean_sphincs.params.CHAIN_END := by simp only [lean_sphincs.params.CHAIN_END]; scalar_tac
+      simp only [lean_sphincs.wots.recover_window_loop0.body,ite_eq_right stop,WP.spec_ok]
+      refine ⟨frame,?_⟩
+      intro i
+      have h := state.values_ok.settled i (by rw [hend doneStep]; exact queued_zero _ _)
+      simpa only [view,doneStep,Nat.not_lt_zero,ite_false,progress_end,initial] using h
+  · dsimp only
+    refine ⟨by decide,by decide,hf,ha,?_,empty_state _ _ _ _ _ _ (by intro hc; contradiction),?_⟩
+    · intro j hj
+      change ((Aeneas.Std.Array.repeat width 0#usize)[j]!).val < 36
+      have hb : j < (List.replicate width.val 0#usize).length := by simpa using hj
+      rw [Aeneas.Std.Array.getElem!_Nat_eq,Aeneas.Std.Array.repeat_val,getElem!_pos _ j hb,List.getElem_replicate]
+      decide
+    · constructor
+      · intro i _
+        rfl
+      · intro j hj
+        exact False.elim (Nat.not_lt_zero _ hj)
 
 end RustCrypto.WotsAvx2

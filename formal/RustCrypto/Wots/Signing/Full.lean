@@ -13,6 +13,27 @@ private theorem encoded_digit (digits : WotsSignSource.Digits) (code : List Nat)
   rw [Aeneas.Std.Array.getElem!_Nat_eq,getElem!_pos digits.val i.val hi,digitValues,
     ← List.getElem_eq_getD (h := by simp) 0,List.getElem_map]
 
+private theorem collect_length (digits : WotsSignSource.Digits) (fuel : Nat) (chain : Nat) (a : Address)
+    (output : List U8) (reader : Implementation.Shake256.Reader) :
+    (WotsSignSource.signCollect digits fuel chain a output reader).2.length = output.length := by
+  induction fuel generalizing chain a output reader with
+  | zero => rw [WotsSignSource.signCollect]
+  | succ fuel ih =>
+    rw [WotsSignSource.signCollect,ih,List.length_setSlice!]
+
+theorem sign_output_length (address : Address) (secret : Aeneas.Std.Array U8 32#usize) (pair : U32)
+    (message : Node) (output : Slice U8) (limit : U64) (hout : 652 ≤ output.val.length) :
+    lean_sphincs.wots.sign address secret pair message output limit ⦃ out =>
+      out.2.2.val.length = output.val.length ⦄ := by
+  apply WP.spec_mono (WotsSignSource.sign_spec address secret pair message output limit hout)
+  intro out h
+  dsimp only at h
+  split at h
+  · rw [h.2.1]
+  · obtain ⟨_,_,_,hm⟩ := h
+    have hl := congrArg (fun p : Address × List U8 => p.2.length) hm
+    simpa only [collect_length,List.length_setSlice!] using hl
+
 /-- The compiled signer returns the release's bounded result and writes precisely its 652 bytes. -/
 @[step] theorem sign_statement (layer tree leaf : Nat) (address : Address) (seed message : Node)
     (secret : Aeneas.Std.Array U8 32#usize) (output : Slice U8) (limit : U64)

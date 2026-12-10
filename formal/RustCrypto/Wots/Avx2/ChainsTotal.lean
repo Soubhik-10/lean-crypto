@@ -1,22 +1,43 @@
 module
-public import RustCrypto.Wots.Avx2.ChainsShort
+public import RustCrypto.Wots.Backend
+public import RustCrypto.Wots.Avx2.Prefix
+public import RustCrypto.Wots.Avx2.ReadFull
+public import RustCrypto.Hash.Batch.AppendNodes
 @[expose] public section
 open Aeneas Aeneas.Std Result
-namespace RustCrypto.WotsAvx2
-open RustCrypto.WotsChain RustCrypto.WotsRecover
+namespace RustCrypto.WotsRecover
+open RustCrypto.WotsChain RustCrypto.WotsEthlib RustCrypto.TweakableBridge RustCrypto.WotsAvx2
 
-@[step] theorem avx2_chains_total_spec (address : Address) (reader : Slice U8) (ends : List U8)
-    (digits : Digits) (word : Sphincs.Encoding) (seed : Node) (layer : Sphincs.Layer)
-    (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) (hdigits : digitRelation digits word)
-    (ha : chainFrame address seed layer tree leaf) :
-    lean_sphincs.wots.recover_chains address reader digits ends ⦃ out =>
-      out.1 = (if 1296 ≤ reader.val.length then some () else none) ∧ chainFrame out.2.1 seed layer tree leaf ∧
-      out.2.2.1.val = reader.val.drop (18*min 72 (reader.val.length/18)) ∧
-      (1296 ≤ reader.val.length → out.2.2.2.map (fun b => UInt8.ofBitVec b.bv) =
-        ends.map (fun b => UInt8.ofBitVec b.bv) ++ Sphincs.digestsPayload (endVector reader.val word seed layer tree leaf)) ⦄ := by
+/-- The native SIMD entry processes one 36-node window; a short read consumes only complete nodes. -/
+theorem simd_backend_contract : ChainsContract := by
+  intro address reader ends digits word seed layer tree leaf hd hf
   unfold lean_sphincs.wots.recover_chains
-  step with clone_array_spec address as ⟨aa,hcopy⟩
-  have has (j : Nat) (hj : j < 4) : chainFrame (aa[j]!) seed layer tree leaf := hcopy j hj ▸ ha
-  step with chains_loop_spec address reader ends aa digits word seed layer tree leaf hdigits ha has as ⟨o,a,r,e,ho,ha,hr,he⟩
-  exact ⟨ho,ha,hr,he⟩
-end RustCrypto.WotsAvx2
+  step with clone_array_spec address as ⟨aa,hclones⟩
+  step with read_window_total_spec reader as ⟨found,r,hr,hfound⟩
+  cases he : found with
+  | none =>
+    rw [he] at hfound
+    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,bind_ok,
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual,WP.spec_ok]
+    have hshort : ¬648 ≤ reader.val.length := by omega
+    simp [hshort,hr]
+  | some vs =>
+    rw [he] at hfound
+    obtain ⟨room,input⟩ := hfound
+    simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch,bind_ok]
+    have ha (j : Nat) (hj : j < BatchNodes.width.val) : chainFrame (aa[j]!) seed layer tree leaf := by
+      rw [hclones j hj]
+      exact hf
+    step with recover_window_statement_spec address aa digits vs word seed layer tree leaf hd hf ha
+      as ⟨values,addr,contexts,frame,hvalues⟩
+    step with AppendNodes.append_nodes_spec values ends as ⟨bytes,hbytes⟩
+    refine ⟨by simp [room],frame.trans hf.symm,hr,?_⟩
+    intro _
+    rw [hbytes,List.map_append]
+    congr 1
+    apply endpoint_bytes
+    intro i
+    rw [hvalues i]
+    simp only [endVector,nativeNode,AddressBridge.native_list,input i.val i.isLt]
+
+end RustCrypto.WotsRecover
