@@ -3,46 +3,38 @@ public import RustCrypto.Wots.Recovery.Layout
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsRecover
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib RustCrypto.ForsRead
-set_option maxHeartbeats 200000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge
 
-def nativeValues (bytes : List U8) : Vector EthLib.Cryptography.Sphincs.Digest EthLib.Cryptography.Sphincs.Constants.V :=
-  Vector.ofFn (fun chain => nativeNode (ForsRead.nodeAt bytes (16*chain.val)))
+private theorem sequence_id {α : Type} {n : Nat} (f : Fin n → Id α) :
+    HashSig.OverPermutation.sequenceFin f = f := by
+  induction n with
+  | zero => funext i; exact Fin.elim0 i
+  | succ n ih =>
+    funext i
+    rw [HashSig.OverPermutation.sequenceFin]
+    change (if h : i.val = 0 then f 0 else (HashSig.OverPermutation.sequenceFin
+      (fun j : Fin n => f j.succ)) ⟨i.val-1,by omega⟩) = f i
+    rw [ih]
+    split <;> rename_i h
+    · exact congrArg f (Fin.ext h.symm)
+    · apply congrArg f
+      apply Fin.ext
+      change i.val - 1 + 1 = i.val
+      omega
 
-theorem ends_full (bytes : List U8) (word : EthLib.Cryptography.Sphincs.Codeword) (seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) : endsBefore bytes word seed key 64 =
-    (EthLib.Cryptography.Sphincs.packDigests (endVector bytes word seed key)).data.toList := by
-  unfold endsBefore
-  have h := OrderedPrefix.prefix_full (endVector bytes word seed key) Vector.toList
-  change OrderedPrefix.collect (endVector bytes word seed key) _ 64 = _ at h
-  rw [h]
-  simp only [EthLib.Cryptography.Sphincs.packDigests,EthLib.Base.packBytes,OrderedVector.flatten_list]
-
-theorem ends_reference (bytes : List U8) (word : EthLib.Cryptography.Sphincs.Codeword) (seed : Node)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) :
-    Vector.ofFn (fun chain => EthLib.Cryptography.Sphincs.chain EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key chain
-      (word[chain]).val (EthLib.Cryptography.Sphincs.Constants.CHAIN_LENGTH-1-(word[chain]).val)
-      (by have h := (word[chain]).isLt; omega) (nativeValues bytes)[chain]) = endVector bytes word seed key := by
-  unfold endVector
-  apply congrArg Vector.ofFn
-  funext chain
-  simp only [nativeValues,Fin.getElem_fin,Vector.getElem_ofFn]
-  unfold endValue
-  rfl
-
-/-- The canonical WOTS leaf is compression of the indexed recovered endpoints, after the encoding decision. -/
-theorem canonical_leaf (bytes : List U8) (seed : Node) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (message : EthLib.Cryptography.Sphincs.Digest) (counter : UInt32) :
-    EthLib.Cryptography.Sphincs.otsLeaf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key message counter (nativeValues bytes) =
-      (EthLib.Cryptography.Sphincs.encode EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key message counter).map
-        (fun word => EthLib.Cryptography.Sphincs.otsLeafHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key
-          (endVector bytes word seed key)) := by
-  unfold EthLib.Cryptography.Sphincs.otsLeaf
-  cases hencode : EthLib.Cryptography.Sphincs.encode EthLib.Cryptography.Sphincs.hashId (nativeNode seed) key message counter with
+theorem canonical_leaf (bytes : List U8) (seed : Node) (layer : Sphincs.Layer)
+    (tree : Sphincs.TreeIndex) (leaf : Sphincs.TreeLeafIndex) (message : Sphincs.Digest)
+    (counter : Sphincs.EncodingCounter) :
+    Sphincs.Verification.otsLeaf (m := Id) LeanVM.Semantics.keccakF1600 (asBits seed) layer tree leaf message
+      counter (Sphincs.digestsOfPayload 72 (bytes.map fun b => UInt8.ofBitVec b.bv)) =
+      (Sphincs.Verification.encode (m := Id) LeanVM.Semantics.keccakF1600 (asBits seed) layer tree leaf
+        message counter).map (fun word => Sphincs.Verification.leafHash (m := Id) LeanVM.Semantics.keccakF1600
+          (asBits seed) layer tree leaf (endVector bytes word seed layer tree leaf)) := by
+  unfold Sphincs.Verification.otsLeaf
+  cases h : Sphincs.Verification.encode (m := Id) LeanVM.Semantics.keccakF1600 (asBits seed) layer tree leaf
+      message counter with
   | none => rfl
   | some word =>
-    simp only [Bind.bind,Pure.pure,Option.map_some]
-    rw [OrderedVector.ofFnInOrder_id,ends_reference]
-
+    simp only [Bind.bind, Pure.pure, Option.map_some, sequence_id]
+    rfl
 end RustCrypto.WotsRecover

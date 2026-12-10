@@ -12,6 +12,7 @@ on:
       - 'formal/ethlib.json'
       - 'formal/upstream.json'
       - 'formal/Implementation/Shake256.lean'
+      - 'formal/Implementation/Algorithms.lean'
       - 'formal/extractor.json'
       - 'formal/lean-toolchain'
       - 'formal/lakefile.toml'

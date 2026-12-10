@@ -74,7 +74,7 @@ def main():
     if tree_hashes(backend) != tree_hashes(runtime / "packages/aeneas"):
         raise RuntimeError("Aeneas runtime differs from the pinned backend")
     stdlib_model = runtime_models.validate_stdlib_model(runtime, backend)
-    proof_files = [ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
+    proof_files = [ROOT / "formal/Implementation/Algorithms.lean", ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
                    *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
                    *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
     proof_contents = {p: p.read_bytes() for p in proof_files}
@@ -160,7 +160,7 @@ def main():
                               "RustCrypto/Hash/Keccak/Short/Tail", "RustCrypto/Hash/Keccak/Short/Load", "RustCrypto/Hash/Keccak/Short/Store",
                               "RustCrypto/Hash/Keccak/Short/Padding", "RustCrypto/Hash/Keccak/Short/Hash",
                               "RustCrypto/Hash/Batch/Nodes", "RustCrypto/Hash/Batch/Parents", "RustCrypto/Hash/Batch/Positions",
-                              "RustCrypto/Fors/Batch/Read", "RustCrypto/Fors/Batch/FromFn", "RustCrypto/Fors/Batch/Step", "RustCrypto/Fors/Batch/Walk", "RustCrypto/Fors/Batch/Source", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Full",
+                              "RustCrypto/Fors/Batch/Read", "RustCrypto/Fors/Batch/FromFn", "RustCrypto/Fors/Batch/Step", "RustCrypto/Fors/Batch/Walk", "RustCrypto/Fors/Batch/Source", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes", "RustCrypto/Fors/Batch/Full",
                               "RustCrypto/Fors/Forest/Closures", "RustCrypto/Fors/Forest/Read", "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Body", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Forest/Loop", "RustCrypto/Fors/Forest/Full", "RustCrypto/Fors/Forest/Short", "RustCrypto/Fors/Forest/Total", "RustCrypto/Serialization/Layout/ForsSimd"]
             if label.startswith("avx2"):
                 for module in [
@@ -219,7 +219,7 @@ def main():
                     if module.startswith("Fors/Forest/"):
                         proof_text = proof_text.replace("abbrev width := 2", "abbrev width := 4")
                         proof_text = re.sub(r"(?<![0-9])2#usize", "4#usize", proof_text)
-                        proof_text = re.sub(r"(?<![0-9])352(?![0-9])", "704", proof_text)
+                        proof_text = re.sub(r"(?<![0-9])396(?![0-9])", "792", proof_text)
                     proof_path.write_text(proof_text, encoding="utf-8")
         if label.startswith("avx2"):
             variant_proofs += ['RustCrypto/Wots/Avx2/Step', 'RustCrypto/Wots/Avx2/Read', 'RustCrypto/Wots/Avx2/ReadFull', 'RustCrypto/Wots/Avx2/Scatter', 'RustCrypto/Wots/Avx2/ScatterNative', 'RustCrypto/Wots/Avx2/Positions', 'RustCrypto/Wots/Avx2/Gather', 'RustCrypto/Wots/Avx2/Group', 'RustCrypto/Wots/Avx2/Queue', 'RustCrypto/Wots/Avx2/QueueFacts', 'RustCrypto/Wots/Avx2/ScanValue', 'RustCrypto/Wots/Avx2/ScanBody', 'RustCrypto/Wots/Avx2/ScanInvariant', 'RustCrypto/Wots/Avx2/ScanLoop', 'RustCrypto/Wots/Avx2/TailBody', 'RustCrypto/Wots/Avx2/TailLoop', 'RustCrypto/Wots/Avx2/RoundValue', 'RustCrypto/Wots/Avx2/RoundBody', 'RustCrypto/Wots/Avx2/Window', 'RustCrypto/Wots/Avx2/Prefix', 'RustCrypto/Wots/Avx2/ChainsBody', 'RustCrypto/Wots/Avx2/ChainsLoop', 'RustCrypto/Wots/Avx2/ChainsShort', 'RustCrypto/Wots/Avx2/ChainsTotal', 'RustCrypto/Wots/Avx2/Entry', 'RustCrypto/Verification/Layer/Avx2']
@@ -237,12 +237,12 @@ def main():
             "".join("import all " + module.replace("/", ".") + "\n" for module in variant_proofs), 1)
         audit_file.write_text(audit, encoding="utf-8")
         env["LEAN_PATH"] = os.pathsep.join([str(folder), *reference_paths])
-        modules = ["Implementation/Shake256", "Batching/Keccak", "RustCrypto/Hash/Statement", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
+        modules = ["Implementation/Algorithms", "Implementation/Shake256", "Batching/Keccak", "RustCrypto/Hash/Statement", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
                    "LeanSphincs/TypesExternal", "LeanSphincs/Types", "LeanSphincs/FunsExternal",
                    "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Tree/Build/Finish", "RustCrypto/Fors/Signing/Secrets", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
                    "RustCrypto/Common/ByteRelations", "RustCrypto/Signing/Bytes", "RustCrypto/Tree/Climb",
                    "RustCrypto/Wots/Source", "RustCrypto/Common/BigEndian", "RustCrypto/Hash/AddressBridge",
-                   "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Wots/Ethlib", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Prf", "RustCrypto/Common/OrderedVector", "RustCrypto/Common/VectorFlatten", "RustCrypto/Wots/Public", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
+                   "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Ethlib", "RustCrypto/Wots/Prf", "RustCrypto/Common/OrderedVector", "RustCrypto/Common/VectorFlatten", "RustCrypto/Wots/Public", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Fors/Primitives", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
                    "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
@@ -399,7 +399,7 @@ def main():
     reference.prepare(offline=True)
     if stdlib_model != runtime_models.validate_stdlib_model(runtime, backend):
         raise RuntimeError("standard-library model changed during checking")
-    current_files = [ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
+    current_files = [ROOT / "formal/Implementation/Algorithms.lean", ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
                      *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
                      *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
     if snapshot != extraction.source_snapshot() or before != {p.relative_to(ROOT).as_posix(): digest(p) for p in current_files}:

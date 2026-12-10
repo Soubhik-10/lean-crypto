@@ -9,6 +9,7 @@ open Lean
 private def audit : CoreM Unit := do
   let env ← getEnv
   let required : Array Name := #[
+    `Implementation.sequenceFin_id,
     `Implementation.indexBefore_eq,
     `Implementation.layer_indices,
     `Implementation.scheduledEnds_eq_walkChain,

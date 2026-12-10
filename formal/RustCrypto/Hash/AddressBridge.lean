@@ -19,7 +19,7 @@ def asBits {n : Usize} (value : Aeneas.Std.Array U8 n) : BitVec (8*n.val) :=
     HashSig.littleEndianBytes n.val (asBits value) = (native value).toList :=
   HashSig.littleEndianBytes_ofLittleEndianBytes (by simp)
 
-private theorem be32 (x : U32) :
+theorem be32 (x : U32) :
     (native (core.num.U32.to_be_bytes x)).toList = HashSig.bigEndianBytes 4 x.bv := by
   simp [native, core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, HashSig.bigEndianBytes, List.ofFn_succ]
   repeat' constructor

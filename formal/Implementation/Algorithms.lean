@@ -1,4 +1,6 @@
-import Statement.LeanSphincs
+module
+public import Statement.LeanSphincs
+@[expose] public section
 
 /-! Rust-shaped Lean descriptions: functional equalities only, not proofs about compiled
 Rust or security transfers. Reordered computation uses a fixed stateless permutation. -/
@@ -6,6 +8,25 @@ namespace Implementation
 open HashSig (WinternitzDigit ChainStep littleEndianBytes)
 open HashSig.OverPermutation (sequenceFin)
 open Sphincs
+
+/-- Sequencing a pure finite family in the identity monad preserves every index. -/
+theorem sequenceFin_id {α : Type} {n : Nat} (f : Fin n → α) :
+    sequenceFin (m := Id) f = f := by
+  induction n with
+  | zero => funext i; exact Fin.elim0 i
+  | succ n ih =>
+    funext i
+    change (if h : i.val = 0 then f 0 else
+      (sequenceFin (m := Id) (fun j : Fin n => f j.succ)) ⟨i.val-1, by omega⟩) = f i
+    rw [ih]
+    split
+    · next h => exact congrArg f (Fin.ext h.symm)
+    · next h =>
+        apply congrArg f
+        apply Fin.ext
+        change i.val - 1 + 1 = i.val
+        omega
+
 
 /-- Successive index divisions used by the 8/8/10-bit verifier loop. -/
 def indexBefore (index : Nat) : Layer → Nat

@@ -1,68 +1,75 @@
 module
-public import RustCrypto.Keygen.Material
-public import RustCrypto.Hash.ContextFrame
-public import RustCrypto.Tree.Construction
-public import RustCrypto.Serialization.Index
-public import EthLib.Cryptography.Sphincs.Serialization
+public import RustCrypto.Tree.Build.RootBridge
+public import RustCrypto.Signing.Bytes
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.KeyGen
-open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge
+open Sphincs.KeyGenerationAndSigning
 
-@[irreducible] def publicKey (secret : EthLib.Cryptography.Sphincs.Seed) : EthLib.Cryptography.Sphincs.PublicKey :=
-  let pkSeed := KeyMaterial.publicSeed secret
-  ⟨pkSeed,EthLib.Cryptography.Sphincs.treeRoot EthLib.Cryptography.Sphincs.hashId pkSeed
-    (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId pkSeed secret) .top 0⟩
+private theorem pk_bytes (fields : Sphincs.PublicKeyFields) : fields.toPublicKey.bytes.toList = fields.toBytes := by
+  have hlen : fields.toBytes.length = 36 := by simp [Sphincs.PublicKeyFields.toBytes, HashSig.littleEndianBytes]
+  apply List.ext_getElem
+  · simp [hlen]
+  · intro i hi hj
+    simp only [Sphincs.PublicKeyFields.toPublicKey, Vector.toList_ofFn, List.getElem_ofFn]
+    exact List.getD_eq_getElem _ _ hj
 
 @[step] theorem max_tree_height_spec : lean_sphincs.params.MAX_TREE_HEIGHT ⦃ out => out = 10#usize ⦄ := by
   unfold lean_sphincs.params.MAX_TREE_HEIGHT
-  step as ⟨height,hheight⟩
-  have hh : height = 10#u32 := by simpa [RustIndex.layer_heights_eq] using hheight
-  rw [hh]
+  step as ⟨h, hh⟩
+  have hten : h = 10#u32 := by simpa [lean_sphincs.params.LAYER_HEIGHTS, Aeneas.Std.Array.make] using hh
+  rw [hten]
   apply UScalar.eq_of_val_eq
   scalar_tac
 
-/-- Public key generation returns the canonical top-tree root after domain-separated seed expansion. -/
-@[step] theorem key_gen_ethlib_spec (secret : Aeneas.Std.Array U8 32#usize) :
+/-- The 36 bytes returned by production key generation equal the pinned scheme for every seed. -/
+theorem key_gen_statement (secret : Aeneas.Std.Array U8 32#usize) :
     lean_sphincs.signing.key_gen secret ⦃ out =>
-      RustCrypto.bytes out.val = EthLib.Cryptography.Sphincs.encodePublicKey (publicKey (nativeSeed secret)) ⦄ := by
+      (native out).toList = (keygen (m := Id) LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret)).bytes.toList ⦄ := by
+  let key := expandKey (m := Id) LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret)
   unfold lean_sphincs.signing.key_gen
-  step with KeyMaterial.expand_key_ethlib_spec secret as ⟨pkSeed,skPrf,hpkSeed,hskPrf⟩
+  step with SigningBytes.expand_key_spec secret as ⟨pk, prf, hpk, hprf⟩
+  change asBits pk = key.publicSeed at hpk
   simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO,
     alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
-    alloy_primitives.bits.fixed.FixedBytes.as_slice,lean_sphincs.params.NODE_BYTES,
-    lean_sphincs.core.ops.index.IndexMutArray,Aeneas.Std.core.ops.index.IndexMutArray]
-  step as ⟨head,restore,hhead,hlen,hrestore⟩
-  step as ⟨copied,hcopied⟩
-  have hseed : (restore copied).val.take 16 = pkSeed.val := by
-    rw [hrestore,hcopied]
-    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
-  step with ContextFrame.context_frame_spec (restore copied) pkSeed hseed as ⟨address,haddress⟩
-  have hl : stepWord EthLib.Cryptography.Sphincs.Layer.top.toNat = 2#u32 := rfl
-  have ht : treeWord 0 = 0#u64 := rfl
-  have htop := ContextFrame.set_tree_frame_spec address pkSeed .bottom .top 0 0 haddress
-  simp only [hl,ht] at htop
-  step with htop as ⟨topAddress,htopAddress⟩
-  step with max_tree_height_spec as ⟨height,hheight⟩
-  rw [hheight]
-  step as ⟨height32,hheight32⟩
-  have hh : height32 = 10#u32 := by apply UScalar.eq_of_val_eq; scalar_tac
+    alloy_primitives.bits.fixed.FixedBytes.as_slice, lean_sphincs.params.NODE_BYTES,
+    lean_sphincs.core.ops.index.IndexMutArray, Aeneas.Std.core.ops.index.IndexMutArray]
+  step as ⟨head, restore, hhead, hlen, hrestore⟩
+  step as ⟨copied, hcopied⟩
+  have hs : (restore copied).val.take 18 = pk.val := by
+    rw [hrestore, hcopied]
+    simp [List.setSlice!, Aeneas.Std.Array.repeat_val, Aeneas.Std.Array.to_slice, List.take_of_length_le]
+  step with RustCrypto.context_new_spec as ⟨address, ha⟩
+  step with RustCrypto.set_tree_spec as ⟨top, ht⟩
+  have hf : top.val.take 27 = pk.val ++ [UScalar.cast .U8 (stepWord Sphincs.topLayer.val)] ++
+      (core.num.U64.to_be_bytes (0#u64)).val := by
+    rw [ht, ha, hs]
+    simp [List.set_eq_take_append_cons_drop, List.setSlice!, List.take_append, List.drop_append,
+      List.append_assoc, List.take_of_length_le, Sphincs.topLayer, stepWord]
+    decide +kernel
+  have hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.secretSeed.bytes.toList := by
+    change _ = (SigningBytes.statementSeed secret).bytes.toList
+    simp [SigningBytes.statementSeed]
+  step with max_tree_height_spec as ⟨height, hh⟩
   rw [hh]
-  step as ⟨path,restorePath,hpath,hrestorePath⟩
-  step with RustCrypto.BuildRoot.build_xmss_root_ethlib_spec topAddress pkSeed secret .top 0 10#u32 0#u32 path
-    (by rfl) htopAddress as ⟨root,nextAddress,remaining,hroot,hnextFrame⟩
-  step as ⟨tail,restoreTail,htail,htailLen,hrestoreTail⟩
-  step as ⟨copiedRoot,hcopiedRoot⟩
-  apply ByteArray.ext
-  apply _root_.Array.toList_inj.1
-  rw [source_bytes_list,hrestoreTail,hcopiedRoot]
-  have hraw : ((restore copied).val.setSlice! 16 root.to_slice.val) = pkSeed.val ++ root.val := by
-    rw [hrestore,hcopied]
-    simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
-  rw [hraw,List.map_append,←native_node_list pkSeed,←native_node_list root,hroot,hpkSeed]
-  unfold publicKey EthLib.Cryptography.Sphincs.encodePublicKey
+  step as ⟨height32, h32⟩
+  have h32' : height32 = 10#u32 := by apply UScalar.eq_of_val_eq; scalar_tac
+  rw [h32']
+  step as ⟨path, back, hpath, hback⟩
+  step with BuildRoot.build_xmss_statement key top pk secret Sphincs.topLayer 0 10#u32 0#u32 path
+    (by decide) hpk hsk hf as ⟨root, lastAddress, lastPath, hroot, hframe⟩
+  step as ⟨tail, restoreTail, htail, htailLen, hrestoreTail⟩
+  have tail_len : tail.length = root.to_slice.length := by rw [htailLen]; simp
+  step as ⟨copiedRoot, hcopiedRoot⟩
+  have hraw : (restoreTail copiedRoot).val = pk.val ++ root.val := by
+    rw [hrestoreTail, hcopiedRoot, hrestore, hcopied]
+    simp [List.setSlice!, Aeneas.Std.Array.repeat_val, Aeneas.Std.Array.to_slice, List.take_of_length_le]
+  rw [native_list, hraw, List.map_append]
+  change (native pk).toList ++ (native root).toList = _
+  rw [← asBits_bytes pk, ← asBits_bytes root, hpk]
+  rw [hroot]
+  change _ = (Sphincs.PublicKeyFields.toPublicKey ⟨key.publicSeed, _⟩).bytes.toList
+  rw [pk_bytes]
   rfl
-
 end RustCrypto.KeyGen

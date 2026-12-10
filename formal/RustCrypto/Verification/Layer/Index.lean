@@ -3,32 +3,26 @@ public import RustCrypto.Verification.Layer.Input
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.LayerInput
-open RustCrypto.WotsChain RustCrypto.WotsEthlib RustCrypto.ClimbBridge
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain
 
-@[step] theorem take_layer_typed_spec (sourceIndex : U64) (layer : EthLib.Cryptography.Sphincs.Layer) (index : Nat)
-    (hindex : sourceIndex.val = index/2^layer.below) :
-    lean_sphincs.params.take_layer sourceIndex (stepWord layer.height) ⦃ out =>
-      out.1 = stepWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index).leaf ∧
-      out.2 = treeWord (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index).tree ∧
-      out.2.val = (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index).tree ⦄ := by
-  let key := EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index
-  have hbound : key.leaf < 1024 := key_leaf_bound layer index
-  apply WP.spec_mono (RustIndex.take_layer_production_spec sourceIndex (stepWord layer.height) (height_production layer))
-  rintro ⟨leaf,nextIndex⟩ ⟨hleaf,hnextIndex⟩
-  have hl : leaf.val = key.leaf := by
-    rw [hleaf,height_word_val,hindex]
-    exact index_leaf layer index
-  have ht : nextIndex.val = key.tree := by
-    rw [hnextIndex,height_word_val,hindex]
-    exact index_tree layer index
-  refine ⟨?_,?_,ht⟩
+@[step] theorem take_layer_typed_spec (sourceIndex : U64) (layer : Sphincs.Layer) (index : Sphincs.Index)
+    (hindex : sourceIndex.val = index.val/2^(Sphincs.bitsBelowLayer layer)) :
+    lean_sphincs.params.take_layer sourceIndex (stepWord (Sphincs.layerHeight layer)) ⦃ out =>
+      out.1 = stepWord (Sphincs.leafOfIndex layer index).val ∧
+      out.2 = (⟨BitVec.ofNat 64 (Sphincs.treeOfIndex layer index).val⟩ : U64) ∧
+      out.2.val = (Sphincs.treeOfIndex layer index).val ⦄ := by
+  apply WP.spec_mono (RustIndex.take_layer_production_spec sourceIndex _ (height_production layer))
+  rintro ⟨leaf,tree⟩ ⟨hl,ht⟩
+  rw [height_word_val, hindex] at hl ht
+  have hleaf : leaf.val = (Sphincs.leafOfIndex layer index).val := hl
+  have htree : tree.val = (Sphincs.treeOfIndex layer index).val := by
+    simpa only [Sphincs.treeOfIndex, Nat.div_div_eq_div_mul, Nat.pow_add] using ht
+  refine ⟨?_,?_,htree⟩
   · apply UScalar.eq_of_val_eq
-    exact hl.trans (step_word_value key.leaf (by omega)).symm
+    change leaf.val = (Sphincs.leafOfIndex layer index).val % 4294967296
+    rw [← hleaf, Nat.mod_eq_of_lt (by scalar_tac)]
   · apply UScalar.eq_of_val_eq
-    change nextIndex.val = key.tree%18446744073709551616
-    rw [Nat.mod_eq_of_lt (by rw [←ht]; scalar_tac)]
-    exact ht
+    change tree.val = (Sphincs.treeOfIndex layer index).val % 18446744073709551616
+    rw [← htree, Nat.mod_eq_of_lt (by scalar_tac)]
 
 end RustCrypto.LayerInput

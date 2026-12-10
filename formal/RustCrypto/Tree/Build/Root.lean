@@ -14,7 +14,7 @@ theorem build_subtree_root_spec (value : Nat → Nat → Sphincs.Digest) (frame 
     (hleaf : ∀ (address : Address) (index : U32), index.val < 1024 → frame address →
       lean_sphincs.tree.tree_leaf address seed .Xmss index ⦃ out =>
         asBits out.1.1 = value 0 index.val ∧ frame out.2.1 ∧ out.2.2 = .Xmss ⦄)
-    (hparent : ∀ (address : Address) (h i : U32) (left right : Node), h.val ≤ 10 →
+    (hparent : ∀ (address : Address) (h i : U32) (left right : Node), 0 < h.val → h.val ≤ 10 →
       i.val < 2^(10-h.val) → frame address → asBits left = value (h.val-1) (2*i.val) →
       asBits right = value (h.val-1) (2*i.val+1) →
       lean_sphincs.tree.tree_parent address .Xmss h i left right ⦃ out =>
@@ -62,7 +62,7 @@ theorem build_subtree_root_spec (value : Nat → Nat → Sphincs.Digest) (frame 
     rcases rres with ⟨⟨right, rightSecret⟩, afterRight, rightKind, rightPath⟩
     dsimp only at hr hrf hrk
     rw [hrk]
-    step with hparent afterRight height index left right (by omega) (by simpa only [hvalue] using hi)
+    step with hparent afterRight height index left right (by omega) (by omega) (by simpa only [hvalue] using hi)
         hrf (by simpa only [hvalue, Nat.add_one_sub_one, hidx, Nat.mul_comm] using hl)
         (by simpa only [hvalue, Nat.add_one_sub_one, hri, hidx, Nat.mul_comm] using hr)
       as ⟨pres, hpv, hpf⟩
