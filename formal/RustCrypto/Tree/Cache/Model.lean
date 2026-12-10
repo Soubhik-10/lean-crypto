@@ -2,7 +2,7 @@ module
 public import RustCrypto.Keygen.KeyGen
 public import RustCrypto.Tree.Build.RootBridge
 @[expose] public section
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result Sphincs.KeyGenerationAndSigning
 namespace RustCrypto.TopCache
 open RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.WotsEthlib
 set_option maxHeartbeats 500000
@@ -12,29 +12,37 @@ abbrev Nodes := Aeneas.Std.Array Node 2048#usize
 
 def width (height : Nat) : Nat := 2^(10-height)
 
-@[irreducible] def value (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (height index : Nat) :
-    EthLib.Cryptography.Sphincs.Digest :=
-  EthLib.Cryptography.Sphincs.node EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret)) .top 0 height index
+abbrev topFrame (address : Address) (seed : Node) : Prop :=
+  address.val.take 27 = treePrefix seed Sphincs.topLayer 0
 
-theorem value_zero (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index : Nat) :
-    value seed secret 0 index = EthLib.Cryptography.Sphincs.leaves EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-      (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret)) .top 0 index := by
-  unfold value EthLib.Cryptography.Sphincs.node EthLib.Cryptography.Merkle.node
-  rfl
+@[irreducible] def value (key : ExpandedKey) (height index : Nat) : Sphincs.Digest :=
+  BuildRoot.merkleNode
+    (fun i => otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key Sphincs.topLayer 0 (Sphincs.leafOfNat i))
+    (fun h i => Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+      (.node Sphincs.topLayer 0 h i)) height index
 
-theorem value_succ (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (height index : Nat) :
-    value seed secret (height+1) index =
-      EthLib.Cryptography.Sphincs.nodeHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) .top 0 ⟨height+1,index⟩
-        (value seed secret height (2*index)) (value seed secret height (2*index+1)) := by
-  unfold value EthLib.Cryptography.Sphincs.node EthLib.Cryptography.Merkle.node
-  rfl
+theorem value_zero (key : ExpandedKey) (index : Nat) :
+    value key 0 index = otsPublicLeaf (m := Id) LeanVM.Semantics.keccakF1600 key Sphincs.topLayer 0
+      (Sphincs.leafOfNat index) := by rw [value, BuildRoot.merkleNode]
 
-def levelValid (nodes : Nodes) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (height : Nat) : Prop :=
-  ∀ index < width height, nativeNode (nodes[width height+index]!) = value seed secret height index
+theorem value_succ (key : ExpandedKey) (height index : Nat) :
+    value key (height+1) index = Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600
+      key.publicSeed (.node Sphincs.topLayer 0 (height+1) index)
+      (Sphincs.nodePayload (value key height (2*index)) (value key height (2*index+1))) := by
+  unfold value
+  rw [BuildRoot.merkleNode]
 
-def validThrough (nodes : Nodes) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (height : Nat) : Prop :=
-  ∀ level ≤ height, levelValid nodes seed secret level
+def levelValid (nodes : Nodes) (key : ExpandedKey) (height : Nat) : Prop :=
+  ∀ index < width height, nativeNode (nodes[width height+index]!) = value key height index
+
+def validThrough (nodes : Nodes) (key : ExpandedKey) (height : Nat) : Prop :=
+  ∀ level ≤ height, levelValid nodes key level
+
+
+theorem cache_index_bound : 2048 ≤ Usize.max := by
+  rcases Usize.bounds_eq with h | h
+  · rw [h, U32.max_eq]; decide
+  · rw [h, U64.max_eq]; decide
 
 theorem width_zero : width 0 = 1024 := by decide
 

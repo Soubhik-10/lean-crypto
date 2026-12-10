@@ -1,75 +1,51 @@
 module
 public import RustCrypto.Correctness.Merkle
-public import RustCrypto.Common.OrderedVector
-public import EthLib.Cryptography.Sphincs.Fors
+public import RustCrypto.Fors.Signing.Opening
+public import Implementation.Algorithms
 @[expose] public section
 namespace RustCrypto.CanonicalCorrectness
-set_option maxHeartbeats 1000000
-set_option maxRecDepth 8192
-open EthLib.Cryptography
-open EthLib.Cryptography.Sphincs
-variable (hash : ByteArray → Id (Vector UInt8 32))
+open Sphincs Sphincs.Verification Sphincs.KeyGenerationAndSigning RustCrypto.BuildRoot
+local notation "π" => LeanVM.Semantics.keccakF1600
 
-theorem built_path {α : Type} (parent : Merkle.Position → α → α → Id α) (leaves : Nat → Id α)
-    (height index : Nat) (hb : index < 2^height) :
-    (Merkle.build parent leaves ⟨height,0⟩).path height index = Merkle.path parent leaves height index := by
-  apply Vector.toList_inj.1
-  rw [RustCrypto.MerklePath.build_path_list parent leaves height 0 index (Nat.div_eq_of_lt hb)]
-  unfold Merkle.path
-  rw [RustCrypto.MerklePath.siblings_list]
-  simp only [Nat.zero_add]
+theorem xmss_fold_path (key : ExpandedKey) (layer : Layer) (tree : TreeIndex) (leaf : TreeLeafIndex)
+    (path : Nat → Digest) (hb : leaf.val < 2^(layerHeight layer))
+    (hp : ∀ z < layerHeight layer, path z =
+      levelNode (treeLevels (m := Id) π key layer tree) z ((leaf.val >>> z) ^^^ 1)) :
+    treeFold (m := Id) π key.publicSeed layer tree leaf path (layerHeight layer)
+      (otsPublicLeaf (m := Id) π key layer tree leaf) =
+      levelNode (treeLevels (m := Id) π key layer tree) (layerHeight layer) 0 := by
+  let leaves := fun i => otsPublicLeaf (m := Id) π key layer tree (leafOfNat i)
+  let parent := fun h i => tweakableHash (m := Id) π key.publicSeed (.node layer tree h i)
+  have hs : leafOfNat leaf.val = leaf := Fin.ext (Nat.mod_eq_of_lt leaf.isLt)
+  have hc := climb_path leaves parent leaf.val path (layerHeight layer) (fun z hz => by
+    rw [hp z hz,Nat.shiftRight_eq_div_pow]
+    exact tree_levels_at key layer tree z _ (by omega) (sibling_in_range _ _ _ hz hb))
+  rw [Nat.div_eq_of_lt hb] at hc
+  simpa only [leaves, parent, hs, treeFold, tree_levels_root] using hc
 
-theorem xmss_fold_path (seed : PkSeed) (prf : Prf Id) (layer : Layer) (tree index : Nat)
-    (hb : index < 2^layer.height) :
-    fold hash seed layer tree index (leaves hash seed prf layer tree index) (path hash seed prf layer tree index) =
-      treeRoot hash seed prf layer tree :=
-  climb_path (nodeHash hash seed layer tree) (leaves hash seed prf layer tree) layer.height index hb
+theorem tree_recover_open (key : ExpandedKey) (idx : Index) (t : ForsTreeIndex) (leaf : ForsLeafIndex) :
+    let opened := forsTreeOpen (m := Id) π key idx t leaf
+    forsTreeRecover (m := Id) π key.publicSeed idx t leaf opened.2 = opened.1 := by
+  let leaves := ForsSigning.leafValue key idx t
+  let parent := ForsSigning.parentValue key idx t
+  let path := fun z => if h : z < forsTreeHeight then merkleNode leaves parent z (siblingIndex leaf.val z) else 0
+  have hs : forsLeafOfNat leaf.val = leaf := Fin.ext (Nat.mod_eq_of_lt leaf.isLt)
+  have hc := climb_path leaves parent leaf.val path forsTreeHeight (fun z hz => by simp only [path,dite_eq_left hz])
+  rw [Nat.div_eq_of_lt leaf.isLt] at hc
+  rw [ForsSigning.open_recursive]
+  unfold forsTreeRecover
+  change foldPath (m := Id) (fun z => parent (z+1)) leaf.val path forsTreeHeight
+    (forsLeafHash (m := Id) π key.publicSeed idx t leaf (forsSecrets (m := Id) π key idx t leaf)) = _
+  have hl : leaves leaf.val = _ := congrArg (fun i => forsLeafHash (m := Id) π key.publicSeed idx t i
+    (forsSecrets (m := Id) π key idx t i)) hs
+  rw [← hl]
+  exact hc
 
-theorem tree_recover_open (seed : PkSeed) (prf : Prf Id) (index : Nat) (tree : Fin Constants.FORS_TREES)
-    (leaf : Fin (2^Constants.FORS_HEIGHT)) :
-    treeRecover hash seed index tree leaf (treeOpen hash seed prf index tree leaf).1 =
-      (treeOpen hash seed prf index tree leaf).2 := by
-  change Merkle.climb (forsNodeHash hash seed index tree) ⟨0,leaf.val⟩
-      (forsLeaves hash seed prf index tree leaf.val)
-      ((Merkle.build (forsNodeHash hash seed index tree) (forsLeaves hash seed prf index tree)
-        ⟨Constants.FORS_HEIGHT,0⟩).path Constants.FORS_HEIGHT leaf.val).toList =
-    (Merkle.build (forsNodeHash hash seed index tree) (forsLeaves hash seed prf index tree)
-      ⟨Constants.FORS_HEIGHT,0⟩).value
-  rw [built_path _ _ Constants.FORS_HEIGHT leaf.val leaf.isLt]
-  calc
-    _ = Merkle.root (forsNodeHash hash seed index tree) (forsLeaves hash seed prf index tree) Constants.FORS_HEIGHT :=
-      climb_path _ _ _ _ leaf.isLt
-    _ = _ := (RustCrypto.MerklePath.build_value _ _ Constants.FORS_HEIGHT 0).symm
-
-theorem recover_openings (seed : PkSeed) (index : Nat)
-    (choices : Vector (Fin (2^Constants.FORS_HEIGHT)) Constants.FORS_TREES)
-    (opened : Vector (TreeOpening × Digest) Constants.FORS_TREES)
-    (hopen : ∀ tree : Fin Constants.FORS_TREES,
-      treeRecover hash seed index tree choices[tree] opened[tree].1 = opened[tree].2) :
-    forsRecover hash seed index choices (opened.map Prod.fst) =
-      forsPkFromRoots hash seed index (opened.map Prod.snd) := by
-  unfold forsRecover
-  simp only [RustCrypto.OrderedVector.ofFnInOrder_id,Bind.bind]
-  apply congrArg (forsPkFromRoots hash seed index)
-  apply Vector.ext
-  intro tree ht
-  simpa only [Fin.getElem_fin,Vector.getElem_ofFn,Vector.getElem_map] using hopen ⟨tree,ht⟩
-
-theorem fors_recover_sign (seed : PkSeed) (prf : Prf Id) (index : Nat)
-    (choices : Vector (Fin (2^Constants.FORS_HEIGHT)) Constants.FORS_TREES) :
-    forsRecover hash seed index choices (forsSign hash seed prf index choices).1 =
-      (forsSign hash seed prf index choices).2 := by
-  let opened := Vector.ofFn (fun tree : Fin Constants.FORS_TREES =>
-    treeOpen hash seed prf index tree choices[tree])
-  have hs : forsSign hash seed prf index choices =
-      (opened.map Prod.fst,forsPkFromRoots hash seed index (opened.map Prod.snd)) := by
-    unfold forsSign
-    simp only [RustCrypto.OrderedVector.ofFnInOrder_id,Bind.bind,Pure.pure]
-    rfl
-  rw [hs]
-  apply recover_openings hash seed index choices opened
-  rintro ⟨tree,ht⟩
-  simpa only [opened,Fin.getElem_fin,Vector.getElem_ofFn] using
-    tree_recover_open hash seed prf index ⟨tree,ht⟩ choices[tree]
-
+theorem fors_recover_sign (key : ExpandedKey) (idx : Index) (leaves : ForsTreeIndex → ForsLeafIndex) :
+    let opened := forsOpen (m := Id) π key idx leaves
+    forsRecover (m := Id) π key.publicSeed idx leaves opened.2 = opened.1 := by
+  simp only [forsOpen, forsRecover, Bind.bind, Pure.pure, Implementation.sequenceFin_id]
+  apply congrArg (forsPublicKey (m := Id) π key.publicSeed idx)
+  funext t
+  exact tree_recover_open key idx t (leaves t)
 end RustCrypto.CanonicalCorrectness

@@ -1,18 +1,16 @@
 module
-public import RustCrypto.Keygen.KeyGen
+public import RustCrypto.Verification.Layer.Index
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.FullSign
 open RustCrypto.WotsChain
-set_option maxHeartbeats 500000
-set_option maxRecDepth 8192
 
-@[step] theorem wots_size_spec : lean_sphincs.params.WOTS_BYTES ⦃ out => out = 1028#usize ⦄ := by
+@[step] theorem wots_size_spec : lean_sphincs.params.WOTS_BYTES ⦃ out => out = 1300#usize ⦄ := by
   unfold lean_sphincs.params.WOTS_BYTES
   simp only [lean_sphincs.params.WOTS_CHAINS,lean_sphincs.params.NODE_BYTES]
   step*
 
-@[step] theorem fors_size_spec : lean_sphincs.params.FORS_BYTES ⦃ out => out = 4224#usize ⦄ := by
+@[step] theorem fors_size_spec : lean_sphincs.params.FORS_BYTES ⦃ out => out = 5544#usize ⦄ := by
   unfold lean_sphincs.params.FORS_BYTES lean_sphincs.params.FORS_OPENING_BYTES
   simp only [lean_sphincs.params.FORS_TREES,lean_sphincs.params.FORS_HEIGHT,lean_sphincs.params.NODE_BYTES]
   step*
@@ -23,23 +21,22 @@ set_option maxRecDepth 8192
   norm_num [Nat.shiftLeft_eq,U64.size,U64.numBits,UScalarTy.numBits] at hlimit
   exact hlimit
 
-def offset (layer : EthLib.Cryptography.Sphincs.Layer) : Nat :=
-  match layer with
-  | .bottom => 4240
-  | .middle => 5396
-  | .top => 6552
+def stageOffset : Nat → Nat | 0 => 5562 | 1 => 7006 | 2 => 8450 | _ => 9930
 
-theorem layer_height_bound (layer : EthLib.Cryptography.Sphincs.Layer) : layer.height ≤ 10 := by cases layer <;> decide
+theorem layer_offset (l : Sphincs.Layer) : stageOffset (l.val+1) = stageOffset l.val + 1300 + 18*Sphincs.layerHeight l := by
+  obtain ⟨n,hn⟩ := l
+  change n < 3 at hn
+  interval_cases n <;> decide +revert
 
-theorem layer_offset_bound (layer : EthLib.Cryptography.Sphincs.Layer) : offset layer + 1028+16*layer.height ≤ 7740 := by
-  cases layer <;> decide
+theorem layer_capacity (l : Sphincs.Layer) : stageOffset (l.val+1) ≤ 9930 := by
+  obtain ⟨n,hn⟩ := l
+  change n < 3 at hn
+  interval_cases n <;> decide +revert
 
-theorem height_index (layer : EthLib.Cryptography.Sphincs.Layer) :
-    lean_sphincs.params.LAYER_HEIGHTS.val[layer.toNat]! = stepWord layer.height := by
+theorem height_index (l : Sphincs.Layer) : lean_sphincs.params.LAYER_HEIGHTS.val[l.val]! = stepWord (Sphincs.layerHeight l) := by
   rw [RustIndex.layer_heights_eq]
-  cases layer <;> rfl
-
-theorem layer_word_val (layer : EthLib.Cryptography.Sphincs.Layer) : (stepWord layer.toNat).val = layer.toNat := by
-  cases layer <;> rfl
+  obtain ⟨n,hn⟩ := l
+  change n < 3 at hn
+  interval_cases n <;> rfl
 
 end RustCrypto.FullSign

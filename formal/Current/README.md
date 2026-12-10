@@ -38,13 +38,13 @@ manifest case to match. Negative controls deliberately corrupt outputs and must
 fail both comparison executables. These comparisons are finite tests, not a
 universal source-refinement proof.
 
-The source proofs now connect the release's compressed addresses, single-node and
-parent hashes, key expansion, signing randomizer, bounded WOTS search and
-FORS leaf selection to the translated Rust. The Keccak bridge compares all
-32 output bytes of the EthLib and leanVM hashes for every input. The public `key_gen_statement` proves byte-for-byte agreement for every
-32-byte seed. It has been kernel-checked against all five production translations,
-as have the bounded WOTS search and message digest contracts. Public signing,
-verification and successful-signature roundtrip still require end-to-end proofs.
+The source contracts connect the translated Rust key generator, signer and
+verifier to the pinned release. They cover every 32-byte seed, every 36-byte
+message, every bounded counter search and every signature slice length.
+A successful bounded or default signature verifies under the generated key.
+The Keccak bridge checks all 32 output bytes against the release for every
+input. The source gate checks the public contracts and their dependencies
+against each of the five production translations.
 The VM workflow uses a later proof port and checks that the beta.2 inputs and
 native verifier sources match before running it.
 

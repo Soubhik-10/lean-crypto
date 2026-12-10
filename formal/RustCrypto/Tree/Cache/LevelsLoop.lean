@@ -8,21 +8,21 @@ set_option maxHeartbeats 500000
 set_option maxRecDepth 8192
 
 @[step] theorem levels_loop_spec (address : Address) (nodes : Nodes) (seed : Node)
-    (secret : Aeneas.Std.Array U8 32#usize) (limit : Usize) (hlimit : limit.val = 512)
-    (hframe : TreePrimitives.frame address seed .top 0) (hleaves : levelValid nodes seed secret 0) :
+    (key : Sphincs.KeyGenerationAndSigning.ExpandedKey) (hpk : nativeNode seed = key.publicSeed) (limit : Usize) (hlimit : limit.val = 512)
+    (hframe : topFrame address seed) (hleaves : levelValid nodes key 0) :
     lean_sphincs.tree.TopTree.new_loop1 address nodes limit 0#usize ⦃ out =>
-      TreePrimitives.frame out.1 seed .top 0 ∧ validThrough out.2 seed secret 10 ⦄ := by
+      topFrame out.1 seed ∧ validThrough out.2 key 10 ⦄ := by
   unfold lean_sphincs.tree.TopTree.new_loop1
   apply loop.spec_decr_nat
     (fun state : Address × Nodes × Usize × Usize => 10-state.2.2.2.val)
-    (fun state => state.2.2.2.val ≤ 10 ∧ TreePrimitives.frame state.1 seed .top 0 ∧
-      validThrough state.2.1 seed secret state.2.2.2.val ∧
+    (fun state => state.2.2.2.val ≤ 10 ∧ topFrame state.1 seed ∧
+      validThrough state.2.1 key state.2.2.2.val ∧
       (state.2.2.2.val < 10 → state.2.2.1.val = width (state.2.2.2.val+1)))
   · rintro ⟨currentAddress,currentNodes,currentWidth,currentHeight⟩ ⟨hbound,hcurrentFrame,hcurrentValid,hcurrentWidth⟩
     dsimp only at hbound hcurrentFrame hcurrentValid hcurrentWidth
     dsimp only
     by_cases hrun : currentHeight.val < 10
-    · apply WP.spec_mono (levels_body_spec currentAddress currentNodes seed secret currentWidth currentHeight hrun
+    · apply WP.spec_mono (levels_body_spec currentAddress currentNodes seed key hpk currentWidth currentHeight hrun
         (hcurrentWidth hrun) hcurrentFrame hcurrentValid)
       intro result hresult
       cases result with

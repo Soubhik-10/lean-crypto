@@ -4,8 +4,7 @@ public import RustCrypto.Fors.Scalar.Full
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsScalar
-open RustCrypto.ForsForest
-open RustCrypto.ForsForest RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge RustCrypto.WotsEthlib RustCrypto.ForsForest
+open RustCrypto.ForsForest RustCrypto.WotsChain RustCrypto.TweakableBridge RustCrypto.ClimbBridge RustCrypto.WotsEthlib
 set_option maxHeartbeats 300000
 set_option maxRecDepth 8192
 

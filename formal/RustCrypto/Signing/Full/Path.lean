@@ -1,59 +1,40 @@
 module
-public import RustCrypto.Signing.Full.Wots
-public import RustCrypto.Tree.Construction
-public import RustCrypto.Tree.Cache.Path
+public import RustCrypto.Tree.Build.RootBridge
 public import RustCrypto.Serialization.Writer
-public import RustCrypto.Common.OrderedPrefix
+public import RustCrypto.Verification.Layer.Index
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.FullSign
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 700000
-set_option maxRecDepth 8192
+open Sphincs.KeyGenerationAndSigning (ExpandedKey treeLevels levelNode)
 
-@[irreducible] def pathValues (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) : Vector EthLib.Cryptography.Sphincs.Digest key.layer.height :=
-  EthLib.Cryptography.Sphincs.path EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-    (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret))
-    key.layer key.tree key.leaf
+def pathValue (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer)
+    (z : Fin (Sphincs.layerHeight l)) : Sphincs.Digest :=
+  levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key l (Sphincs.treeOfIndex l idx)) z.val
+    (((Sphincs.leafOfIndex l idx).val >>> z.val) ^^^ 1)
 
-@[irreducible] def pathBytes (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) : List UInt8 := (pathValues seed secret key).toList.flatMap Vector.toList
+def rootValue (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer) : Sphincs.Digest :=
+  levelNode (treeLevels (m := Id) LeanVM.Semantics.keccakF1600 key l (Sphincs.treeOfIndex l idx)) (Sphincs.layerHeight l) 0
 
-theorem built_path_canonical (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) (hleaf : key.leaf < 2^key.layer.height) :
-    ((EthLib.Cryptography.Sphincs.buildTree EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-      (EthLib.Cryptography.Sphincs.prf EthLib.Cryptography.Sphincs.hashId (nativeNode seed) (nativeSeed secret))
-      key.layer key.tree).path key.layer.height key.leaf).toList = (pathValues seed secret key).toList := by
-  unfold pathValues EthLib.Cryptography.Sphincs.buildTree EthLib.Cryptography.Sphincs.path EthLib.Cryptography.Merkle.path
-  rw [RustCrypto.MerklePath.build_path_list _ _ key.layer.height 0 key.leaf (Nat.div_eq_of_lt hleaf),
-    RustCrypto.MerklePath.siblings_list]
-  simp only [Nat.zero_add]
-
-theorem path_bytes_length (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
-    (key : EthLib.Cryptography.Sphincs.OtsKey) : (pathBytes seed secret key).length = 16*key.layer.height := by
-  unfold pathBytes
-  have h := OrderedPrefix.prefix_length (pathValues seed secret key) Vector.toList 16
-    (by intro row; exact Vector.length_toList) key.layer.height (by omega)
-  rw [OrderedPrefix.prefix_full] at h
-  omega
-
-@[step] theorem write_path_spec (path : Aeneas.Std.Array Node 10#usize) (output : Slice U8)
-    (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (key : EthLib.Cryptography.Sphincs.OtsKey)
-    (hsize : output.val.length = 16*key.layer.height) (hheight : key.layer.height ≤ 10)
-    (hpath : (path.val.take key.layer.height).map nativeNode = (pathValues seed secret key).toList) :
-    lean_sphincs.signature.write_nodes output path ⦃ out => nativeBytes out.val = pathBytes seed secret key ⦄ := by
-  apply WP.spec_mono (RustCrypto.Writer.write_nodes_spec path output)
-  intro out hout
-  have hcount : min (10#usize).val (output.val.length/16) = key.layer.height := by
-    change min 10 (output.val.length/16) = key.layer.height
-    rw [hsize]
-    omega
-  rw [hcount] at hout
-  have hdrop : output.val.drop (key.layer.height*16) = [] := by apply List.drop_eq_nil_iff.mpr; omega
-  rw [hout,hdrop,List.append_nil]
-  unfold nativeBytes RustCrypto.Writer.headBytes pathBytes
-  have hf := congrArg (List.flatMap Vector.toList) hpath
-  simpa only [List.map_flatMap,List.flatMap_map,native_node_list] using hf
+theorem write_path_spec (path : Aeneas.Std.Array Node 10#usize) (out : Slice U8)
+    (key : ExpandedKey) (idx : Sphincs.Index) (l : Sphincs.Layer)
+    (hlen : out.val.length = 18 * Sphincs.layerHeight l)
+    (hp : (path.val.take (Sphincs.layerHeight l)).map nativeNode = List.ofFn (pathValue key idx l)) :
+    lean_sphincs.signature.write_nodes out path ⦃ result =>
+      result.val.map (fun b => UInt8.ofBitVec b.bv) = Sphincs.digestsPayload (pathValue key idx l) ⦄ := by
+  have hh : Sphincs.layerHeight l ≤ 10 := by unfold Sphincs.layerHeight; split <;> decide
+  apply WP.spec_mono (Writer.write_nodes_spec path out)
+  intro result hr
+  have hc : min (10#usize).val (out.val.length / 18) = Sphincs.layerHeight l := by
+    change min 10 (out.val.length / 18) = _
+    rw [hlen]; omega
+  dsimp only at hr
+  rw [hc, List.drop_eq_nil_iff.mpr (show out.val.length ≤ Sphincs.layerHeight l * 18 by omega), List.append_nil] at hr
+  rw [hr, Sphincs.digestsPayload, ← hp]
+  simp only [Writer.headBytes, List.map_flatMap]
+  apply Eq.trans _ (List.flatMap_map nativeNode (HashSig.littleEndianBytes 18) _).symm
+  apply List.flatMap_congr
+  intro node _
+  exact (asBits_bytes node).symm
 
 end RustCrypto.FullSign

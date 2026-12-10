@@ -92,22 +92,19 @@ namespace RustCrypto.BuildRoot
 open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.WotsEthlib
 open Sphincs (Layer TreeIndex TreeLeafIndex)
 
-theorem xmss_parent_statement (address : Address) (seed : Node) (layer : Layer) (tree : TreeIndex)
-    (height index : U32) (left right : Node) (hframe : address.val.take 27 = treePrefix seed layer tree) :
-    lean_sphincs.tree.tree_parent address .Xmss height index left right ⦃ out =>
+theorem positioned_xmss_parent (address position : Address) (seed : Node) (layer : Layer) (tree : TreeIndex)
+    (height index : U32) (left right : Node) (hframe : address.val.take 27 = treePrefix seed layer tree)
+    (hposition : position.val = (positioned (WotsSource.domain address 2#u32 0#u32) height index).val) :
+    lean_sphincs.hash.HashContext.hash_parent position left right false ⦃ out =>
       asBits out.1 = Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 (asBits seed)
         (.node layer tree height.val index.val) (Sphincs.nodePayload (asBits left) (asBits right)) ∧
       out.2.val.take 27 = treePrefix seed layer tree ⦄ := by
-  unfold lean_sphincs.tree.tree_parent
-  simp only [lean_sphincs.tree.HYPERTREE, Aeneas.Std.bind_assoc]
-  step with WotsSource.domain_spec as ⟨domain, hd⟩
-  step with RustCrypto.set_position_spec as ⟨position, hp⟩
   have uh (x : U32) : stepWord x.val = x := by
     cases x
     simp [stepWord, UScalar.val]
   have hpos : position.val.take 40 = typedKeyHead seed layer tree (0 : TreeLeafIndex) .tree height.val index.val := by
-    rw [hp, hd]
-    simp [WotsSource.domain, typedKeyHead, headBytes, List.set_eq_take_append_cons_drop,
+    rw [hposition]
+    simp [positioned, WotsSource.domain, typedKeyHead, headBytes, List.set_eq_take_append_cons_drop,
       List.setSlice!, List.take_append, List.drop_append, List.take_of_length_le, List.append_assoc,
       hframe, treePrefix, uh]
     have hz : (core.num.U32.to_be_bytes (stepWord 0)).val = [0#u8,0#u8,0#u8,0#u8] := by decide +kernel
@@ -123,6 +120,19 @@ theorem xmss_parent_statement (address : Address) (seed : Node) (layer : Layer) 
   · have he := congrArg (List.take 27) (hf.trans hpos)
     simpa [List.take_take, typedKeyHead, headBytes, treePrefix, List.take_append, List.take_of_length_le,
       List.append_assoc] using he
+
+theorem xmss_parent_statement (address : Address) (seed : Node) (layer : Layer) (tree : TreeIndex)
+    (height index : U32) (left right : Node) (hframe : address.val.take 27 = treePrefix seed layer tree) :
+    lean_sphincs.tree.tree_parent address .Xmss height index left right ⦃ out =>
+      asBits out.1 = Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 (asBits seed)
+        (.node layer tree height.val index.val) (Sphincs.nodePayload (asBits left) (asBits right)) ∧
+      out.2.val.take 27 = treePrefix seed layer tree ⦄ := by
+  unfold lean_sphincs.tree.tree_parent
+  simp only [lean_sphincs.tree.HYPERTREE, Aeneas.Std.bind_assoc]
+  step with WotsSource.domain_spec as ⟨domain, hd⟩
+  step with RustCrypto.set_position_spec as ⟨position, hp⟩
+  exact positioned_xmss_parent address position seed layer tree height index left right hframe
+    (by simp only [hp, hd, positioned, Aeneas.Std.Array.from_val])
 
 /-- The actual Rust tree traversal returns the root of the pinned XMSS tree at every layer. -/
 theorem build_xmss_with_path (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)

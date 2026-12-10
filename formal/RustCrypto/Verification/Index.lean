@@ -52,4 +52,14 @@ theorem top_height_eq : lean_sphincs.params.LAYER_HEIGHTS.index_usize 2#usize =
   simp only [Aeneas.Std.Array.getElem!_Nat_eq, RustIndex.layer_heights_eq]
   rfl
 
+theorem fors_digest_size : lean_sphincs.params.FORS_DIGEST_BYTES ⦃ out => out = 35#usize ⦄ := by
+  unfold lean_sphincs.params.FORS_DIGEST_BYTES
+  simp only [lean_sphincs.params.FORS_TREES, lean_sphincs.params.FORS_HEIGHT]
+  step*
+  apply UScalar.eq_of_val_eq
+  simp_all [Nat.ceilDiv_eq_add_pred_div]
+
+theorem mask_shift : ((1#u32 <<< 18#i32) : Result U32) = .ok 262144#u32 := by rfl
+theorem mask_sub : ((262144#u32 - 1#u32) : Result U32) = .ok 262143#u32 := by rfl
+
 end RustCrypto.WholeVerifier

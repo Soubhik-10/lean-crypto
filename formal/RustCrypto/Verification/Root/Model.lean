@@ -45,16 +45,6 @@ private theorem packed_fors (sig : Sphincs.Signature) (bytes : List U8)
   exact ⟨hout.trans (layer_root_decoded sig layer reader.val seed node index hbytes (by omega)),
     ContextFrame.tree_seed _ _ _ _ hframe,hnext,hr⟩
 
-private theorem fors_size : lean_sphincs.params.FORS_DIGEST_BYTES ⦃ out => out = 35#usize ⦄ := by
-  unfold lean_sphincs.params.FORS_DIGEST_BYTES
-  simp only [lean_sphincs.params.FORS_TREES, lean_sphincs.params.FORS_HEIGHT]
-  step*
-  apply UScalar.eq_of_val_eq
-  simp_all [Nat.ceilDiv_eq_add_pred_div]
-
-private theorem mask_shift : ((1#u32 <<< 18#i32) : Result U32) = .ok 262144#u32 := by rfl
-private theorem mask_sub : ((262144#u32 - 1#u32) : Result U32) = .ok 262143#u32 := by rfl
-
 attribute [local irreducible] Sphincs.Verification.messageDigest Sphincs.Verification.forsRecover
   Sphincs.Verification.verifyLayers Sphincs.digestIndex layerStep Sphincs.Signature.fields Sphincs.PublicKey.fields
 set_option maxHeartbeats 600000
@@ -88,7 +78,7 @@ theorem recover_root_with_backends (wots : WotsRecover.ChainsContract) (fors : F
       (publicKey key).fields sig.fields.randomizer (MessageHashBridge.asMessage message) = d := by
     rw [public_fields, ← packed_rho bytes hsize hr]
     exact hdigest.symm
-  step with fors_size as ⟨size,hs⟩
+  step with fors_digest_size as ⟨size,hs⟩
   subst size
   rw [read_array_eq digest 35#usize (by scalar_tac)]
   simp only [bind_ok]

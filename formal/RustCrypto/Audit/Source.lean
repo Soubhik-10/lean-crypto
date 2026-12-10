@@ -3,7 +3,6 @@ import all LeanSphincs.Funs
 import all RustCrypto.Hash.Statement
 import all RustCrypto.Fors.Signing.Secrets
 import all RustCrypto.Fors.Signing.Opening
-import all RustCrypto.Keygen.Material
 import all RustCrypto.Hash.ContextFrame
 import all RustCrypto.Keygen.KeyGen
 import all RustCrypto.Tree.Cache.Model
@@ -27,10 +26,7 @@ import all RustCrypto.Verification.Layer.Model
 import all RustCrypto.Verification.Layer.Short
 import all LeanSphincs.Types
 import all LeanSphincs.TypesExternal
-import all LeanSphincs.Funs
-import all RustCrypto.Hash.Statement
-import all RustCrypto.Fors.Signing.Secrets
-import all RustCrypto.Fors.Signing.OpeningExternal
+import all LeanSphincs.FunsExternal
 import all RustCrypto.Common.Chunks
 import all RustCrypto.Models.Simd
 import all RustCrypto.Models.Compat
@@ -80,19 +76,11 @@ import all RustCrypto.Fors.DigestBridge
 import all RustCrypto.Tree.Build.Finish
 import all RustCrypto.Tree.Build.Root
 import all RustCrypto.Tree.Build.RootBridge
-import all RustCrypto.Tree.Build.Selection
-import all RustCrypto.Tree.Build.Secret
-import all RustCrypto.Tree.Build.SecretBridge
 import all RustCrypto.Tree.Build.FinishPath
 import all RustCrypto.Tree.Build.Coverage
 import all RustCrypto.Tree.Build.PathPatch
 import all RustCrypto.Tree.Build.Path
 import all RustCrypto.Tree.Build.RootCoverage
-import all RustCrypto.Tree.MerklePath
-import all RustCrypto.Tree.MerkleBuilt
-import all RustCrypto.Tree.Build.Models
-import all RustCrypto.Tree.Build.ConstructorPath
-import all RustCrypto.Tree.Construction
 import all RustCrypto.Common.OrderedPrefix
 import all RustCrypto.Fors.Signing.Core
 import all RustCrypto.Fors.Signing.Loop
@@ -120,7 +108,6 @@ import all RustCrypto.Verification.Compare
 import all RustCrypto.Verification.Api
 import all RustCrypto.Verification.Decoded
 import all RustCrypto.Verification.Root.Model
-import all RustCrypto.Signing.Full.Wots
 import all RustCrypto.Signing.Full.Path
 import all RustCrypto.Signing.Full.Constants
 import all RustCrypto.Signing.Full.Model
@@ -130,12 +117,10 @@ import all RustCrypto.Signing.Full.SelectPath
 import all RustCrypto.Signing.Full.Success
 import all RustCrypto.Signing.Full.Loop
 import all RustCrypto.Signing.Full.Native
-import all RustCrypto.Signing.Full.Index
 import all RustCrypto.Signing.Full.Public
 import all RustCrypto.Signing.Full.Core
 import all RustCrypto.Correctness.Wots
-import all RustCrypto.Correctness.PublicKey
-import all RustCrypto.Correctness.Signing.Serialization
+import all Sphincs.Codec
 import all RustCrypto.Correctness.Signing.Core
 import all RustCrypto.Correctness.Signing.Success
 import all RustCrypto.Correctness.Signing.Api
@@ -150,12 +135,16 @@ run_cmd do
     `RustCrypto.tree_leaf_fors_stream,
     `RustCrypto.ForsStream.subtree_cursor,
     `RustCrypto.ForsStream.build_tree_secret,
-    `RustCrypto.FullSign.sign_with_limit_ethlib_spec,
-    `RustCrypto.FullSign.sign_ethlib_spec,
-    `RustCrypto.FullSign.layer_signature_bytes,
+    `RustCrypto.FullSign.sign_with_limit_statement,
+    `RustCrypto.FullSign.sign_statement,
+    `RustCrypto.FullSign.sign_release,
+    `RustCrypto.FullSign.release_layer,
+    `RustCrypto.FullSign.runStages_release,
+    `RustCrypto.FullSign.select_path_spec,
+    `RustCrypto.FullSign.stage_spec,
     `RustCrypto.FullSign.loop_spec,
-    `RustCrypto.CanonicalCorrectness.public_key_decode_encode,
-    `RustCrypto.CanonicalCorrectness.signature_roundtrip,
+    `Sphincs.PublicKeyFields.toPublicKey_fields,
+    `Sphincs.SignatureFields.toSignature_fields,
     `RustCrypto.CanonicalCorrectness.native_sign_success,
     `RustCrypto.CanonicalCorrectness.otsLeaf_findCounter,
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_with_contract,
@@ -199,9 +188,9 @@ run_cmd do
     `RustCrypto.MessageHashBridge.masked_tree_val,
     `RustCrypto.MessageHashBridge.merge_index_spec,
 
-    `RustCrypto.TopCache.new_ethlib_spec,
-    `RustCrypto.TopCache.root_ethlib_spec,
-    `RustCrypto.TopCache.path_ethlib_spec,
+    `RustCrypto.TopCache.new_statement_spec,
+    `RustCrypto.TopCache.root_statement_spec,
+    `RustCrypto.TopCache.path_statement_spec,
     `RustCrypto.TopCache.leaf_loop_spec,
     `RustCrypto.TopCache.parent_loop_spec,
     `RustCrypto.TopCache.levels_loop_spec,
@@ -225,45 +214,43 @@ run_cmd do
     `RustCrypto.WotsRecover.ends_before_succ,
     `RustCrypto.WotsRecover.canonical_leaf,
     `RustCrypto.WotsRecover.ends_full,
-    `RustCrypto.ForsRead.nodeAt_val,
-    `RustCrypto.ForsRead.serialized_nodes,
-    `RustCrypto.ForsRead.decodedOpening_drop,
+    `RustCrypto.ForsBatch.nodeAt_val,
+    `RustCrypto.ForsBatch.nativeOpening_eq,
+    `RustCrypto.ForsForest.openingAt_drop,
+    `RustCrypto.ForsForest.recover_fors_of_trees,
+    `RustCrypto.ForsForest.recover_fors_of_short_trees,
     `RustCrypto.ClimbBridge.recover_key_failure,
     `RustCrypto.ClimbBridge.climb_key_short_spec,
-    `RustCrypto.ForsSigning.constructor_spec,
+    `RustCrypto.ForsPrimitives.start_reader,
     `RustCrypto.ForsSigning.body_spec,
     `RustCrypto.ForsSigning.loop_spec,
-    `RustCrypto.ForsSigning.canonical_sign,
+    `RustCrypto.ForsSigning.encoded_length,
     `RustCrypto.ForsSigning.encoded_full,
     `RustCrypto.ForsSigning.roots_full,
-    `RustCrypto.ForsSigning.sign_ethlib_spec,
+    `RustCrypto.ForsSigning.sign_statement,
     `RustCrypto.OrderedPrefix.replace_next,
-    `RustCrypto.MerklePath.build_value,
-    `RustCrypto.MerklePath.build_path_list,
-    `RustCrypto.BuildRoot.build_tree_path_ethlib_spec,
-    `RustCrypto.BuildRoot.build_fors_opening_ethlib_spec,
-    `RustCrypto.BuildRoot.build_xmss_opening_ethlib_spec,
+    `RustCrypto.BuildRoot.tree_levels_root,
+    `RustCrypto.BuildRoot.tree_levels_at,
+    `RustCrypto.BuildRoot.build_xmss_with_path,
+    `RustCrypto.ForsSigning.open_recursive,
+    `RustCrypto.BuildRoot.positioned_xmss_parent,
     `RustCrypto.ForsDigest.window_field_eq,
     `RustCrypto.ForsDigest.leaf_position_spec,
     `RustCrypto.ForsDigest.leaf_position_statement_spec,
     `RustCrypto.BuildRoot.finish_spec,
     `RustCrypto.BuildRoot.build_subtree_root_spec,
-    `RustCrypto.BuildRoot.build_fors_root_ethlib_spec,
-    `RustCrypto.BuildRoot.build_xmss_root_ethlib_spec,
-    `RustCrypto.BuildRoot.build_subtree_secret_spec,
-    `RustCrypto.BuildRoot.build_fors_secret_ethlib_spec,
     `RustCrypto.BuildRoot.finish_path_spec,
     `RustCrypto.BuildRoot.subtree_path,
     `RustCrypto.BuildRoot.patch_full_path,
-    `RustCrypto.MerklePath.siblings_list,
+    `RustCrypto.BuildRoot.sibling_in_range,
     `RustCrypto.WotsEthlib.public_leaf_statement,
     `RustCrypto.BuildRoot.xmss_parent_statement,
     `RustCrypto.ForsPositions.position_shift_spec,
-    `RustCrypto.ForsPrimitives.fors_leaf_spec,
-    `RustCrypto.ForsPrimitives.fors_parent_spec,
+    `RustCrypto.ForsPrimitives.leaf_statement,
+    `RustCrypto.ForsPrimitives.parent_statement,
     `RustCrypto.TreePrimitives.climb_xmss_statement,
-    `RustCrypto.ClimbBridge.climb_xmss_ethlib_spec,
-    `RustCrypto.ForsClimb.climb_fors_ethlib_spec,
+    `RustCrypto.ClimbBridge.parent_step_native,
+    `RustCrypto.ForsBatch.recover_tree_native,
     `RustParser.is_empty_eq,
     `RustParser.new_eq,
     `RustParser.take_success,
@@ -318,11 +305,8 @@ run_cmd do
     `RustCrypto.WotsSource.streamNode_otsSecrets,
     `RustCrypto.WotsEthlib.walk_statement,
     `RustCrypto.WotsEthlib.key_head_native,
-    `RustCrypto.WotsEthlib.public_leaf_statement,
     `RustCrypto.WotsEthlib.find_encoding_statement_spec,
-    `RustCrypto.WotsEthlib.sign_ethlib_spec,
-    `RustCrypto.WotsEthlib.sign_any_pair_ethlib_spec,
-    `RustCrypto.WotsEthlib.public_leaf_any_pair_ethlib_spec,
+    `RustCrypto.WotsEthlib.sign_collect_statement,
     `RustCrypto.TweakableBridge.hash_parent_statement_spec]
   let simdRequired : List Name := if env.contains `lean_sphincs.hash.batch.hash then [
     `RustCrypto.ShortHash.tail_word_spec,
@@ -341,8 +325,8 @@ run_cmd do
     `RustCrypto.ForsForest.forest_body_spec,
     `RustCrypto.ForsForest.forest_loop_spec,
     `RustCrypto.ForsForest.recover_trees_spec,
-    `RustCrypto.ForsForest.canonical_recover,
-    `RustCrypto.ForsForest.recover_fors_ethlib_spec,
+    `RustCrypto.ForsForest.roots_before_add,
+    `RustCrypto.ForsForest.recover_fors_statement_spec,
     `RustCrypto.ForsBatch.chunk_at,
     `RustCrypto.ForsBatch.sibling_array_spec,
     `RustCrypto.ForsBatch.first_array_spec,
@@ -350,11 +334,9 @@ run_cmd do
     `RustCrypto.ForsBatch.batch_body_spec,
     `RustCrypto.ForsBatch.batch_loop_spec,
     `RustCrypto.ForsBatch.recover_batch_spec,
-    `RustCrypto.ForsBatch.walk_native,
-    `RustCrypto.ForsBatch.opening_secret,
-    `RustCrypto.ForsBatch.opening_path,
+    `RustCrypto.ForsBatch.positioned_prefix,
     `RustCrypto.ForsBatch.leaf_step_native,
-    `RustCrypto.ForsBatch.recover_batch_ethlib_spec,
+    `RustCrypto.ForsBatch.recover_batch_statement_spec,
     `RustCrypto.AppendNodes.append_nodes_spec,
     `RustCrypto.SimdRound.rotate_spec,
     `RustCrypto.Constants.rotation_table_spec,
@@ -377,8 +359,8 @@ run_cmd do
     `RustCrypto.ForsScalar.body_spec,
     `RustCrypto.ForsScalar.loop_spec,
     `RustCrypto.ForsScalar.recover_trees_spec,
-    `RustCrypto.ForsScalar.canonical_recover,
-    `RustCrypto.ForsScalar.recover_fors_ethlib_spec]
+    `RustCrypto.ForsScalar.roots_before_succ,
+    `RustCrypto.ForsScalar.recover_fors_statement_spec]
   let wotsScalarRequired : List Name := if env.contains `lean_sphincs.wots.recover_window then [] else [
     `RustCrypto.WotsRecover.scalar_backend_contract,
     `RustCrypto.WotsRecover.recover_wots_scalar_statement_spec,

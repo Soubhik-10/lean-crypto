@@ -3,102 +3,86 @@ public import RustCrypto.Signing.Full.Success
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.FullSign
-open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge RustCrypto.WotsEthlib
-set_option maxHeartbeats 1500000
-set_option maxRecDepth 8192
+open RustCrypto.WotsChain RustCrypto.AddressBridge RustCrypto.TweakableBridge
+open Sphincs.KeyGenerationAndSigning (ExpandedKey otsSignFrom)
+set_option maxRecDepth 4096
 
-def stageOffset : Nat → Nat | 0 => 4240 | 1 => 5396 | 2 => 6552 | _ => 7740
-def stageBelow : Nat → Nat | 0 => 0 | 1 => 8 | 2 => 16 | _ => 26
+private def below (stage : Nat) := if stage < 3 then 8*stage else 26
 
-theorem stage_offset (layer : EthLib.Cryptography.Sphincs.Layer) : stageOffset layer.toNat = offset layer := by cases layer <;> rfl
-theorem stage_below (layer : EthLib.Cryptography.Sphincs.Layer) : stageBelow layer.toNat = layer.below := by cases layer <;> rfl
-theorem next_stage_offset (layer : EthLib.Cryptography.Sphincs.Layer) : stageOffset (layer.toNat+1) = offset layer+1028+16*layer.height := by cases layer <;> decide
-theorem next_stage_index (layer : EthLib.Cryptography.Sphincs.Layer) (index : Nat) :
-    (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index).tree = index/2^(stageBelow (layer.toNat+1)) := by
-  cases layer <;> simp only [EthLib.Cryptography.Sphincs.OtsKey.ofIndex,Nat.shiftRight_eq_div_pow,
-    EthLib.Cryptography.Sphincs.Layer.below,EthLib.Cryptography.Sphincs.Layer.height,
-    EthLib.Cryptography.Sphincs.Layer.toNat,stageBelow,EthLib.Cryptography.Sphincs.Constants.LOWER_HEIGHT,EthLib.Cryptography.Sphincs.Constants.TOP_HEIGHT]
+private theorem next_index (l : Sphincs.Layer) (idx : Sphincs.Index) :
+    (Sphincs.treeOfIndex l idx).val = idx.val / 2^(below (l.val+1)) := by
+  obtain ⟨n,hn⟩ := l
+  change n < 3 at hn
+  interval_cases n <;> rfl
 
-def loopInvariant (seed : Node) (secret : Aeneas.Std.Array U8 32#usize) (index limit : Nat)
-    (expected : Except Nat (List UInt8)) :
-    (Address × U64 × Aeneas.Std.Array U8 7740#usize × Node × Usize × Usize) → Prop
-  | (address,sourceIndex,serialized,node,sourceOffset,stage) =>
-    stage.val ≤ 3 ∧ sourceOffset.val = stageOffset stage.val ∧ sourceIndex.val = index/2^(stageBelow stage.val) ∧
-    (∃ layer tree, TreePrimitives.frame address seed layer tree) ∧
-    runStages seed secret index limit (stages.drop stage.val) (nativeNode node)
-      ((nativeBytes serialized.val).take sourceOffset.val) = expected
+private theorem stage_list (l : Sphincs.Layer) : stages.drop l.val = l :: stages.drop (l.val+1) := by
+  obtain ⟨n,hn⟩ := l
+  change n < 3 at hn
+  interval_cases n <;> rfl
 
-@[step] theorem loop_spec (secret : Aeneas.Std.Array U8 32#usize) (limit : U64) (cache : lean_sphincs.tree.TopTree)
-    (address : Address) (sourceIndex : U64) (serialized : Aeneas.Std.Array U8 7740#usize)
-    (node seed : Node) (index : Nat) (oldLayer : EthLib.Cryptography.Sphincs.Layer) (oldTree : Nat)
-    (hindex : sourceIndex.val = index) (hbound : index < 67108864)
-    (hframe : TreePrimitives.frame address seed oldLayer oldTree)
-    (hvalid : TopCache.validThrough cache.nodes seed secret 10) :
-    lean_sphincs.signing.sign_with_limit_loop secret limit address cache sourceIndex serialized node 4240#usize 0#usize ⦃ result =>
-      nativeResult result = runStages seed secret index limit.val stages (nativeNode node) ((nativeBytes serialized.val).take 4240) ⦄ := by
-  let expected := runStages seed secret index limit.val stages (nativeNode node) ((nativeBytes serialized.val).take 4240)
+private def invariant (key : ExpandedKey) (idx : Sphincs.Index) (seed : Node) (limit : Nat)
+    (expected : Except Nat (List UInt8)) : State → Prop
+  | (a,sourceIndex,buffer,msg,off,stage) =>
+    stage.val ≤ 3 ∧ off.val = stageOffset stage.val ∧ sourceIndex.val = idx.val / 2^(below stage.val) ∧
+    a.val.take 18 = seed.val ∧
+    runStages key idx limit (stages.drop stage.val) (nativeNode msg) ((native buffer).toList.take off.val) = expected
+
+theorem loop_spec (key : ExpandedKey) (idx : Sphincs.Index) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
+    (limit : U64) (cache : lean_sphincs.tree.TopTree) (address : Address) (sourceIndex : U64)
+    (serialized : Aeneas.Std.Array U8 9930#usize) (node : Node) (hi : sourceIndex.val = idx.val)
+    (hpk : nativeNode seed = key.publicSeed) (hsk : nativeBytes secret.val = key.secretSeed.bytes.toList)
+    (hf : address.val.take 18 = seed.val) (htop : cachePaths key idx cache) :
+    lean_sphincs.signing.sign_with_limit_loop secret limit address cache sourceIndex serialized node 5562#usize 0#usize ⦃ res =>
+      nativeResult res = runStages key idx limit.val stages (nativeNode node) ((native serialized).toList.take 5562) ⦄ := by
+  let expected := runStages key idx limit.val stages (nativeNode node) ((native serialized).toList.take 5562)
   unfold lean_sphincs.signing.sign_with_limit_loop
-  apply loop.spec_decr_nat
-    (fun state : Address × U64 × Aeneas.Std.Array U8 7740#usize × Node × Usize × Usize => 3-state.2.2.2.2.2.val)
-    (loopInvariant seed secret index limit.val expected)
-  · rintro ⟨currentAddress,currentIndex,currentBytes,currentNode,currentOffset,currentStage⟩
-      ⟨hstage,hoffset,hcurrentIndex,⟨currentLayer,currentTree,hcurrentFrame⟩,hmodel⟩
-    by_cases hrun : currentStage.val < 3
-    · have hex : ∃ layer : EthLib.Cryptography.Sphincs.Layer, currentStage.val = layer.toNat := by
-        have hc : currentStage.val = 0 ∨ currentStage.val = 1 ∨ currentStage.val = 2 := by omega
-        rcases hc with h | h | h
-        · exact ⟨.bottom,h⟩
-        · exact ⟨.middle,h⟩
-        · exact ⟨.top,h⟩
-      obtain ⟨layer,hlayer⟩ := hex
-      have ho : currentOffset.val = offset layer := by rw [hoffset,hlayer,stage_offset]
-      have hi : currentIndex.val = index/2^layer.below := by rw [hcurrentIndex,hlayer,stage_below]
-      cases hc : EthLib.Cryptography.Sphincs.Internal.findCounter EthLib.Cryptography.Sphincs.hashId (nativeNode seed)
-          (EthLib.Cryptography.Sphincs.OtsKey.ofIndex layer index) (nativeNode currentNode) 0 limit.val with
+  apply loop.spec_decr_nat (fun s : State => 3-s.2.2.2.2.2.val) (invariant key idx seed limit.val expected)
+  · rintro ⟨a,i,buf,msg,off,stage⟩ ⟨count,ho,hindex,hframe,hmodel⟩
+    dsimp only at count ho hindex hframe hmodel ⊢
+    by_cases hrun : stage.val < 3
+    · let l : Sphincs.Layer := ⟨stage.val,hrun⟩
+      have hl : stage.val = l.val := rfl
+      have hin : i.val = idx.val / 2^Sphincs.bitsBelowLayer l := by simpa only [below,ite_eq_left hrun,Sphincs.bitsBelowLayer,l] using hindex
+      apply WP.spec_mono (stage_spec key idx l limit cache a i buf msg seed secret off stage hl ho hframe hin hpk hsk htop)
+      intro result hr
+      rw [hl,stage_list,runStages] at hmodel
+      cases hc : otsSignFrom (m := Id) LeanVM.Semantics.keccakF1600 key l (Sphincs.treeOfIndex l idx)
+          (Sphincs.leafOfIndex l idx) (nativeNode msg) limit.val 0 with
       | none =>
-        apply WP.spec_mono (layer_failure_spec secret limit cache currentAddress currentIndex currentBytes currentNode seed
-          currentOffset currentStage layer currentLayer currentTree index hlayer ho hi hcurrentFrame hc)
-        intro result hresult
+        rw [hc] at hmodel hr
         cases result with
-        | cont _ => exact False.elim hresult
-        | done result =>
-          rw [hlayer,stage_list,runStages,hc] at hmodel
-          exact hresult.trans hmodel
-      | some choice =>
-        apply WP.spec_mono (layer_success_spec secret limit cache currentAddress currentIndex currentBytes currentNode seed
-          currentOffset currentStage layer currentLayer currentTree index ((nativeBytes currentBytes.val).take (offset layer))
-          choice hlayer ho hi hbound hcurrentFrame hvalid rfl hc)
-        intro result hresult
+        | cont s => exact False.elim hr
+        | done v => exact hr.2.trans hmodel
+      | some pair =>
+        obtain ⟨c,values⟩ := pair
+        rw [hc] at hmodel hr
         cases result with
-        | done _ => exact False.elim hresult
-        | cont state =>
-          rcases state with ⟨nextAddress,nextIndex,nextBytes,nextNode,nextOffset,nextStage⟩
-          rcases hresult with ⟨hnextFrame,hnextIndex,hnextPrefix,hnextMessage,hnextOffset,hnextStage⟩
-          dsimp only
-          have hnewStage : nextStage.val = currentStage.val+1 := by omega
+        | done v => cases hr.1
+        | cont s =>
+          rcases s with ⟨a',i',buf',msg',off',stage'⟩
+          rcases hr with ⟨hf',hi',hb',hm',ho',hs'⟩
+          dsimp only at hf' hi' hb' hm' ho' hs' ⊢
           refine ⟨?_,by omega⟩
-          refine ⟨by omega,?_,?_,⟨layer,_,hnextFrame⟩,?_⟩
-          · rw [hnextOffset,hnextStage,next_stage_offset]
-          · rw [hnextIndex,hnextStage,next_stage_index]
-          · rw [hlayer,stage_list,runStages,hc,ho] at hmodel
-            rw [hnextStage,hnextOffset,hnextMessage,hnextPrefix]
+          refine ⟨by omega,by rw [ho',hs'],by rw [hi',hs',next_index],hf',?_⟩
+          rw [hs',ho',hb']
+          by_cases ht : l = Sphincs.topLayer
+          · have hlast : stages.drop (l.val+1) = [] := by rw [ht]; rfl
+            simp only [hlast,runStages] at hmodel ⊢
             exact hmodel
-    · have hc : currentStage.val = 3 := by omega
+          · rw [hm' ht]
+            exact hmodel
+    · have hc : stage.val = 3 := by omega
       unfold lean_sphincs.signing.sign_with_limit_loop.body
-      simp only [lift,bind_ok]
-      have hstop : ¬currentStage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
+      simp only [lift, bind_ok]
+      have hstop : ¬stage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
         simp [Slice.len,Aeneas.Std.Array.to_slice,Slice.from_val,RustIndex.layer_heights_eq]
         scalar_tac
       simp only [ite_eq_right hstop,WP.spec_ok,nativeResult]
-      have ho : currentOffset.val = 7740 := by rw [hoffset,hc]; rfl
-      have hm : runStages seed secret index limit.val (stages.drop 3) (nativeNode currentNode)
-          ((nativeBytes currentBytes.val).take 7740) = expected := by simpa only [hc,ho] using hmodel
-      have hb : (nativeBytes currentBytes.val).length ≤ 7740 := by rw [native_bytes_length]; exact Nat.le_of_eq currentBytes.property
-      have hn : stages.drop 3 = [] := rfl
-      rw [hn,runStages,List.take_of_length_le hb] at hm
-      exact hm
-  · refine ⟨by scalar_tac,rfl,?_,⟨oldLayer,oldTree,hframe⟩,rfl⟩
-    change sourceIndex.val = index/2^0
-    simpa only [Nat.pow_zero,Nat.div_one] using hindex
+      have hoff : off.val = 9930 := by rw [ho,hc]; rfl
+      rw [hc,hoff, show stages.drop 3 = [] by rfl,runStages, List.take_of_length_le (show (native buf).toList.length ≤ 9930 by simp [native])] at hmodel
+      exact hmodel
+  · refine ⟨by scalar_tac,rfl,?_,hf,rfl⟩
+    change sourceIndex.val = idx.val / 1
+    simpa only [Nat.div_one] using hi
 
 end RustCrypto.FullSign

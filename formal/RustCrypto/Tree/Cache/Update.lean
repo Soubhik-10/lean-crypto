@@ -19,10 +19,10 @@ theorem parent_width_bound (height : Nat) (hpos : 0 < height) (hheight : height 
   omega
 
 /-- A parent write is below every completed lower-level cache region. -/
-theorem update_preserves_lower (nodes : Nodes) (root seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
+theorem update_preserves_lower (nodes : Nodes) (root : Node) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
     (height index level : Nat) (slot : Usize) (hpos : 0 < height) (hheight : height ≤ 10)
     (hindex : index < width height) (hlevel : level < height) (hslot : slot.val = width height+index)
-    (hvalid : levelValid nodes seed secret level) : levelValid (nodes.set slot root) seed secret level := by
+    (hvalid : levelValid nodes key level) : levelValid (nodes.set slot root) key level := by
   intro j hj
   have hb := width_bounded level
   have hprev := width_previous height hpos hheight
@@ -32,23 +32,24 @@ theorem update_preserves_lower (nodes : Nodes) (root seed : Node) (secret : Aene
   exact hvalid j hj
 
 /-- Both cached children are the canonical nodes for the next parent. -/
-theorem cached_parent_value (nodes : Nodes) (seed : Node) (secret : Aeneas.Std.Array U8 32#usize)
+theorem cached_parent_value (nodes : Nodes) (key : Sphincs.KeyGenerationAndSigning.ExpandedKey)
     (height index : Nat) (hpos : 0 < height) (hheight : height ≤ 10) (hindex : index < width height)
-    (hlower : ∀ level < height, levelValid nodes seed secret level) :
-    EthLib.Cryptography.Sphincs.nodeHash EthLib.Cryptography.Sphincs.hashId (nativeNode seed) .top 0 ⟨height,index⟩
-      (nativeNode (nodes[2*(width height+index)]!)) (nativeNode (nodes[2*(width height+index)+1]!)) =
-      value seed secret height index := by
+    (hlower : ∀ level < height, levelValid nodes key level) :
+    Sphincs.Verification.tweakableHash (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed
+      (.node Sphincs.topLayer 0 height index) (Sphincs.nodePayload
+      (nativeNode (nodes[2*(width height+index)]!)) (nativeNode (nodes[2*(width height+index)+1]!))) =
+      value key height index := by
   have hp := width_previous height hpos hheight
-  have hl : nativeNode (nodes[2*(width height+index)]!) = value seed secret (height-1) (2*index) := by
+  have hl : nativeNode (nodes[2*(width height+index)]!) = value key (height-1) (2*index) := by
     have he : 2*(width height+index) = width (height-1)+2*index := by omega
     rw [he]
     exact hlower (height-1) (by omega) (2*index) (by omega)
-  have hr : nativeNode (nodes[2*(width height+index)+1]!) = value seed secret (height-1) (2*index+1) := by
+  have hr : nativeNode (nodes[2*(width height+index)+1]!) = value key (height-1) (2*index+1) := by
     have he : 2*(width height+index)+1 = width (height-1)+(2*index+1) := by omega
     rw [he]
     exact hlower (height-1) (by omega) (2*index+1) (by omega)
   rw [hl,hr]
   have he : height-1+1 = height := by omega
-  simpa only [he] using (value_succ seed secret (height-1) index).symm
+  simpa only [he] using (value_succ key (height-1) index).symm
 
 end RustCrypto.TopCache

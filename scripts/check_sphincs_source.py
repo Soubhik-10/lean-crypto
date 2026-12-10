@@ -114,14 +114,15 @@ def main():
     shutil.copytree(model_lib / "EthLib", deps / "EthLib")
     reference_paths = [str(deps), *lake_paths, str(statement / ".lake/build/lib/lean"), str(model_lib)]
     reference_env = base_env | {"LEAN_PATH": os.pathsep.join(reference_paths)}
-    for module in ("Common/MessageValue", "Common/Codec", "PolyFun/Control/Monad/Hom",
+    for module in ("Common/MessageValue", "Common/Codec", "Sphincs/Codec", "PolyFun/Control/Monad/Hom",
                    "EthLib/Cryptography/Hash/Keccak/State", "EthLib/Base/Proofs/Bytes",
                    "EthLib/Cryptography/Proofs/Hash/Keccak/Basic"):
         target = deps / (module + ".lean")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if module.startswith("Common/"):
+        if module.startswith(("Common/", "Sphincs/")):
+            package = "common" if module.startswith("Common/") else "lean_sphincs"
             target.write_bytes(subprocess.check_output(
-                ["git", "show", f"{revision}:formal/common/{module}.lean"], cwd=statement))
+                ["git", "show", f"{revision}:formal/{package}/{module}.lean"], cwd=statement))
         else:
             shutil.copyfile(ROOT / "formal/.cache/ethlib-proofs" / (module + ".lean"), target)
         checked(["lean", "-R", deps, "-DwarningAsError=true", target, "-o", target.with_suffix(".olean")],
@@ -242,14 +243,13 @@ def main():
                    "RustCrypto/Wots/Encoding/CounterBridge", "RustCrypto/Wots/Encoding/SearchBridge", "RustCrypto/Wots/Signing/Full", "RustCrypto/Tree/ParentBridge",
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
                    "RustCrypto/Fors/Window", "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes",
-                   "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Primitives", "RustCrypto/Serialization/Layout/ForsSimd", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Fors/Signing/Nodes", "RustCrypto/Fors/Signing/Opening", "RustCrypto/Tree/Build/Selection", "RustCrypto/Tree/Build/Secret", "RustCrypto/Tree/Build/SecretBridge", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage", "RustCrypto/Tree/MerklePath",
-                   "RustCrypto/Tree/MerkleBuilt", "RustCrypto/Tree/Build/Models", "RustCrypto/Tree/Build/ConstructorPath", "RustCrypto/Tree/Construction",
+                   "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Primitives", "RustCrypto/Serialization/Layout/ForsSimd", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Fors/Signing/Nodes", "RustCrypto/Fors/Signing/Opening", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage",
                    "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",
                    "RustCrypto/Wots/Recovery/Model", "RustCrypto/Wots/Recovery/Layout", "RustCrypto/Wots/Recovery/Canonical",
-                   "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Keygen/Material", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
+                   "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
-                   "RustCrypto/Signing/Full/Wots", "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Full/Native", "RustCrypto/Signing/Full/Index", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/PublicKey", "RustCrypto/Correctness/Signing/Serialization", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
+                   "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Full/Native", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
                    *variant_proofs, "RustCrypto/Audit/Source"]
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
         # Order the selected proofs after applying each backend's source substitutions.

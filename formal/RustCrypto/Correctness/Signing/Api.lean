@@ -1,34 +1,38 @@
 module
 public import RustCrypto.Correctness.Signing.Success
-public import RustCrypto.Correctness.PublicKey
-public import RustCrypto.Signing.Full.Core
+public import RustCrypto.Signing.Full.Public
 public import RustCrypto.Verification.Decoded
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.CanonicalCorrectness
-open EthLib.Cryptography.Sphincs RustCrypto.WotsEthlib RustCrypto.TweakableBridge
-set_option maxHeartbeats 300000
-set_option maxRecDepth 8192
+open RustCrypto.AddressBridge
 
-/-- The bytes of any successful canonical signing result decode to a signature accepted by verification. -/
-theorem successful_source_bytes_verify (secret message key : Aeneas.Std.Array U8 32#usize)
-    (signed : Aeneas.Std.Array U8 7740#usize) (limit : Nat)
-    (hkey : RustCrypto.bytes key.val = encodePublicKey (KeyGen.publicKey (nativeSeed secret)))
-    (hsuccess : FullSign.Native.signWithLimit (nativeSeed secret) (nativeSeed message) limit =
-      .ok (FullSign.nativeBytes signed.val)) :
-    WholeVerifier.decodedVerify key message signed.val = true := by
-  obtain ⟨sig,hencoded,hverifies⟩ := native_sign_success (nativeSeed secret) (nativeSeed message) limit _ hsuccess
-  have hbytes : RustCrypto.bytes signed.val = encodeSignature sig := by
-    apply ByteArray.ext
-    apply _root_.Array.toList_inj.1
-    rw [source_bytes_list]
-    exact hencoded
-  unfold WholeVerifier.decodedVerify
-  rw [hkey,hbytes,public_key_decode_encode,signature_roundtrip]
-  exact hverifies
+theorem successful_source_bytes_verify (secret : Aeneas.Std.Array U8 32#usize)
+    (message key : Aeneas.Std.Array U8 36#usize) (signed : Aeneas.Std.Array U8 9930#usize) (limit : Nat)
+    (hkey : (native key).toList = (Sphincs.KeyGenerationAndSigning.keygen (m := Id)
+      LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret)).bytes.toList)
+    (hsuccess : FullSign.signBounded (SigningBytes.statementSeed secret) (MessageHashBridge.asMessage message) limit =
+      .ok (native signed).toList) : WholeVerifier.expectedVerify key message signed.val = true := by
+  obtain ⟨sig,hsig,hv⟩ := native_sign_success _ _ _ _ hsuccess
+  have hk : WholeVerifier.publicKey key = Sphincs.KeyGenerationAndSigning.keygen (m := Id)
+      LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret) := by
+    cases hp : Sphincs.KeyGenerationAndSigning.keygen (m := Id) LeanVM.Semantics.keccakF1600
+        (SigningBytes.statementSeed secret) with
+    | mk packed =>
+      rw [hp] at hkey
+      exact congrArg Sphincs.PublicKey.mk (Vector.toList_inj.mp hkey)
+  have hlen : signed.val.length = 9930 := signed.property
+  have hs : WholeVerifier.signature signed.val hlen = sig := by
+    cases sig with
+    | mk packed =>
+      apply congrArg Sphincs.Signature.mk
+      apply Vector.toList_inj.mp
+      change (WholeVerifier.signature signed.val hlen).bytes.toList = packed.toList
+      rw [WholeVerifier.packed_bytes, ←native_list signed]
+      exact hsig
+  simp only [WholeVerifier.expectedVerify, dite_eq_left hlen, hs, hk, hv]
 
-/-- Run the actual public bounded signer and verifier, preserving an exhausted-counter error. -/
-def signVerifyWithLimit (secret message : Aeneas.Std.Array U8 32#usize) (limit : U64) :
+def signVerifyWithLimit (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
     Result (core.result.Result Bool lean_sphincs.signing.SignError) := do
   let key ← lean_sphincs.signing.key_gen secret
   let result ← lean_sphincs.signing.sign_with_limit secret message limit
@@ -38,27 +42,23 @@ def signVerifyWithLimit (secret message : Aeneas.Std.Array U8 32#usize) (limit :
     let accepted ← lean_sphincs.verify key message signed.to_slice
     ok (.Ok accepted)
 
-/-- A successful result from the actual bounded signer is accepted by the actual verifier. -/
 @[step] theorem sign_with_limit_roundtrip_with_contract (recovery : WholeVerifier.RootContract)
-    (secret message : Aeneas.Std.Array U8 32#usize) (limit : U64) :
+    (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
     signVerifyWithLimit secret message limit ⦃ out => match out with
       | .Err _ => True
       | .Ok accepted => accepted = true ⦄ := by
   unfold signVerifyWithLimit
-  step with KeyGen.key_gen_ethlib_spec secret as ⟨key,hkey⟩
-  step with FullSign.sign_with_limit_ethlib_spec secret message limit as ⟨result,hresult⟩
+  step with KeyGen.key_gen_statement secret as ⟨key,hkey⟩
+  step with FullSign.sign_with_limit_statement secret message limit as ⟨result,hsign⟩
   cases result with
   | Err error => simp only [WP.spec_ok]
   | Ok signed =>
-    have hsuccess : FullSign.Native.signWithLimit (nativeSeed secret) (nativeSeed message) limit.val =
-        .ok (FullSign.nativeBytes signed.val) := hresult.symm
-    have hv := successful_source_bytes_verify secret message key signed limit.val hkey hsuccess
-    step with WholeVerifier.verify_decoded_with_recovery recovery key message signed.to_slice as ⟨accepted,haccepted⟩
-    simp only [Aeneas.Std.Array.to_slice,Slice.from_val] at haccepted
+    have hv := successful_source_bytes_verify secret message key signed limit.val hkey hsign.symm
+    step with WholeVerifier.verify_with_recovery recovery key message signed.to_slice as ⟨accepted,haccepted⟩
+    simp only [Aeneas.Std.Array.to_slice, Slice.from_val] at haccepted
     exact haccepted.trans hv
 
-/-- Run the actual default signer and verifier, preserving an exhausted-counter error. -/
-def signVerify (secret message : Aeneas.Std.Array U8 32#usize) :
+def signVerify (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) :
     Result (core.result.Result Bool lean_sphincs.signing.SignError) := do
   let key ← lean_sphincs.signing.key_gen secret
   let result ← lean_sphincs.signing.sign secret message
@@ -68,23 +68,15 @@ def signVerify (secret message : Aeneas.Std.Array U8 32#usize) :
     let accepted ← lean_sphincs.verify key message signed.to_slice
     ok (.Ok accepted)
 
-/-- The actual default signer also produces only signatures accepted by the actual verifier. -/
 @[step] theorem sign_roundtrip_with_contract (recovery : WholeVerifier.RootContract)
-    (secret message : Aeneas.Std.Array U8 32#usize) :
+    (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) :
     signVerify secret message ⦃ out => match out with
       | .Err _ => True
       | .Ok accepted => accepted = true ⦄ := by
-  unfold signVerify
-  step with KeyGen.key_gen_ethlib_spec secret as ⟨key,hkey⟩
-  step with FullSign.sign_ethlib_spec secret message as ⟨result,hresult⟩
-  cases result with
-  | Err error => simp only [WP.spec_ok]
-  | Ok signed =>
-    have hsuccess : FullSign.Native.signWithLimit (nativeSeed secret) (nativeSeed message) 4294967296 =
-        .ok (FullSign.nativeBytes signed.val) := hresult.symm
-    have hv := successful_source_bytes_verify secret message key signed 4294967296 hkey hsuccess
-    step with WholeVerifier.verify_decoded_with_recovery recovery key message signed.to_slice as ⟨accepted,haccepted⟩
-    simp only [Aeneas.Std.Array.to_slice,Slice.from_val] at haccepted
-    exact haccepted.trans hv
+  have hw : lean_sphincs.signing.COUNTER_LIMIT = ok 4294967296#u64 := by
+    unfold lean_sphincs.signing.COUNTER_LIMIT
+    rfl
+  simpa only [signVerify, signVerifyWithLimit, lean_sphincs.signing.sign, hw, bind_ok] using
+    sign_with_limit_roundtrip_with_contract recovery secret message 4294967296#u64
 
 end RustCrypto.CanonicalCorrectness
