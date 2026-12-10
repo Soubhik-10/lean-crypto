@@ -37,12 +37,7 @@ impl Corpus {
 
     fn verification(&mut self, name: &str, key: &PublicKey, message: &Message, signature: &[u8]) {
         let accepted = verify(key, message, signature);
-        let output = if signature.len() == SIGNATURE_BYTES {
-            Some(accepted.to_string())
-        } else {
-            assert!(!accepted);
-            None
-        };
+        let output = Some(accepted.to_string());
         self.add(
             "verify",
             name,
@@ -134,12 +129,12 @@ fn export_lean_conformance_cases() {
 
         // Both sides of every serialized node boundary, including the final WOTS window.
         let mut offsets = vec![0, SIGNATURE_BYTES - 1];
-        for boundary in (18..=5562).step_by(18) {
+        for boundary in (18..=3186).step_by(18) {
             offsets.extend([boundary - 1, boundary]);
         }
-        for (counter, height) in [(5562, 8), (7006, 8), (8450, 10)] {
+        for (counter, height) in [(3186, 5), (3928, 5), (4670, 18)] {
             offsets.extend([counter, counter + 3]);
-            for boundary in (counter + 4..counter + 4 + (72 + height) * 18).step_by(18) {
+            for boundary in (counter + 4..counter + 4 + (36 + height) * 18).step_by(18) {
                 offsets.extend([boundary - 1, boundary]);
             }
         }
@@ -178,12 +173,12 @@ fn export_lean_conformance_cases() {
             1,
             17,
             18,
-            5561,
-            5562,
-            7005,
-            7006,
-            8449,
-            8450,
+            3185,
+            3186,
+            3927,
+            3928,
+            4669,
+            4670,
             SIGNATURE_BYTES - 1,
         ] {
             corpus.verification(

@@ -1,15 +1,6 @@
 # 144-bit scheme verification
 
-**Goal:** restore full all-input functional verification of the actual updated
-Rust source, matching the previous implementation's source-refinement guarantee.
-The checks below are completed intermediate evidence; they do not complete that goal.
-
-The mathematical reference is `leanEthereum/leanVM` revision
-`f0e952ad405402a2b092b39ba744c1efa8481ded`, recorded in
-[`upstream.json`](../upstream.json). Its `Statement/LeanSphincs.lean` fixes
-SHAKE256 secret derivation, compressed addresses, 36-byte messages, 28 FORS trees,
-72 WOTS chains, target sum 142 and the 9,930-byte encoding. The last EthLib
-SPHINCS specification describes the older 128-bit scheme.
+The normative scheme is [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean). The [pins](../upstream.json) identify its revision and the matching leanVM beta.3 bindings. CI compares the scheme, SHAKE, Keccak and signature-model sources after accounting for the Lean import prefix. The standard signer keeps 1,024 top-tree leaves. Signatures contain 5,646 bytes and use 16 FORS trees and 36 WOTS chains with target sum 340.
 
 This package kernel-checks the selected algorithm equalities in
 `Implementation/Algorithms.lean` against that statement: layer indices,
@@ -38,15 +29,7 @@ manifest case to match. Negative controls deliberately corrupt outputs and must
 fail both comparison executables. These comparisons are finite tests, not a
 universal source-refinement proof.
 
-The source contracts connect the translated Rust key generator, signer and
-verifier to the pinned release. They cover every 32-byte seed, every 36-byte
-message, every bounded counter search and every signature slice length.
-A successful bounded or default signature verifies under the generated key.
-The Keccak bridge checks all 32 output bytes against the release for every
-input. The source gate checks the public contracts and their dependencies
-against each of the five production translations.
-The VM workflow uses a later proof port and checks that the beta.2 inputs and
-native verifier sources match before running it.
+The [source verification workflow](../../.github/workflows/sphincs-source.yml) requires all-input proofs of the translated key generator, bounded and default signing, verification for every signature length, and successful roundtrip in all five configurations. The complete beta.3 source proof is pending. The formal VM workflow builds the proof at the pinned beta.3 revision.
 
 With the exact upstream source available at `formal/.cache/leanVM`:
 

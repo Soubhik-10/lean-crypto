@@ -45,7 +45,7 @@ fn invalid_signatures_are_rejected_before_proving() {
         inputs.add_signature(&key, &message, &extended),
         Err(AggregateError::InvalidSignature)
     );
-    for offset in [0, 18, 5562, signature.len() - 1] {
+    for offset in [0, 18, 3186, signature.len() - 1] {
         let mut changed = signature;
         changed[offset] ^= 1;
         assert_eq!(

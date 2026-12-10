@@ -21,12 +21,7 @@ for setup, compatibility and validation limits.
 
 ## Formal verification
 
-**Current scheme:** `lean-sphincs` implements the 144-bit scheme
-from `bindings-v0.23.0-beta.2`: 36-byte keys/messages and 9,930-byte signatures.
-Its checked Lean algorithm proofs and finite native-to-Lean comparisons are
-documented in [formal/Current](formal/Current/README.md). The complete source
-certificate described below applies to the old source only and must be ported
-before claiming universal source correctness for the updated implementation.
+The standard beta.3 profile uses 36-byte public keys and messages and 5,646-byte signatures. The [current verification guide](formal/Current/README.md) records the canonical scheme, executable comparisons, and the status of the beta.3 source proofs.
 
 ### Historical source certificate
 

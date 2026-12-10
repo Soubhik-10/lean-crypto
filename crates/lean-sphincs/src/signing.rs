@@ -4,10 +4,10 @@ use crate::{
     Message, Node, PublicKey, Signature, fors,
     hash::{HashContext, message_digest, truncate},
     params::{
-        CONTEXT, FORS_BYTES, FORS_DIGEST_BYTES, LAYER_HEIGHTS, MAX_TREE_HEIGHT, NODE_BYTES,
-        SEED_TAG, WOTS_BYTES,
+        CONTEXT, FORS_BYTES, KEPT_HEIGHT, LAYER_HEIGHTS, MAX_TREE_HEIGHT, NODE_BYTES, SEED_TAG,
+        WOTS_BYTES, digest_index,
     },
-    tree::{TopTree, build_xmss},
+    tree::{TopTree, build_xmss, top_root},
     wots,
 };
 use alloy_primitives::{B256, keccak256_uncached};
@@ -15,9 +15,11 @@ use core::fmt;
 
 const COUNTER_LIMIT: u64 = 1 << 32;
 
-/// A signing operation could not find an admissible WOTS+C encoding.
+/// A signing operation exhausted a bounded search.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SignError {
+    /// No randomizer selected a kept top-tree leaf within the attempt limit.
+    RandomizerExhausted,
     /// All 32-bit counters were exhausted for the given hypertree layer.
     CounterExhausted {
         /// Layer index, counted from the bottom (0, 1 or 2).
@@ -28,6 +30,7 @@ pub enum SignError {
 impl fmt::Display for SignError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RandomizerExhausted => f.write_str("no randomizer selects a kept top-tree leaf"),
             Self::CounterExhausted { layer } => {
                 write!(f, "no admissible WOTS+C counter for layer {layer}")
             }
@@ -48,13 +51,8 @@ pub fn key_gen(secret_seed: &B256) -> PublicKey {
     let mut address = HashContext::new(&public_key);
     address.set_tree(2, 0);
     let mut path = [];
-    let root = build_xmss(
-        &mut address,
-        secret_seed,
-        MAX_TREE_HEIGHT as u32,
-        0,
-        &mut path,
-    );
+    let root = build_xmss(&mut address, secret_seed, KEPT_HEIGHT as u32, 0, &mut path);
+    let (root, _) = top_root(&mut address, secret_seed, root);
     public_key[NODE_BYTES..].copy_from_slice(root.as_slice());
     public_key
 }
@@ -62,14 +60,15 @@ pub fn key_gen(secret_seed: &B256) -> PublicKey {
 /// Signs an exact 36-byte message using a secret seed.
 ///
 /// Signing is deterministic. The caller supplies the signing domain and must
-/// limit each seed to at most `2^30` signed messages, including attestations.
+/// limit each seed to at most `340,000` distinct messages, including attestations.
 /// This function does not track that budget or generate randomness. The top tree
 /// is built once and reused for its root and authentication path. Its cache
 /// occupies approximately 36 KiB of stack memory; no heap allocation is needed.
 ///
 /// # Errors
 ///
-/// Returns [`SignError::CounterExhausted`] if all 32-bit encoding counters for a
+/// Returns [`SignError::RandomizerExhausted`] if the randomizer search is exhausted,
+/// or [`SignError::CounterExhausted`] if all 32-bit encoding counters for a
 /// layer are exhausted. No partial signature is returned.
 pub fn sign(secret_seed: &B256, message: &Message) -> Result<Signature, SignError> {
     sign_with_limit(secret_seed, message, COUNTER_LIMIT)
@@ -78,7 +77,7 @@ pub fn sign(secret_seed: &B256, message: &Message) -> Result<Signature, SignErro
 fn expand_key(seed: &B256) -> (Node, B256) {
     let mut prefix = PublicKey::ZERO;
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
-    prefix[NODE_BYTES - 1] = MAX_TREE_HEIGHT as u8;
+    prefix[NODE_BYTES - 1] = KEPT_HEIGHT as u8;
     let mut address = HashContext::new(&prefix);
     address.set_domain(9, 0);
     let mut secrets = address.secrets(seed);
@@ -96,6 +95,38 @@ fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
     truncate(keccak256_uncached(input))
 }
 
+// Increment the 144-bit randomizer as a big-endian integer, wrapping at zero.
+fn next_randomizer(mut rho: Node) -> Node {
+    let mut i = NODE_BYTES;
+    while i > 0 {
+        i -= 1;
+        rho[i] = rho[i].wrapping_add(1);
+        if rho[i] != 0 {
+            return rho;
+        }
+    }
+    rho
+}
+
+fn find_randomizer(
+    public_key: &PublicKey,
+    message: &Message,
+    mut rho: Node,
+    limit: u64,
+) -> Option<(Node, [u8; crate::params::DIGEST_BYTES], u64)> {
+    let mut attempt = 0;
+    while attempt < limit {
+        let digest = message_digest(public_key, message, &rho.0);
+        let index = digest_index(&digest);
+        if index >> (LAYER_HEIGHTS[0] + LAYER_HEIGHTS[1] + KEPT_HEIGHT as u32) == 0 {
+            return Some((rho, digest, index));
+        }
+        rho = next_randomizer(rho);
+        attempt += 1;
+    }
+    None
+}
+
 fn sign_with_limit(
     seed: &B256,
     message: &Message,
@@ -108,23 +139,19 @@ fn sign_with_limit(
     let top = TopTree::new(&mut address, seed);
     public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
 
-    let rho = randomizer(&sk_prf, &pk_seed, message);
-    let digest = message_digest(&public_key, message, &rho.0);
-    let tree_index = u32::from_be_bytes([
-        0,
-        digest[FORS_DIGEST_BYTES],
-        digest[FORS_DIGEST_BYTES + 1],
-        digest[FORS_DIGEST_BYTES + 2],
-    ]) & ((1 << 18) - 1);
-    let mut index = u64::from((tree_index << 8) | u32::from(digest[FORS_DIGEST_BYTES + 3]));
+    let initial = randomizer(&sk_prf, &pk_seed, message);
+    let (rho, digest, mut index) = find_randomizer(&public_key, message, initial, counter_limit)
+        .ok_or(SignError::RandomizerExhausted)?;
+    let mut tree_index = index;
+    let bottom_leaf = crate::params::take_layer(&mut tree_index, LAYER_HEIGHTS[0]);
     let mut serialized = Signature::ZERO;
     serialized[..NODE_BYTES].copy_from_slice(rho.as_slice());
-    address.set_tree(0, u64::from(tree_index));
+    address.set_tree(0, tree_index);
     let mut node = fors::sign(
         &mut address,
         seed,
         &digest,
-        u32::from(digest[FORS_DIGEST_BYTES + 3]),
+        bottom_leaf,
         &mut serialized[NODE_BYTES..NODE_BYTES + FORS_BYTES],
     );
     let mut offset = NODE_BYTES + FORS_BYTES;
@@ -168,10 +195,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exhausted_counter_budget_returns_an_error() {
+    fn exhausted_randomizer_budget_returns_an_error() {
         assert_eq!(
             sign_with_limit(&B256::ZERO, &Message::ZERO, 0),
-            Err(SignError::CounterExhausted { layer: 0 })
+            Err(SignError::RandomizerExhausted)
         );
     }
 }

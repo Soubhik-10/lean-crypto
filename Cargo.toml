@@ -11,7 +11,7 @@ repository = "https://github.com/Soubhik-10/lean-crypto"
 
 [workspace.dependencies]
 lean-sphincs = { path = "crates/lean-sphincs", version = "0.1.0", default-features = false }
-lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "f0e952ad405402a2b092b39ba744c1efa8481ded", default-features = false }
+lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365", default-features = false }
 alloy-primitives = { version = "1.7.3", default-features = false }
 wide = { version = "0.7.33", default-features = false }
 sha3 = { version = "0.11.0", default-features = false }

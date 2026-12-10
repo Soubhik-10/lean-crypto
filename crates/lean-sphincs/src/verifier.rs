@@ -4,7 +4,7 @@ use crate::{
     Message, Node, PublicKey,
     fors::recover_fors,
     hash::{HashContext, message_digest},
-    params::{FORS_DIGEST_BYTES, LAYER_HEIGHTS},
+    params::{LAYER_HEIGHTS, digest_index},
     signature::Reader,
     tree::climb,
     wots::recover_wots,
@@ -20,17 +20,11 @@ pub(super) fn recover_root(
 ) -> Option<Node> {
     let mut reader = Reader::new(bytes);
     let digest = message_digest(public_key, message, reader.take()?);
-    // FIPS 205 Algorithm 19 discards the six unused high bits of the tree field.
-    let tree = u32::from_be_bytes([
-        0,
-        digest[FORS_DIGEST_BYTES],
-        digest[FORS_DIGEST_BYTES + 1],
-        digest[FORS_DIGEST_BYTES + 2],
-    ]) & ((1 << 18) - 1);
-    let leaf = u32::from(digest[FORS_DIGEST_BYTES + 3]);
-    let mut index = u64::from((tree << 8) | leaf);
+    let mut index = digest_index(&digest);
+    let mut bottom_tree = index;
+    let leaf = crate::params::take_layer(&mut bottom_tree, LAYER_HEIGHTS[0]);
     let mut address = HashContext::new(public_key);
-    address.set_tree(0, u64::from(tree));
+    address.set_tree(0, bottom_tree);
     let mut node = recover_fors(&mut address, &mut reader, &digest, leaf)?;
 
     // Keep the three fallible layer calls outside a loop so the Rust-to-Lean

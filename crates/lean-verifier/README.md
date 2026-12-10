@@ -1,7 +1,7 @@
 # lean-verifier
 
-Independent native verification of leanVM's `bindings-v0.23.0-beta.2` aggregate
-format, pinned to `f0e952ad405402a2b092b39ba744c1efa8481ded`. The crate uses
+Independent native verification of leanVM's `bindings-v0.23.0-beta.3` aggregate
+format, pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The crate uses
 `no_std` with `alloc`; its sole runtime dependency is Alloy primitives. The
 reference compiler and prover are development dependencies.
 
@@ -45,7 +45,5 @@ reference. Historical wire theorems for the replaced transport do not certify
 this encoding; the current mathematical model and kernel checks are separate
 from a source-refinement proof of this port.
 
-The VM proof job uses the upstream proof port at
-`eb5b5e0769f98e7a8f5523c9d238cf7096fe333a`. It checks that the mathematical
-statement, guest source, guest compiler and native verifier match the release
-before generating the guest with the release's Rust code.
+The VM proof job exports the guest constants and kernel-checks the end theorems
+from the same pinned beta.3 checkout.

@@ -6,7 +6,7 @@ pub fn public_types(
     seed: B256,
     key: FixedBytes<36>,
     message: FixedBytes<36>,
-    signature: FixedBytes<9930>,
+    signature: FixedBytes<5646>,
 ) {
     let _: lean_sphincs::B256 = seed;
     let _: lean_aggregation::B256 = seed;

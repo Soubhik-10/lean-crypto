@@ -1,8 +1,8 @@
 # lean-sphincs
 
 Allocation-free, `no_std` key generation, deterministic signing and verification
-for [leanVM bindings-v0.23.0-beta.2](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.2),
-pinned to `f0e952ad405402a2b092b39ba744c1efa8481ded`.
+for [leanVM bindings-v0.23.0-beta.3](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
+pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The standard signing profile follows the [canonical leanSPHINCS specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean).
 
 ```rust
 use lean_sphincs::{B256, Message, SignError, key_gen, sign, verify};
@@ -16,7 +16,7 @@ fn round_trip(seed: &B256, message: &Message) -> Result<(), SignError> {
 ```
 
 The caller supplies a uniformly random 32-byte seed, keeps it secret and tracks
-the lifetime signing budget. Messages are exactly 36 bytes; transaction hashing
+the lifetime budget of 340,000 distinct messages per key. Messages are exactly 36 bytes; transaction hashing
 and integration-specific encoding are the caller's responsibility. Padding an
 existing 32-byte digest is not an agreed protocol mapping.
 
@@ -24,20 +24,20 @@ existing 32-byte digest is not an agreed protocol mapping.
 | --- | --- |
 | Public key | 36 bytes: `PK.seed[18] || PK.root[18]` |
 | Message | 36 bytes |
-| Signature | 9,930 bytes |
+| Signature | 5,646 bytes |
 | Tree/chain hash | Keccak-256 truncated to 18 bytes |
-| Secret derivation | SHAKE256, one stream per WOTS key or FORS tree |
-| FORS | 28 trees of height 10 |
-| WOTS+C | 72 base-4 chains; target sum 142 |
-| Hypertree | Heights 8, 8, 10, bottom first |
-| Valid verification | 596 Keccak permutations |
+| Secret derivation | SHAKE256, separate streams for key expansion, WOTS keys, FORS trees and top-tree surrogates |
+| FORS | 16 trees of height 10 |
+| WOTS+C | 36 base-16 chains, target sum 340 |
+| Hypertree | Heights 5, 5, 18, bottom first. The key keeps 1,024 top-tree leaves |
+| Valid verification | 812 Keccak-256 calls, 829 permutations |
 
 The old 128-bit keys, messages and signatures are replaced outright. This crate
 implements an experimental SLH-DSA variant, rather than a standard FIPS 205
 parameter set.
 
 Verification streams signature fields and batches independent hashes on SSE2
-or AVX2. AVX2 handles the final eight chains of the 72-chain WOTS key explicitly.
+or AVX2.
 Signing caches about 36 KiB of public top-tree nodes on the stack. Secret
 derivation uses SHAKE256 independently of Alloy's optional global Keccak cache.
 `asm-keccak` selects Alloy's assembly backend for Keccak hashing.
@@ -55,12 +55,6 @@ cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 ```
 
-The maintained mathematical specification is now leanVM's
-[`Statement/LeanSphincs.lean`](https://github.com/leanEthereum/leanVM/blob/f0e952ad405402a2b092b39ba744c1efa8481ded/formal/Statement/LeanSphincs.lean).
-EthLib removed its older SPHINCS formalization. The selected Lean algorithm
-proofs and executable-model comparisons are described in
-[the current formal gate](../../formal/Current/README.md).
-The earlier complete Rust-source refinement certificate concerns the old source;
-it does not certify the new SHAKE derivation, compressed addresses or SIMD tails.
-Finite conformance tests do not establish all-input Rust-source equivalence or
-transfer the upstream security theorem to this implementation.
+The [canonical Lean specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
+defines the scheme. The [verification guide](../../formal/Current/README.md)
+tracks the beta.3 comparisons and the pending all-input source certificate.

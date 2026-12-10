@@ -7,8 +7,8 @@ publish = false
 
 [dependencies]
 lean-sphincs = { path = "../../crates/lean-sphincs" }
-reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "f0e952ad405402a2b092b39ba744c1efa8481ded" }
-reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "f0e952ad405402a2b092b39ba744c1efa8481ded" }
+reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 alloy-primitives = { version = "1.7.3", default-features = false }
 evm2 = { git = "https://github.com/alloy-rs/evm2", rev = "e681662b6d9ec59edafd112f7c8d64f49f1e6dd1", default-features = false, features = ["std"] }
 secp256k1 = { version = "0.33.1", features = ["recovery"] }

@@ -88,7 +88,7 @@ fn claim_digest(key: &PublicKey, message: &Message, xmss: bool) -> alloy_primiti
         (
             &key[..18],
             &key[18..],
-            b"leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142",
+            b"leanSPHINCS:n18:h5.5.18:k16a10w16v36T340",
             [2, 4, 6, 12, 14, 16],
         )
     };

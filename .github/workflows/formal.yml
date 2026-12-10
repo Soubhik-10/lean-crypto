@@ -52,6 +52,7 @@ jobs:
       - name: Check the toolchain pin and forbid proof escapes
         run: |
           reference=formal/.cache/leanVM/formal
+          python3 -I scripts/check_sphincs_spec.py formal/.cache/leanVM
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -88,12 +89,12 @@ jobs:
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          python3 -I ../lake-build.py . Sphincs FORS FORS.Axioms Implementation Implementation.Axioms native-kat implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
+          python3 -I ../lake-build.py . Sphincs LeanSphincs LeanSphincs.Axioms Implementation Implementation.Axioms native-kat implementation-kat 2>&1 | tee "$RUNNER_TEMP/lean-build.log"
       - name: Check the end theorems' axiom footprint
         working-directory: formal/.cache/leanVM/formal/lean_sphincs
         run: |
           set -o pipefail
-          theorems='Sphincs.leanSphincsStronglyUnforgeable FORS.Lifetimes.h26_layered_adversary FORS.h26_layered'
+          theorems='Sphincs.leanSphincsStronglyUnforgeable Sphincs.leanSphincsStronglyUnforgeableVcv'
           { echo 'import Sphincs'; for theorem in $theorems; do echo "#print axioms $theorem"; done; } > "$RUNNER_TEMP/axioms.lean"
           lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
           for theorem in $theorems; do
@@ -230,8 +231,8 @@ jobs:
           ref: ${{ steps.reference.outputs.revision }}
           path: formal/.cache/verifier-reference
           persist-credentials: false
-      - name: Prepare verified upstream VM proof sources
-        run: python3 -I scripts/check_verifier_reference.py formal/.cache/verifier-reference --prepare-proofs
+      - name: Verify the release's native code and proof toolchain
+        run: python3 -I scripts/check_verifier_reference.py formal/.cache/verifier-reference
       - name: Export the pinned guest constants required by the VM model
         run: |
           rustup toolchain install 1.97.1 --profile minimal
@@ -344,7 +345,7 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal
           grep -qw avx2 /proc/cpuinfo
           chmod +x formal/.cache/verifier-models/*
-          python3 -I scripts/check_verifier_reference.py formal/.cache/verifier-reference --prepare-proofs
+          python3 -I scripts/check_verifier_reference.py formal/.cache/verifier-reference
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: verifier-${{ matrix.backend.name }}

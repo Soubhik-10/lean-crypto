@@ -49,7 +49,7 @@ pub fn check_mutated_fixture(data: &[u8]) -> Result<bool, Failure> {
                 }
             }
             5 => {
-                let at = [5562, 7006, 8450][position % 3];
+                let at = [3186, 3928, 4670][position % 3];
                 if let Some(counter) = signature.get_mut(at..at + 4) {
                     counter.copy_from_slice(&[edit[1], edit[2], value, value]);
                 }

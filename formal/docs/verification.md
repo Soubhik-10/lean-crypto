@@ -1,8 +1,8 @@
 # SPHINCS source verification
 
 **Historical scope:** this certificate describes the old 128-bit source.
-It does not certify the current source. See [the current verification status](../Current/README.md)
-for the 144-bit mathematical statement, checked algorithm proofs and finite tests.
+See the [current verification guide](../Current/README.md) for the 144-bit
+mathematical statement, source proofs, dependency audit and conformance tests.
 
 This guide explains the correctness claim for `crates/lean-sphincs`, how it is
 proved, and how to check the evidence. The scope is the SPHINCS crate. The

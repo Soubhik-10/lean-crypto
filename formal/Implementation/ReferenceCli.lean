@@ -35,9 +35,6 @@ def field (lines : List String) (name : String) : Option String := do
 
 def expected (lines : List String) : Option String := field lines "output"
 
-def bitVecOf (n : Nat) (bytes : List UInt8) : Option (BitVec (8 * n)) :=
-  if bytes.length = n then some (ofLittleEndianBytes n bytes) else none
-
 def vectorOf (n : Nat) (bytes : List UInt8) : Option (Vector UInt8 n) :=
   if h : bytes.length = n then some ⟨bytes.toArray, by simpa using h⟩ else none
 
@@ -49,26 +46,23 @@ def secretKeyOf (bytes : List UInt8) : Option Sphincs.SecretKey :=
 
 def messageOf (bytes : List UInt8) : Option Message := (vectorOf 36 bytes).map .mk
 
-def signatureOf (bytes : List UInt8) : Option Sphincs.Signature :=
-  (vectorOf Sphincs.signatureByteCount bytes).map .mk
-
 def runPublic (kind : String) (lines : List String) : Option String := do
   let raw (name : String) := (field lines name).bind hexBytes
   match kind with
   | "key_gen" =>
     let seed ← (← raw "seed") |> secretKeyOf
-    let key := (Sphincs.KeyGenerationAndSigning.keygen (m := StateM Unit) keccak seed).run' ()
-    return hexOf key.bytes.toList
+    let key := (Sphincs.keygen (m := StateM Unit) keccak seed).run' ()
+    return hexOf key.1.bytes.toList
   | "sign" =>
     let seed ← (← raw "seed") |> secretKeyOf
     let message ← (← raw "message") |> messageOf
-    let signature ← (Sphincs.KeyGenerationAndSigning.sign (m := StateM Unit) keccak seed message).run' ()
+    let signature ← (Sphincs.sign (m := StateM Unit) keccak seed message).run' ()
     return hexOf signature.bytes.toList
   | "verify" =>
     let key ← (← raw "public_key") |> publicKeyOf
     let message ← (← raw "message") |> messageOf
-    let signature ← (← raw "signature") |> signatureOf
-    return toString ((Sphincs.Verification.verify (m := StateM Unit) keccak key message signature).run' ())
+    let signature ← raw "signature"
+    return toString ((Sphincs.verifyBytes (m := StateM Unit) keccak key.bytes.toList message.bytes.toList signature).run' ())
   | _ => none
 
 def compareDirectory (directory : System.FilePath) (kinds : List String)

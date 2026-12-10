@@ -1,7 +1,7 @@
 # Pinned 144-bit conformance data
 
 Copied unchanged from `leanEthereum/leanVM` at
-`f0e952ad405402a2b092b39ba744c1efa8481ded`, directory
+`c61a17c4349fc810cb3715cf6d7ae71a871da365`, directory
 `crates/lean_sphincs/tests/lean_sphincs`.
 The upstream source is dual-licensed MIT/Apache-2.0; see its repository licenses.
 

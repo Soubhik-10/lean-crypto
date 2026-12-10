@@ -1,7 +1,7 @@
 # lean-aggregation
 
-leanSPHINCS aggregation using leanVM's `bindings-v0.23.0-beta.2` backend at
-`f0e952ad405402a2b092b39ba744c1efa8481ded`. Claims use 36-byte public keys and
+leanSPHINCS aggregation using leanVM's `bindings-v0.23.0-beta.3` backend at
+`c61a17c4349fc810cb3715cf6d7ae71a871da365`. Claims use 36-byte public keys and
 messages. The old signature and aggregate encodings are replaced directly.
 
 `Claims` sorts and deduplicates `(PublicKey, Message)` pairs in reference order.

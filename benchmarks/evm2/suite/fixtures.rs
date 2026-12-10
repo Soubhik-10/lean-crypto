@@ -61,7 +61,7 @@ impl Fixtures {
         let mut late = first.signature;
         *late.last_mut().unwrap() ^= 1;
         let mut counter = first.signature;
-        counter[5562] ^= 1;
+        counter[3186] ^= 1;
         let mut fors = first.signature;
         fors[18] ^= 1;
         let mut wrong_key = first.key;
@@ -77,7 +77,11 @@ impl Fixtures {
             (&wrong_key, &first.message, first.signature.as_slice()),
             (&first.key, &wrong_message, first.signature.as_slice()),
             (&first.key, &first.message, &overlong),
-            (&first.key, &first.message, &first.signature[..9929]),
+            (
+                &first.key,
+                &first.message,
+                &first.signature[..first.signature.len() - 1],
+            ),
             (&first.key, &first.message, &[]),
         ] {
             assert!(!verify(key, message, signature));

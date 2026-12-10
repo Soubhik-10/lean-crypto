@@ -125,9 +125,12 @@ jobs:
           sparse-checkout: |
             formal/Statement
             formal/common/Common
+            formal/lean_sphincs/LeanSphincs/Scheme
+            formal/lean_sphincs/LeanSphincs/Model
           persist-credentials: false
       - name: Build the pinned reference and observable standard-library models
         run: |
+          python3 -I scripts/check_sphincs_spec.py formal/.cache/leanVM
           (cd formal/.cache/leanVM/formal/Statement && lake build +Statement.LeanSphincs +Statement.Fast.Keccak)
           python3 -I scripts/prepare_batching.py
           (cd formal && lake build Batching +EthLib.Cryptography.Sphincs.Serialization)

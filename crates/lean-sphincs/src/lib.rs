@@ -1,8 +1,8 @@
-//! Key generation, signing and verification for leanVM's `bindings-v0.23.0-beta.2`
-//! leanSPHINCS configuration at `f0e952ad405402a2b092b39ba744c1efa8481ded`.
+//! Key generation, signing and verification for leanVM's `bindings-v0.23.0-beta.3`
+//! leanSPHINCS configuration at `c61a17c4349fc810cb3715cf6d7ae71a871da365`.
 //!
 //! This is the Keccak-256 / WOTS+C / FORS configuration with a three-layer
-//! hypertree of heights 8, 8 and 10. It is a variant of SLH-DSA, not a verifier
+//! hypertree of heights 5, 5 and 18. It is a variant of SLH-DSA, not a verifier
 //! for the standardized FIPS 205 parameter sets.
 //!
 //! Public keys and messages are 36-byte Alloy values. Secret seeds remain [`B256`]. Signatures are
@@ -36,7 +36,7 @@ pub const PUBLIC_KEY_BYTES: usize = 36;
 pub const MESSAGE_BYTES: usize = 36;
 
 /// Size of a complete serialized signature.
-pub const SIGNATURE_BYTES: usize = 9930;
+pub const SIGNATURE_BYTES: usize = 5646;
 
 /// A public key, encoded as the 18-byte `PK.seed` followed by the 18-byte `PK.root`.
 pub type PublicKey = alloy_primitives::FixedBytes<PUBLIC_KEY_BYTES>;

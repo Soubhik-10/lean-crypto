@@ -1,15 +1,14 @@
 {
   "repository": "https://github.com/leanEthereum/leanVM",
-  "revision": "f0e952ad405402a2b092b39ba744c1efa8481ded",
-  "proof_revision": "eb5b5e0769f98e7a8f5523c9d238cf7096fe333a",
+  "revision": "c61a17c4349fc810cb3715cf6d7ae71a871da365",
   "files": {
     "crates/verifier/src/bus.rs": "167c091bb12e595c76df61cb4500369de59fd8f543a376aedf287d4dc39e419a",
     "crates/verifier/src/bytecode.rs": "6815878a8de18f5607777c39dcc1bdb4e8fddbb7a13816bf1415c098dceb5110",
     "crates/verifier/src/da.rs": "b994410030229e05ffa540a011815171a561ee8e6cbd518693f6aa99bb7a3c40",
     "crates/verifier/src/field.rs": "04599d3e4c5cf005029c6b3f3e7ce206a55e969771989b9279bd7dac2da10710",
     "crates/verifier/src/hash.rs": "9745b7a27cf76a34fdb4968ed023418b7e1125f27b40b5c2a10fdc2cfef06be0",
-    "crates/verifier/src/keccak.rs": "c8592b81a780f131a90142b2a857ce23bcbb05ea8a7b41e272802241f3d09caa",
-    "crates/verifier/src/layout.rs": "ab109a42051fcb868dc5b62d07721855b4289ea4856d19135fa86feedf149d9b",
+    "crates/verifier/src/keccak.rs": "7860a871c0faaad9c87641e9a834d4caaf5f0cac5c1f85bf63fc58f7cf41efe6",
+    "crates/verifier/src/layout.rs": "445d4a5664cb60074792fc50ada8913b7e17a57f0b008b5dcd84dac19a9e3689",
     "crates/verifier/src/lib.rs": "ce87e90a960aaae00924758a4a9fce46e37a2eaa983e46546ec68ff1c99b1aed",
     "crates/verifier/src/merkle.rs": "4e18bf29586155d267eb47c821298a28c981bbab963eab41749b5876796e1a77",
     "crates/verifier/src/multilinear.rs": "f0ab71e18ac5f6c82ca27ae74515d74f4a6ac03261de81f9f197f964e7db29e8",
@@ -18,7 +17,8 @@
     "crates/verifier/src/whir.rs": "accd0511a819fb32db55d2bbe837a2574b60d1305fa8fec12488a03c7378305c",
     "crates/aggregation/src/proof.rs": "b6e37e666a65c8d6a97cc60591eb2afd2e613eb2f8ace16f5b2a910c9196a4e8",
     "crates/aggregation/src/deferred.rs": "faba6707cc6965860ad7b80dbfb91c2df1a199268c350d60112330ccfd7d9b9c",
-    "crates/aggregation/src/statement.rs": "581952cb7346c1c836315dc13ced964011e2df026c4b597de2b0deb97317e4ff",
-    "crates/aggregation/src/guest.rs": "86496e1bb3726e37b38cb23dcf45cacad6dbe358502b9138fb5299813d074eac"
+    "crates/aggregation/src/statement.rs": "65d9939e621ed77c87c4c489266b04f9395b7d0f2f8963fcfcd053fcfcb88dd2",
+    "crates/aggregation/src/guest.rs": "86496e1bb3726e37b38cb23dcf45cacad6dbe358502b9138fb5299813d074eac",
+    "crates/aggregation/src/cells.rs": "b9ccc173c7d3069d5de889c1fb0be0236e95ce7717c6599aebdfe18d553cfcea"
   }
 }

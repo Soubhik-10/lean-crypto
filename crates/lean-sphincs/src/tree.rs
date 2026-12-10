@@ -3,7 +3,7 @@
 use crate::{
     Node,
     hash::{HashContext, SecretReader},
-    params::{LAYER_HEIGHTS, MAX_TREE_HEIGHT},
+    params::{KEPT_HEIGHT, LAYER_HEIGHTS, MAX_TREE_HEIGHT},
     signature::Reader,
     wots,
 };
@@ -28,7 +28,7 @@ pub(crate) fn climb(
 
 const HYPERTREE: u32 = 2;
 const FORS_TREE: u32 = 3;
-const TOP_LEAVES: usize = 1 << MAX_TREE_HEIGHT;
+const TOP_LEAVES: usize = 1 << KEPT_HEIGHT;
 
 #[expect(
     clippy::large_enum_variant,
@@ -156,10 +156,31 @@ pub(crate) fn build_xmss(
     build_tree(address, seed, TreeKind::Xmss, height, target, path).0
 }
 
+// Above the kept subtree, the leftmost branch uses SHAKE-derived right siblings.
+pub(crate) fn top_root(
+    address: &mut HashContext,
+    seed: &B256,
+    mut root: Node,
+) -> (Node, [Node; MAX_TREE_HEIGHT - KEPT_HEIGHT]) {
+    address.set_domain(8, 0);
+    let mut reader = address.secrets(seed);
+    let mut surrogates = [Node::ZERO; MAX_TREE_HEIGHT - KEPT_HEIGHT];
+    address.set_domain(HYPERTREE, 0);
+    let mut i = 0;
+    while i < surrogates.len() {
+        surrogates[i] = Node::new(reader.take());
+        address.set_position((KEPT_HEIGHT + i + 1) as u32, 0);
+        root = address.hash_parent(&root, &surrogates[i].0, false);
+        i += 1;
+    }
+    (root, surrogates)
+}
+
 // Public nodes only. Retaining every level lets signing select a path after H_msg
 // derives the leaf index from the public root.
 pub(crate) struct TopTree {
     nodes: [Node; 2 * TOP_LEAVES],
+    surrogates: [Node; MAX_TREE_HEIGHT - KEPT_HEIGHT],
 }
 
 impl TopTree {
@@ -173,7 +194,7 @@ impl TopTree {
         }
         let mut width = TOP_LEAVES / 2;
         let mut height = 0;
-        while height < MAX_TREE_HEIGHT {
+        while height < KEPT_HEIGHT {
             height += 1;
             let mut index = 0;
             while index < width {
@@ -185,7 +206,9 @@ impl TopTree {
             }
             width >>= 1;
         }
-        Self { nodes }
+        let (root, surrogates) = top_root(address, seed, nodes[1]);
+        nodes[1] = root;
+        Self { nodes, surrogates }
     }
 
     pub(crate) fn root(&self) -> Node {
@@ -193,6 +216,12 @@ impl TopTree {
     }
 
     pub(crate) fn path(&self, leaf: u32) -> [Node; MAX_TREE_HEIGHT] {
-        core::array::from_fn(|level| self.nodes[((TOP_LEAVES + leaf as usize) >> level) ^ 1])
+        core::array::from_fn(|level| {
+            if level < KEPT_HEIGHT {
+                self.nodes[((TOP_LEAVES + leaf as usize) >> level) ^ 1]
+            } else {
+                self.surrogates[level - KEPT_HEIGHT]
+            }
+        })
     }
 }

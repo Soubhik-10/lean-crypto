@@ -45,7 +45,7 @@ fn every_valid_fixture_reaches_both_verifiers() {
 fn structured_edits_reach_each_signature_region() {
     for selector in 0..fixtures().len() as u8 {
         for position in [
-            0u16, 17, 18, 5561, 5562, 5566, 6862, 7006, 7010, 8306, 8450, 8454, 9750, 9929,
+            0u16, 17, 18, 3185, 3186, 3190, 3838, 3928, 3932, 4580, 4670, 4674, 5322, 5645,
         ] {
             let [low, high] = position.to_le_bytes();
             assert!(!check_mutated_fixture(&[selector, 0, low, high, 1]).unwrap());

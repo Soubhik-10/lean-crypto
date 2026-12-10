@@ -86,20 +86,20 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     // Every major field is tested on every generated valid signature.
     let n = index as usize;
     let bit = 1u8 << (index % 8);
-    let fors_tree = n % 28;
+    let fors_tree = n % 16;
     let offsets = [
         n % 18,
         18 + fors_tree * 198 + n % 18,
         18 + fors_tree * 198 + 18 + (n % 10) * 18 + n % 18,
-        5562 + n % 4,
-        5566 + n % 1296,
-        6862 + n % 144,
-        7006 + n % 4,
-        7010 + n % 1296,
-        8306 + n % 144,
-        8450 + n % 4,
-        8454 + n % 1296,
-        9750 + n % 180,
+        3186 + n % 4,
+        3190 + n % 648,
+        3838 + n % 90,
+        3928 + n % 4,
+        3932 + n % 648,
+        4580 + n % 90,
+        4670 + n % 4,
+        4674 + n % 648,
+        5322 + n % 324,
     ];
     let mut mutated = signature;
     for offset in offsets {
@@ -148,7 +148,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.negative_cases += 1;
         stats.verification_checks += 2;
     }
-    for length in [0, 17, 18, 5561, 5562, 7005, 7006, 8449, 8450, 9929] {
+    for length in [0, 17, 18, 3185, 3186, 3927, 3928, 4669, 4670, 5645] {
         check_verification(
             &key,
             &message,

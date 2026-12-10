@@ -169,20 +169,14 @@ pub(crate) fn message_digest(
     message: &Message,
     randomizer: &[u8; NODE_BYTES],
 ) -> [u8; DIGEST_BYTES] {
-    let mut input = [0; 3 * NODE_BYTES + 2 + CONTEXT.len() + crate::MESSAGE_BYTES + 1];
+    let mut input = [0; 3 * NODE_BYTES + 2 + CONTEXT.len() + crate::MESSAGE_BYTES];
     input[..NODE_BYTES].copy_from_slice(randomizer);
     input[NODE_BYTES..3 * NODE_BYTES].copy_from_slice(public_key.as_slice());
     input[3 * NODE_BYTES + 1] = CONTEXT.len() as u8;
     input[3 * NODE_BYTES + 2..3 * NODE_BYTES + 2 + CONTEXT.len()].copy_from_slice(CONTEXT);
     let message_start = 3 * NODE_BYTES + 2 + CONTEXT.len();
     input[message_start..message_start + crate::MESSAGE_BYTES].copy_from_slice(message.as_slice());
-    let first = keccak256_uncached(&input[..input.len() - 1]);
-    input[message_start + crate::MESSAGE_BYTES] = 1;
-    let second = keccak256_uncached(input);
-    let mut digest = [0; DIGEST_BYTES];
-    digest[..32].copy_from_slice(first.as_slice());
-    digest[32..].copy_from_slice(&second[..DIGEST_BYTES - 32]);
-    digest
+    keccak256_uncached(input).0
 }
 
 pub(crate) struct SecretReader(sha3::Shake256Reader);

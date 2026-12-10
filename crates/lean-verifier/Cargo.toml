@@ -17,8 +17,8 @@ alloy-primitives.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 lean_vm.workspace = true
-reference-aggregation = { package = "aggregation", git = "https://github.com/leanEthereum/leanVM", rev = "f0e952ad405402a2b092b39ba744c1efa8481ded" }
-reference-verifier = { package = "verifier", git = "https://github.com/leanEthereum/leanVM", rev = "f0e952ad405402a2b092b39ba744c1efa8481ded" }
+reference-aggregation = { package = "aggregation", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-verifier = { package = "verifier", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 lean-sphincs.workspace = true
 
 [features]

@@ -1,4 +1,4 @@
-//! Differential checks against the immutable bindings-v0.23.0-beta.2 reference.
+//! Differential checks against the immutable bindings-v0.23.0-beta.3 reference.
 
 use lean_sphincs::{B256, Message, PublicKey, SIGNATURE_BYTES, key_gen, sign, verify};
 
@@ -26,9 +26,9 @@ fn matches_reference_keys_signatures_and_rejections() {
             &expected_signature,
         ));
 
-        // Exercise every serialized region, including the final eight WOTS chains.
+        // Exercise every serialized region, including the partial final WOTS window.
         for offset in [
-            0, 18, 215, 5543, 5562, 5566, 6844, 7006, 8290, 8486, 9750, 9929,
+            0, 18, 215, 3185, 3186, 3190, 3837, 3928, 4580, 4670, 5322, 5645,
         ] {
             let mut mutated = expected;
             mutated[offset] ^= 1;

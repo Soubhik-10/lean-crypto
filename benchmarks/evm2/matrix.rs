@@ -354,7 +354,7 @@ fn cases<'a>(fixtures: &'a Fixtures, options: &Options) -> Vec<Case<'a>> {
                 "truncated",
                 &first.key,
                 &first.message,
-                &first.signature[..9929],
+                &first.signature[..first.signature.len() - 1],
             ),
             (
                 "overlong",
