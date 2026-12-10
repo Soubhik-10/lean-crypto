@@ -20,8 +20,7 @@ def runCase (kind : String) (lines : List String) : Option String := do
   | "codeword" =>
     let code ← sized "code" 18
     let ds := digitsOfHash (code ++ List.replicate 14 0)
-    guard (ds.sum == targetSum)
-    return hexOf (ds.map Nat.toUInt8)
+    return if ds.sum == targetSum then hexOf (ds.map Nat.toUInt8) else "null"
   | "digest" =>
     let pk ← sized "public_key" 36
     let message ← sized "message" 36
@@ -37,12 +36,12 @@ def runCase (kind : String) (lines : List String) : Option String := do
     guard (l < 3 && t < 2^28 && e < 2^topHeight)
     if kind == "wots" then
       let sig ← sized "signature" (4 + chainCount * valueBytes)
-      return hexOf (← wotsPublicKeyFromSignature (m := Id) π P l t e message sig)
+      return ((wotsPublicKeyFromSignature (m := Id) π P l t e message sig).map hexOf).getD "null"
     else
       let seed ← sized "seed" 32
       let limit ← nat "limit"
       guard (limit ≤ attemptLimit)
-      return hexOf (← wotsSignWithLimit π P seed l t e message limit)
+      return ((wotsSignWithLimit π P seed l t e message limit).map hexOf).getD "null"
   | "fors" =>
     let pk ← sized "public_key" 36
     let d ← sized "digest" 32

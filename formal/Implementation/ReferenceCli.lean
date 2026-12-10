@@ -33,7 +33,8 @@ def field (lines : List String) (name : String) : Option String := do
   let value := (line.drop (name.length + 3)).toString
   if value.endsWith "'" then some (value.dropEnd 1).toString else none
 
-def expected (lines : List String) : Option String := field lines "output"
+def expected (lines : List String) : Option String :=
+  if lines.contains "output: null" then some "null" else field lines "output"
 
 def vectorOf (n : Nat) (bytes : List UInt8) : Option (Vector UInt8 n) :=
   if h : bytes.length = n then some ⟨bytes.toArray, by simpa using h⟩ else none
@@ -78,9 +79,9 @@ def compareDirectory (directory : System.FilePath) (kinds : List String)
       IO.eprintln s!"empty corpus directory: {kind}"
       return 2
     for case in cases do
-      let lines := (← IO.FS.readFile (case / "data.yaml")).splitOn "\n"
+      let lines := ((← IO.FS.readFile (case / "data.yaml")).replace "\r\n" "\n").splitOn "\n"
       let got := run kind lines
-      if got == expected lines then
+      if got.isSome && got == expected lines then
         IO.println s!"sphincs {kind} {case.fileName.getD ""}: ok"
       else
         IO.println s!"sphincs {kind} {case.fileName.getD ""}: MISMATCH expected {repr (expected lines)}, got {repr got}"
