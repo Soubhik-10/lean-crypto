@@ -1,6 +1,96 @@
 # Rust benchmark results
 
-## Latest Linux/WSL campaign — 23 November 2026
+## Pinned beta.3 campaign — 10 December 2026
+
+The reference is unmodified leanVM
+[`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3)
+at `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Both implementations use
+36-byte keys/messages, 5,646-byte signatures and the same 11 fixtures. The
+production SPHINCS source is
+[`df2014e`](https://github.com/Soubhik-10/lean-crypto/commit/df2014e26db0a6804de25c5dd14d581187e2f3ff);
+benchmark setup changes and exact source-file hashes are recorded with the data.
+
+AMD Ryzen 9 8940HX, logical CPU 0, Rust 1.97.1 / LLVM 22.1.6, optimization
+level 3, Thin LTO and one codegen unit. SSE2 uses `target-cpu=x86-64`; AVX2
+uses `target-cpu=x86-64-v3`. The hashing label selects our Alloy backend;
+the reference retains its own CPU-selected hashing implementation.
+
+Each configuration has three fresh processes and 44 samples per operation per
+process, with a 100 ms warmup and adaptive batches targeting 20 ms. Operation
+order is randomized within each process. Fixture generation and exact key,
+signature and verification comparisons happen before timing. All 132 samples
+per operation are retained, with no outlier removal. Verification includes wire
+conversion for the reference; its parsed-input control is retained separately.
+Signing includes rebuilding the top tree, and key generation is not cached.
+
+These are elapsed-time measurements, not CodSpeed simulation estimates.
+Speedup is `reference / ours`; values below 1 mean our implementation is slower.
+
+### Verification
+
+| Configuration | Ours (µs) | Pinned beta.3 (µs) | Speedup |
+| --- | ---: | ---: | ---: |
+| SSE2, RustCrypto | 125.62 | 209.74 | 1.67x |
+| SSE2, assembly | 122.24 | 209.06 | 1.71x |
+| AVX2, RustCrypto | 72.95 | 176.97 | 2.43x |
+| AVX2, assembly | 76.39 | 177.67 | 2.33x |
+
+### Signing
+
+| Configuration | Ours (ms) | Pinned beta.3 (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| SSE2, RustCrypto | 96.76 | 145.47 | 1.50x |
+| SSE2, assembly | 94.21 | 145.02 | 1.54x |
+| AVX2, RustCrypto | 54.58 | 52.11 | 0.95x |
+| AVX2, assembly | 53.13 | 51.92 | 0.98x |
+
+### Key generation
+
+| Configuration | Ours (ms) | Pinned beta.3 (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| SSE2, RustCrypto | 80.39 | 127.21 | 1.58x |
+| SSE2, assembly | 80.05 | 127.43 | 1.59x |
+| AVX2, RustCrypto | 41.57 | 44.87 | 1.08x |
+| AVX2, assembly | 41.53 | 44.91 | 1.08x |
+
+### Variation and limits
+
+The tables above pool all samples. The ranges below are the minimum and maximum
+of our three process medians, not individual-call latency percentiles.
+
+| Configuration | Verification (µs) | Signing (ms) | Key generation (ms) |
+| --- | ---: | ---: | ---: |
+| SSE2, RustCrypto | 125.38–125.89 | 96.28–96.90 | 80.26–80.50 |
+| SSE2, assembly | 122.05–122.46 | 94.18–94.26 | 79.99–80.18 |
+| AVX2, RustCrypto | 71.89–78.94 | 53.70–61.81 | 41.10–48.71 |
+| AVX2, assembly | 70.45–98.98 | 52.33–59.82 | 41.08–48.06 |
+
+The AVX2 process variation is substantial and its cause is unresolved. The
+small pooled AVX2 signing/key-generation margins are not stable cross-process
+guarantees. The matching reference's AVX2 process medians vary by less than
+1.9% for these operations. CPU frequency and temperature are not controlled,
+and the SMT sibling is not reserved. Within-campaign bootstrap intervals do
+not remove this process variation or establish results on other machines.
+
+[All 12,672 sample batches, source hashes and build metadata](data/sphincs-beta3-2026-12-10.json)
+include all rejection cases, parsed-input verification and the ecrecover
+baseline.
+
+```sh
+bash benchmarks/compare.sh sphincs --session benchmarks/results/sphincs-beta3
+bash benchmarks/run.sh report --measurements benchmarks/data/sphincs-beta3-2026-12-10.json
+```
+
+**Aggregation, aggregate verification and proving were not rerun.** Their
+retained measurements below are older results against earlier revisions and
+formats, not new beta.3 measurements. No batching ablation was rerun either.
+
+## Historical native and aggregate campaign — 23 November 2026
+
+These are older results for the references recorded below. Aggregation,
+aggregate verification and proving were not rerun for the 10 December 2026
+standalone beta.3 signature campaign. These aggregate timings do not measure
+the current beta.3 proof format.
 
 AMD Ryzen 9 8940HX, logical CPU 8, Linux/WSL2 x86_64, Rust 1.97.1 / LLVM
 22.1.6, native CPU flags, thin LTO and one codegen unit. Signature/recovery
@@ -17,6 +107,8 @@ uses 1.445x that CPU time and the reference uses 4.828x. This is the actual
 C/libsecp256k1 provider, including compact signature recovery and address hashing.
 All 132 samples per operation are retained across three fresh processes and
 11 shared PQ fixtures. [Raw campaign and build metadata](data/native-2026-11-23.json).
+
+### Historical aggregation results
 
 The independent aggregate verifier's matching campaign uses three processes,
 five rounds per process and 30 paired calls per round, retaining all 450 pairs
@@ -168,7 +260,8 @@ and address hashing; its provider is initialized before timing. No EVM dispatch
 or aggregation proof work is included. Correctness checks and fixture setup are
 outside the timed region.
 
-Use the [shell suite](SUITE.md) for build/run/report commands. Published native
-measurements used Windows; a fresh Linux/WSL run is a separate campaign.
+Use the [shell suite](SUITE.md) for build/run/report commands. The historical
+measurements above retain their original setup; the new beta.3 campaign is
+reported separately at the start of this document.
 [Raw-data index](data/INDEX.md) lists the retained datasets. [Archived reports](archive/README.md)
 contain older matrices, prover measurements and implementation experiments.

@@ -58,3 +58,24 @@ cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 The [canonical Lean specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
 defines the scheme. The [verification guide](../../formal/Current/README.md)
 tracks the beta.3 comparisons and the pending all-input source certificate.
+
+## Benchmarks — 10 December 2026
+
+Compared with the unmodified beta.3 reference pinned above on an AMD Ryzen 9
+8940HX, Rust 1.97.1, Thin LTO, one codegen unit and logical CPU 0. Each cell
+is **this crate / beta.3**, using the same 11 fixtures. Medians retain all 132
+batch samples per operation across three processes.
+
+| Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
+| --- | ---: | ---: | ---: |
+| SSE2, RustCrypto | 125.62 / 209.74 | 96.76 / 145.47 | 80.39 / 127.21 |
+| SSE2, assembly | 122.24 / 209.06 | 94.21 / 145.02 | 80.05 / 127.43 |
+| AVX2, RustCrypto | 72.95 / 176.97 | 54.58 / 52.11 | 41.57 / 44.87 |
+| AVX2, assembly | 76.39 / 177.67 | 53.13 / 51.92 | 41.53 / 44.91 |
+
+Verification is faster in all four pooled comparisons; AVX2 signing is slightly
+slower at the pooled median. Our AVX2 process medians vary substantially, so
+small signing/key-generation margins are not stable cross-process guarantees.
+The [full report](../../benchmarks/README.md) retains process ranges, all samples
+and build metadata. Aggregation, aggregate verification and proving were not
+rerun; their published results remain explicitly historical.

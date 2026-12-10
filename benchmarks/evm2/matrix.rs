@@ -74,6 +74,8 @@ fn build() -> Build {
         },
         wots_batch_lanes: if cfg!(all(target_arch = "x86_64", target_feature = "avx2")) {
             4
+        } else if cfg!(all(target_arch = "x86_64", target_feature = "sse2")) {
+            2
         } else {
             1
         },

@@ -4,6 +4,10 @@ These reports retain earlier implementations, configurations and measurement
 boundaries. Use the [current results](../README.md) and [batching explanation](../BATCHING.md)
 for the maintained summary. Historical datasets are not pooled with current runs.
 
+The 10 December 2026 beta.3 campaign measures standalone leanSPHINCS only.
+The aggregation, aggregate-verifier and prover results linked here remain
+older results; none were rerun for that campaign.
+
 | Report | Scope |
 | --- | --- |
 | [Native matrix](RAW_RESULTS.md) | Full target/backend sweep and confirmations |

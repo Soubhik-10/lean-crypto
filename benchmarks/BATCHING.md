@@ -1,5 +1,25 @@
 # Batching within one signature
 
+## Current beta.3 implementation
+
+The current profile has 16 independent FORS paths and 36 base-16 WOTS+C
+chains per hypertree layer. SSE2 batches two hashes and AVX2 batches four.
+WOTS recovery buffers all 36 chains and carries independent pending steps
+between groups to reduce scalar tails. Signature fields remain in wire order.
+Batching changes scheduling; a successful verification still performs 829
+logical Keccak permutations under the pinned beta.3 scheme.
+
+The [10 December 2026 benchmark report](README.md) compares the production
+implementation with the same pinned beta.3 reference on SSE2 and AVX2, with
+portable and assembly hashing. It does not rerun the batching ablations below
+or any aggregation benchmark.
+
+## Historical batching audit — 18 November 2026
+
+All measurements, source descriptions and controls below belong to the older
+128-bit profile and its recorded revisions. They are retained as historical
+evidence, not beta.3 timings or a new measurement of batching's isolated gain.
+
 Our verifier groups independent hashes inside a single `verify()` call. It
 still checks one complete public key/message/signature at a time. No other
 signature is needed to fill a batch, and the algorithm's parameters are unchanged.

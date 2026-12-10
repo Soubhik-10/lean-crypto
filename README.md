@@ -162,31 +162,38 @@ for the exact assumptions and separate security/model/conformance claims.
 
 ## Benchmarks
 
-AMD Ryzen 9 8940HX, Linux/WSL2, Rust 1.97.1, native CPU flags,
-`asm-keccak`, thin LTO, one codegen unit and logical CPU 8; measured 23 November 2026.
+Measured 10 December 2026 against unmodified leanVM
+[`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3)
+at `c61a17c4349fc810cb3715cf6d7ae71a871da365`, using the same 36-byte
+keys/messages and 5,646-byte signatures. AMD Ryzen 9 8940HX, Rust 1.97.1,
+Thin LTO, one codegen unit and logical CPU 0. Each cell is **ours / beta.3**;
+values are medians of 132 batch samples across three processes and 11 fixtures.
 
-| Workload | This workspace | Pinned leanVM reference | Speedup |
+| Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
 | --- | ---: | ---: | ---: |
-| leanSPHINCS verification | 38.56 µs | 128.86 µs | 3.34x |
-| leanSPHINCS signing | 93.23 ms | 127.25 ms | 1.36x |
-| leanSPHINCS key generation | 48.68 ms | 66.28 ms | 1.36x |
-| Aggregate leaf: decode + verify | 10.432 ms | 14.256 ms | 1.37x |
-| Aggregate recursive: decode + verify | 14.951 ms | 20.017 ms | 1.34x |
+| SSE2, RustCrypto | 125.62 / 209.74 | 96.76 / 145.47 | 80.39 / 127.21 |
+| SSE2, assembly | 122.24 / 209.06 | 94.21 / 145.02 | 80.05 / 127.43 |
+| AVX2, RustCrypto | 72.95 / 176.97 | 54.58 / 52.11 | 41.57 / 44.87 |
+| AVX2, assembly | 76.39 / 177.67 | 53.13 / 51.92 | 41.53 / 44.91 |
 
-Both campaigns use three fresh processes. Signature results retain 132 samples
-per operation over 11 shared fixtures; aggregate results retain 450 paired calls
-per workload/backend, summarized as medians of round means. The aggregate leaf
-contains two signatures; its recursive parent retains one claim, at log-inverse-rate 1.
-Preparation and proving are outside the timer. Native evm2 ecrecover measured
-26.69 µs in the signature campaign. These are host-specific CPU timings.
+Verification is faster in all four pooled comparisons. AVX2 signing is slightly
+slower at the pooled median. Our AVX2 assembly verification process medians range
+from 70.45 to 98.98 µs; signing and key generation also vary between processes.
+All samples and the [process ranges](benchmarks/README.md#variation-and-limits)
+are retained. These are local timings, not CodSpeed simulation estimates.
+
+**Aggregation results are older, not new beta.3 measurements.** Aggregation,
+aggregate verification and proving were not rerun. The retained 23 November 2026
+aggregate leaf and recursive decode/verify results are 10.432 / 14.256 ms and
+14.951 / 20.017 ms against the older reference
+`84780fb42667bc288c0e567c125b7e10479fb568` and its earlier proof format.
 
 ```sh
-bash benchmarks/compare.sh native --cpu 8 --cc clang --session benchmarks/results/signatures
-bash benchmarks/compare.sh verifier --cpu 8 --session benchmarks/results/verifier
+bash benchmarks/compare.sh sphincs --session benchmarks/results/sphincs-beta3
 ```
 
 [Full setup and raw results](benchmarks/README.md),
-[verifier default/assembly results](crates/lean-verifier/README.md#validation-and-benchmarks),
+[historical aggregate-verifier results](crates/lean-verifier/README.md#validation-and-benchmarks),
 and [benchmark commands](benchmarks/SUITE.md).
 
 ## Development

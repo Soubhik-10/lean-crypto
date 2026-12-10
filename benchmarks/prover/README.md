@@ -1,4 +1,10 @@
-# Unmodified leanVM prover comparison
+# Historical leanVM prover comparison
+
+This runner and its published prover/aggregation results retain older revision
+pins. Aggregation, aggregate verification and proving were not rerun in the
+10 December 2026 beta.3 campaign, which measures standalone leanSPHINCS only.
+These older results are not performance measurements of the current beta.3
+backend. See the [current signature results](../README.md).
 
 The Linux Bash runner compares stock `leanvm-cli` binaries. It does not replace
 upstream signature algorithms, witness generation, hashing, proving or verification.
@@ -6,8 +12,8 @@ It requires the tools listed in [the suite guide](../SUITE.md#requirements).
 
 | Revision | Git pin |
 | --- | --- |
-| Previous | `4937c851eafb9e93bc7436eebe9e6dc8ae4c227a` |
-| Current | `6a828ecf5b17d0dde4a38bf21d4e14b81d2d7f3b` |
+| `previous` (historical runner label) | `4937c851eafb9e93bc7436eebe9e6dc8ae4c227a` |
+| `current` (historical runner label) | `6a828ecf5b17d0dde4a38bf21d4e14b81d2d7f3b` |
 
 Both revisions include [PR #758](https://github.com/leanEthereum/leanVM/pull/758).
 The newer revision has changes to witness generation and proving; its native
@@ -73,7 +79,7 @@ The stock CLI verifies the final measured proof in quiet verification passes.
 The collector preserves every printed proving pass at millisecond precision,
 the reported verification mean, proof size, parent-process peak RSS and raw logs.
 These timings do not measure network propagation, block building or finality.
-Our crate has no aggregate prover.
+These timings concern the stock CLI, not this workspace's aggregation adapter.
 
 Interrupted jobs retain their files. Resume verifies the same source, plan,
 compiler, binaries, caches and completed raw-log hashes before skipping them:

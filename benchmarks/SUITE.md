@@ -16,6 +16,23 @@ The scripts do not change power settings or CPU frequency policy.
 
 ## Compare ours, leanVM and ecrecover
 
+For the current same-scheme comparison against pinned leanVM beta.3
+`c61a17c4349fc810cb3715cf6d7ae71a871da365`, use:
+
+```sh
+bash benchmarks/compare.sh sphincs plan
+bash benchmarks/compare.sh sphincs build
+bash benchmarks/compare.sh sphincs --session benchmarks/results/sphincs-beta3
+```
+
+This selects SSE2 and AVX2 with RustCrypto and assembly hashing, 11 shared
+fixtures, three processes per configuration and 44 samples per operation per
+process. It uses 100 ms warmup and a 20 ms adaptive batch target. Both wire
+verification and the reference's parsed-input control are retained, alongside
+signing, key generation, rejection cases and the ecrecover baseline. It starts
+no aggregation or proof workload. The [10 December 2026 results](README.md)
+include all four configurations and their observed process variation.
+
 Run these from the existing repository. The focused entrypoint builds, measures
 and reports automatically. Linux/WSL native results form a new campaign; the
 published Windows measurements retain their original setup.
@@ -72,6 +89,10 @@ run requires a new session path. Output includes `README-benchmarks.md`,
 reports and setup fingerprints. No result is written into the repository README.
 
 ## Aggregate verifier
+
+This preset was not run in the 10 December 2026 campaign. Published aggregate
+verification, aggregation and proving results remain explicitly historical,
+with their original revisions and formats; they are not new beta.3 timings.
 
 The verifier preset uses the same CPU-allocation, process-launch and machine/source
 fingerprint helpers. It compares the independent `lean-verifier` with its pinned

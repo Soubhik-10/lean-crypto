@@ -36,3 +36,12 @@ commitment absent. It performs no transaction hashing or signing-domain mapping.
 cargo test -p lean-aggregation --release
 cargo test -p lean-aggregation --release --no-default-features
 ```
+
+## Benchmark scope
+
+The 10 December 2026 beta.3 campaign measures standalone leanSPHINCS key
+generation, signing and verification. Aggregation and proving were not rerun.
+The published aggregation/prover results are historical measurements of older
+revisions, not performance measurements of this beta.3 backend. See the
+[benchmark report](../../benchmarks/README.md) and
+[historical prover reports](../../benchmarks/archive/PROVING_RESULTS.md).

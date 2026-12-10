@@ -6,16 +6,17 @@ ROOT=$(cd -- "$HERE/.." && pwd -P)
 
 usage() {
     cat <<'HELP'
-Usage: bash benchmarks/compare.sh [native|backends|hashes|verifier] [plan|build|run|report] [options]
+Usage: bash benchmarks/compare.sh [native|backends|sphincs|hashes|verifier] [plan|build|run|report] [options]
 Default: native run (builds, measures, then reports).
   native    Our native APIs, unmodified leanVM and C-backed evm2 ecrecover
   backends  Also compare RustCrypto/assembly hashing and evm2 k256 recovery
+  sphincs   Pinned leanVM SPHINCS comparison on SSE2/AVX2, portable/assembly
   hashes    Isolated Alloy/upstream hash kernels across input sizes
   verifier  Aggregate proof verification versus the pinned leanVM verifier
   --session PATH      Output directory; required for report or --resume
   --cpu N             Pin to an allowed logical CPU (default: first allowed)
   --cc PROGRAM        C compiler executable (default: CC or cc)
-  --samples N         Samples per process (native/backends: 44; hashes: 30)
+  --samples N         Samples per process (default: 44; hashes: 30)
   --passes N          Fresh processes per configuration (default: 3)
   --sample-ms N       Adaptive batch target (default: 20 ms)
   --cooldown-seconds N  Delay between processes
@@ -34,6 +35,7 @@ if [[ $preset == verifier ]]; then exec bash "$HERE/verifier.sh" "$action" "$@";
 case "$preset" in
     native) options=(--profile raw --targets native --hashing assembly --recovery libsecp256k1 --groups direct,ecrecover --samples 44 --passes 3 --sample-ms 20);;
     backends) options=(--profile raw --targets native --hashing portable,assembly --recovery libsecp256k1,k256 --groups direct,ecrecover --samples 44 --passes 3 --sample-ms 20);;
+    sphincs) options=(--profile comparison --targets baseline,v3 --hashing portable,assembly --recovery libsecp256k1 --groups macro,reject --samples 44 --passes 3 --sample-ms 20);;
     hashes) options=(--profile hashes --targets native --hashing portable,assembly --recovery libsecp256k1 --groups hash --samples 30 --passes 3 --sample-ms 20);;
     *) printf 'error: unknown preset: %s\n' "$preset" >&2; usage >&2; exit 2;;
 esac

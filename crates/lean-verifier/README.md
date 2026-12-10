@@ -47,3 +47,15 @@ from a source-refinement proof of this port.
 
 The VM proof job exports the guest constants and kernel-checks the end theorems
 from the same pinned beta.3 checkout.
+
+## Validation and benchmarks
+
+The 10 December 2026 beta.3 benchmark campaign covers standalone leanSPHINCS
+only. Aggregate proof verification and aggregation were not rerun.
+
+The retained [23 November aggregate verifier measurements](../../benchmarks/data/verifier-2026-11-23.json)
+use the older reference `84780fb42667bc288c0e567c125b7e10479fb568` and its
+earlier proof format. They are historical results, not beta.3 performance
+results. The [benchmark report](../../benchmarks/README.md#historical-aggregation-results)
+keeps those measurements separate from the new signature campaign. Passing
+current conformance tests does not refresh the older benchmark timings.
