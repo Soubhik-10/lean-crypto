@@ -121,6 +121,7 @@ import all RustCrypto.Signing.Full.Public
 import all RustCrypto.Signing.Full.Core
 import all RustCrypto.Correctness.Wots
 import all Statement.LeanSphincs
+import all RustCrypto.Correctness.Signing.Inputs
 import all RustCrypto.Correctness.Signing.Core
 import all RustCrypto.Correctness.Signing.Success
 import all RustCrypto.Correctness.Signing.Api
@@ -145,8 +146,10 @@ run_cmd do
     `RustCrypto.FullSign.select_path_spec,
     `RustCrypto.FullSign.stage_spec,
     `RustCrypto.FullSign.loop_spec,
-    `Sphincs.PublicKeyFields.toPublicKey_fields,
-    `Sphincs.SignatureFields.toSignature_fields,
+    `RustCrypto.KeyGen.pk_bytes,
+    `RustCrypto.FullSign.signature_bytes,
+    `RustCrypto.CanonicalCorrectness.generated_key,
+    `RustCrypto.CanonicalCorrectness.randomizer_spec,
     `RustCrypto.CanonicalCorrectness.native_sign_success,
     `RustCrypto.CanonicalCorrectness.otsLeaf_findCounter,
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_with_contract,

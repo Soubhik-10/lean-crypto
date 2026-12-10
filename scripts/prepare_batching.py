@@ -16,13 +16,7 @@ def prepare(offline=False):
         raise ValueError("unexpected specification identity")
     if (ROOT / "formal/lean-toolchain").read_text(encoding="utf-8-sig").strip() != pin["toolchain"]:
         raise ValueError("batching proof toolchain differs from its specification pin")
-    # The current hash model and the retained pre-removal SPHINCS modules have disjoint paths.
-    if pin["files"].keys() & pin["legacy"]["files"].keys():
-        raise ValueError("overlapping current and legacy modules")
-    for source in (pin, pin["legacy"]):
-        prepare_modules(pin["repository"], source, offline)
-
-
+    prepare_modules(pin["repository"], pin, offline)
     proof_cache = ROOT / "formal/.cache/ethlib-proofs"
     prepare_modules(pin["repository"], {"revision": pin["revision"], "files": pin["proof_files"]}, offline, proof_cache)
     prepare_modules("Verified-zkEVM/PolyFun", pin["polyfun"], offline, proof_cache)

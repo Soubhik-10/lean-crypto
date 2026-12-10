@@ -16,7 +16,7 @@ local notation "π" => LeanVM.Semantics.keccakF1600
   have he : limit.val = Sphincs.attemptLimit := hl
   exact he ▸ hr
 
-private theorem signature_bytes (v : Vector UInt8 5646) : (Sphincs.Signature.ofBytes v.toList).bytes.toList = v.toList := by
+theorem signature_bytes (v : Vector UInt8 5646) : (Sphincs.Signature.ofBytes v.toList).bytes.toList = v.toList := by
   have h : (Sphincs.Signature.ofBytes v.toList).bytes = v := by
     apply Vector.ext
     intro i hi

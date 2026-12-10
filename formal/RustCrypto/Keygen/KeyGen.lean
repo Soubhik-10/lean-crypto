@@ -29,7 +29,7 @@ theorem keygen_fields (secret : Sphincs.SecretKey) :
     Sphincs.topHeight, show (10:Nat) < 18 by decide, ite_true, Sphincs.valueBytes, Nat.reduceAdd, Bind.bind, Pure.pure,
     canonicalRoot, BuildRoot.treeLevels, BuildRoot.levelNode, surrogateFold, BuildRoot.mapM_id, Nat.reduceSub, hsecrets, all, and_self]
 
-private theorem pk_bytes (v : Vector UInt8 36) : (Sphincs.PublicKey.ofBytes v.toList).bytes = v := by
+theorem pk_bytes (v : Vector UInt8 36) : (Sphincs.PublicKey.ofBytes v.toList).bytes = v := by
   apply Vector.ext
   intro i hi
   simp only [Sphincs.PublicKey.ofBytes, Vector.getElem_ofFn]

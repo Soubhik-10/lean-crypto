@@ -54,8 +54,22 @@ theorem source_debug_program (layer : U8) (fmt : Formatter) :
   rfl
 
 
+theorem randomizer_display_program (fmt : Formatter) :
+    signing.SignError.Insts.CoreFmtDisplay.fmt .RandomizerExhausted fmt =
+      writeBytes fmt (ascii "no randomizer selects a kept top-tree leaf") := by
+  change writeBytes fmt (toStr "no randomizer selects a kept top-tree leaf").val = _
+  apply congrArg (writeBytes fmt)
+  decide +kernel
+
+theorem randomizer_debug_program (fmt : Formatter) :
+    signing.SignError.Insts.CoreFmtDebug.fmt .RandomizerExhausted fmt =
+      writeBytes fmt (ascii "RandomizerExhausted") := by
+  change writeBytes fmt (toStr "RandomizerExhausted").val = _
+  apply congrArg (writeBytes fmt)
+  decide +kernel
+
 theorem source_clone (error : signing.SignError) :
-    signing.SignError.Insts.CoreCloneClone.clone error = .ok error := by rfl
+    signing.SignError.Insts.CoreCloneClone.clone error = .ok error := by cases error <;> rfl
 
 theorem source_equality (left right : U8) :
     signing.SignError.Insts.CoreCmpPartialEqSignError.eq
@@ -68,6 +82,12 @@ theorem source_equality_iff (left right : U8) :
       (.CounterExhausted left) (.CounterExhausted right) = .ok true ↔ left = right := by
   rw [source_equality]
   simp
+
+theorem different_errors (layer : U8) :
+    signing.SignError.Insts.CoreCmpPartialEqSignError.eq .RandomizerExhausted (.CounterExhausted layer) = .ok false ∧
+    signing.SignError.Insts.CoreCmpPartialEqSignError.eq (.CounterExhausted layer) .RandomizerExhausted = .ok false ∧
+    signing.SignError.Insts.CoreCmpPartialEqSignError.eq .RandomizerExhausted .RandomizerExhausted = .ok true := by
+  simp [signing.SignError.Insts.CoreCmpPartialEqSignError.eq, signing.SignError.read_discriminant]
 
 theorem source_eq_assertion (error : signing.SignError) :
     signing.SignError.Insts.CoreCmpEq.assert_fields_are_eq error = .ok () := by rfl

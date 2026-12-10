@@ -22,7 +22,7 @@ def surrogateFold (P : Sphincs.Bytes) (siblings : List Sphincs.Bytes) (root : Sp
   (siblings.zipIdx.take count).foldlM (m := Id) (fun v (s,j) =>
     Sphincs.treeNode LeanVM.Semantics.keccakF1600 P 2 0 (10+j+1) 0 (v ++ s)) root
 
-private theorem fold_next (P S root : Sphincs.Bytes) (i : Nat) (hi : i < 8) :
+theorem fold_next (P S root : Sphincs.Bytes) (i : Nat) (hi : i < 8) :
     surrogateFold P (surrogateBytes P S) root (i+1) = Sphincs.treeNode (m := Id) LeanVM.Semantics.keccakF1600 P 2 0
       (10+i+1) 0 (surrogateFold P (surrogateBytes P S) root i ++ (surrogateBytes P S).getD i []) := by
   have hb : i < (surrogateBytes P S).length := by rw [surrogate_count]; exact hi

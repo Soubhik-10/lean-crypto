@@ -1,36 +1,21 @@
 module
 public import RustCrypto.Correctness.Signing.Success
 public import RustCrypto.Signing.Full.Public
-public import RustCrypto.Verification.Decoded
+public import RustCrypto.Verification.Api
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.CanonicalCorrectness
 open RustCrypto.AddressBridge
 
 theorem successful_source_bytes_verify (secret : Aeneas.Std.Array U8 32#usize)
-    (message key : Aeneas.Std.Array U8 36#usize) (signed : Aeneas.Std.Array U8 9930#usize) (limit : Nat)
-    (hkey : (native key).toList = (Sphincs.KeyGenerationAndSigning.keygen (m := Id)
-      LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret)).bytes.toList)
+    (message key : Aeneas.Std.Array U8 36#usize) (signed : Aeneas.Std.Array U8 5646#usize) (limit : Nat)
+    (hkey : (native key).toList = (Sphincs.keygen (m := Id) LeanVM.Semantics.keccakF1600
+      (SigningBytes.statementSeed secret)).1.bytes.toList)
     (hsuccess : FullSign.signBounded (SigningBytes.statementSeed secret) (MessageHashBridge.asMessage message) limit =
       .ok (native signed).toList) : WholeVerifier.expectedVerify key message signed.val = true := by
-  obtain ⟨sig,hsig,hv⟩ := native_sign_success _ _ _ _ hsuccess
-  have hk : WholeVerifier.publicKey key = Sphincs.KeyGenerationAndSigning.keygen (m := Id)
-      LeanVM.Semantics.keccakF1600 (SigningBytes.statementSeed secret) := by
-    cases hp : Sphincs.KeyGenerationAndSigning.keygen (m := Id) LeanVM.Semantics.keccakF1600
-        (SigningBytes.statementSeed secret) with
-    | mk packed =>
-      rw [hp] at hkey
-      exact congrArg Sphincs.PublicKey.mk (Vector.toList_inj.mp hkey)
-  have hlen : signed.val.length = 9930 := signed.property
-  have hs : WholeVerifier.signature signed.val hlen = sig := by
-    cases sig with
-    | mk packed =>
-      apply congrArg Sphincs.Signature.mk
-      apply Vector.toList_inj.mp
-      change (WholeVerifier.signature signed.val hlen).bytes.toList = packed.toList
-      rw [WholeVerifier.packed_bytes, ←native_list signed]
-      exact hsig
-  simp only [WholeVerifier.expectedVerify, dite_eq_left hlen, hs, hk, hv]
+  unfold WholeVerifier.expectedVerify
+  rw [hkey,← native_list signed]
+  exact native_sign_success _ _ _ _ hsuccess
 
 def signVerifyWithLimit (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
     Result (core.result.Result Bool lean_sphincs.signing.SignError) := do

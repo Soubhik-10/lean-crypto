@@ -239,8 +239,8 @@ signing success for every key/message is not assumed or promised.
 ### Pins and reproduction
 
 [`ethlib.json`](ethlib.json) pins the Keccak model and its byte types to
-`7db138ba49281c9fd2e086e97fb743c4671bb2f6`. Its separate legacy entry retains
-the modules needed by the previous 128-bit SPHINCS proofs.
+`1db5572e8a2fe0b0404741f619511cb9f2a496ef`. For the 128-bit certificate, use the
+[source workflow at its certified revision](https://github.com/Soubhik-10/lean-crypto/blob/b82f2a78c6bb1c71ecc14f5ce247aeb7c1982c0a/.github/workflows/sphincs-source.yml).
 [`extractor.json`](extractor.json) pins Aeneas to
 `fb44cb400eb6bfe7dce97422ebe8fa748b7e4f9b`, Charon to
 `695be3d6292e988eedd8afcb7a709146a0ff4f01` (version `0.1.324`), Rust to
@@ -260,7 +260,7 @@ aeneas=/absolute/path/to/aeneas
 export RUSTUP_TOOLCHAIN=nightly-2026-09-17
 
 python3 -I scripts/prepare_batching.py
-(cd formal && lake build Batching +EthLib.Cryptography.Sphincs.Serialization)
+(cd formal && lake build Batching)
 python3 -I scripts/prepare_rust_runtime.py --runtime "$runtime" --stdlib-model
 python3 -I -m unittest discover -s scripts -p test_translation.py
 
