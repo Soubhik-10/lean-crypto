@@ -136,7 +136,7 @@ fn export_lean_components() {
         );
     }
     // Valid encodings chosen using the production decoder. Check scalar tails of
-    // lengths 0..3 at every step in the 16-chain AVX2 window, and all digit values.
+    // lengths 0..3 in four-lane recovery, and check all digit values.
     let (layer, tree, leaf) = (0, (1u64 << 23) - 1, 31);
     let mut address = context(&key, layer, tree);
     address.set_domain(7, leaf);
@@ -156,9 +156,13 @@ fn export_lean_components() {
         for &digit in &digits {
             digits_seen[digit as usize] = true;
         }
-        for window in digits.chunks(16) {
-            for step in 0..crate::params::CHAIN_END {
-                tails[window.iter().filter(|&&d| d <= step).count() % 4] = true;
+        let mut pending = 0;
+        for step in 0..crate::params::CHAIN_END {
+            let active = digits.iter().filter(|&&d| d <= step).count();
+            pending = (pending + active) % tails.len();
+            if active < tails.len() || step + 1 == crate::params::CHAIN_END {
+                tails[pending] = true;
+                pending = 0;
             }
         }
         let mut signature = counter.to_be_bytes().to_vec();
@@ -337,4 +341,34 @@ fn export_lean_components() {
     }
     fs::write(corpus.root.join("components.json"),serde_json::to_vec_pretty(&json!({"schema_version":1,"cases":corpus.cases,"wots_scalar_tail_lengths":[0,1,2,3],"wots_digits":(0..=crate::params::CHAIN_END).collect::<Vec<_>>()})).unwrap()).unwrap();
     std::println!("Exported {} production component cases", corpus.cases.len());
+}
+
+#[test]
+fn partial_groups_match_individual_chains() {
+    use crate::hash::VERIFY_BATCH_WIDTH;
+    use crate::params::{CHAIN_END, WOTS_CHAINS};
+
+    let mut address = context(&PublicKey::ZERO, 1, 7);
+    let nodes = core::array::from_fn(|i| Node::repeat_byte(i as u8));
+    for early in 0..=VERIFY_BATCH_WIDTH + 1 {
+        for start in [1, 7, CHAIN_END - 1] {
+            let digits = core::array::from_fn(|i| {
+                if i * 5 % WOTS_CHAINS < early {
+                    0
+                } else if i % 3 == 0 {
+                    start
+                } else {
+                    CHAIN_END
+                }
+            });
+            let mut lanes = core::array::from_fn(|_| address.clone());
+            let expected = core::array::from_fn(|i| {
+                super::walk_chain(&mut address, i as u32, digits[i], CHAIN_END, nodes[i])
+            });
+            assert_eq!(
+                super::recover_window(&mut address, &mut lanes, &digits, nodes),
+                expected
+            );
+        }
+    }
 }

@@ -81,28 +81,37 @@ fn recover_window(
     mut nodes: [Node; WOTS_CHAINS],
 ) -> [Node; WOTS_CHAINS] {
     use crate::hash::VERIFY_BATCH_WIDTH;
+    let mut chains = [0; VERIFY_BATCH_WIDTH];
+    let mut steps = [0; VERIFY_BATCH_WIDTH];
+    let mut can_carry = false;
+    let mut count = 0;
     let mut step = 0;
     while step < CHAIN_END {
-        let mut chains = [0; VERIFY_BATCH_WIDTH];
-        let mut count = 0;
         let mut chain = 0;
         while chain < WOTS_CHAINS {
             if digits[chain] <= step {
                 chains[count] = chain;
+                steps[count] = step;
                 count += 1;
                 if count == VERIFY_BATCH_WIDTH {
-                    recover_group(addresses, &mut nodes, chains, step);
+                    recover_group(addresses, &mut nodes, chains, steps);
                     count = 0;
+                    can_carry = true;
                 }
             }
             chain += 1;
         }
-        let mut tail = 0;
-        while tail < count {
-            let chain = chains[tail];
-            address.set_position(chain as u32, u32::from(step));
-            nodes[chain] = address.hash_node(&nodes[chain].0);
-            tail += 1;
+        // Active chains stay active. Once a step fills a group, its queued suffix
+        // is disjoint from the next step's prefix that completes that group.
+        if !can_carry || step + 1 == CHAIN_END {
+            let mut tail = 0;
+            while tail < count {
+                let chain = chains[tail];
+                address.set_position(chain as u32, u32::from(steps[tail]));
+                nodes[chain] = address.hash_node(&nodes[chain].0);
+                tail += 1;
+            }
+            count = 0;
         }
         step += 1;
     }
@@ -114,11 +123,11 @@ fn recover_group(
     addresses: &mut [HashContext; crate::hash::VERIFY_BATCH_WIDTH],
     nodes: &mut [Node; WOTS_CHAINS],
     chains: [usize; crate::hash::VERIFY_BATCH_WIDTH],
-    step: u8,
+    steps: [u8; crate::hash::VERIFY_BATCH_WIDTH],
 ) {
     let mut lane = 0;
     while lane < crate::hash::VERIFY_BATCH_WIDTH {
-        addresses[lane].set_position(chains[lane] as u32, u32::from(step));
+        addresses[lane].set_position(chains[lane] as u32, u32::from(steps[lane]));
         lane += 1;
     }
     let values = core::array::from_fn(|lane| nodes[chains[lane]]);
