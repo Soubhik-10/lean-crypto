@@ -19,7 +19,7 @@ variable (π : KeccakState → Id KeccakState)
 
 private theorem rate_length (s : KeccakState) : (rateBytes s).length = 136 := by
   simp [rateBytes, List.length_flatMap, wordBytes]
-  <;> decide
+  decide
 
 private theorem squeeze_length (n : Nat) (s : KeccakState) :
     (squeezeWith π n s).run.length = 136 * (n + 1) := by

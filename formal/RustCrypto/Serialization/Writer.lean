@@ -3,7 +3,7 @@ public import LeanSphincs.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.Writer
-abbrev Node := Aeneas.Std.Array U8 16#usize
+abbrev Node := Aeneas.Std.Array U8 18#usize
 
 def headBytes {N : Usize} (nodes : Aeneas.Std.Array Node N) (count : Nat) : List U8 :=
   (nodes.val.take count).flatMap fun node => node.val
@@ -16,7 +16,7 @@ theorem prefix_succ {N : Usize} (nodes : Aeneas.Std.Array Node N) (i : Nat)
   simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
 
 theorem prefix_length {N : Usize} (nodes : Aeneas.Std.Array Node N) (i : Nat)
-    (hi : i ≤ N.val) : (headBytes nodes i).length = i * 16 := by
+    (hi : i ≤ N.val) : (headBytes nodes i).length = i * 18 := by
   induction i with
   | zero => simp [headBytes]
   | succ i ih =>
@@ -30,11 +30,11 @@ theorem replace_after_prefix (headBytes tail bytes : List U8) (h : bytes.length 
 
 @[step] theorem body_success {N : Usize} (nodes : Aeneas.Std.Array Node N)
     (output : Slice U8) (i : Usize) (hi : i.val < N.val)
-    (ho : i.val < output.val.length / 16) :
+    (ho : i.val < output.val.length / 18) :
     lean_sphincs.signature.write_nodes_loop.body nodes output i ⦃ result =>
       match result with
       | .cont (out, next) => next.val = i.val + 1 ∧
-          out.val = output.val.setSlice! (i.val * 16)
+          out.val = output.val.setSlice! (i.val * 18)
             (nodes.val[i.val]'(by simpa using hi)).val
       | .done _ => False ⦄ := by
   unfold lean_sphincs.signature.write_nodes_loop.body
@@ -45,7 +45,7 @@ theorem replace_after_prefix (headBytes tail bytes : List U8) (h : bytes.length 
 
 @[step] theorem body_done {N : Usize} (nodes : Aeneas.Std.Array Node N)
     (output : Slice U8) (i : Usize)
-    (h : N.val ≤ i.val ∨ output.val.length / 16 ≤ i.val) :
+    (h : N.val ≤ i.val ∨ output.val.length / 18 ≤ i.val) :
     lean_sphincs.signature.write_nodes_loop.body nodes output i ⦃ result =>
       result = .done output ⦄ := by
   unfold lean_sphincs.signature.write_nodes_loop.body
@@ -59,8 +59,8 @@ theorem replace_after_prefix (headBytes tail bytes : List U8) (h : bytes.length 
 
 def invariant {N : Usize} (nodes : Aeneas.Std.Array Node N) (original : Slice U8)
     (state : Slice U8 × Usize) : Prop :=
-  state.2.val ≤ N.val ∧ state.2.val ≤ original.val.length / 16 ∧
-    state.1.val = headBytes nodes state.2.val ++ original.val.drop (state.2.val * 16)
+  state.2.val ≤ N.val ∧ state.2.val ≤ original.val.length / 18 ∧
+    state.1.val = headBytes nodes state.2.val ++ original.val.drop (state.2.val * 18)
 
 theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
     (original : Slice U8) (state : Slice U8 × Usize) (h : invariant nodes original state) :
@@ -73,9 +73,9 @@ theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
 @[step] theorem loop_spec {N : Usize} (nodes : Aeneas.Std.Array Node N)
     (original output : Slice U8) (i : Usize) (hinv : invariant nodes original (output, i)) :
     lean_sphincs.signature.write_nodes_loop output nodes i ⦃ out =>
-      let count := min N.val (original.val.length / 16)
-      out.val = headBytes nodes count ++ original.val.drop (count * 16) ⦄ := by
-  let count := min N.val (original.val.length / 16)
+      let count := min N.val (original.val.length / 18)
+      out.val = headBytes nodes count ++ original.val.drop (count * 18) ⦄ := by
+  let count := min N.val (original.val.length / 18)
   unfold lean_sphincs.signature.write_nodes_loop
   apply loop.spec_decr_nat
     (fun state : Slice U8 × Usize => count - state.2.val)
@@ -86,7 +86,7 @@ theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
     dsimp only at hlen hjn hjo hbytes
     by_cases hrun : j.val < count
     · have hjnlt : j.val < N.val := by simp only [count] at hrun; omega
-      have hjolt : j.val < out.val.length / 16 := by simp only [count] at hrun; omega
+      have hjolt : j.val < out.val.length / 18 := by simp only [count] at hrun; omega
       apply WP.spec_mono (body_success nodes out j hjnlt hjolt)
       intro result hr
       cases result with
@@ -96,16 +96,16 @@ theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
         rcases hr with ⟨hnext, hwrite⟩
         have hp := prefix_length nodes j.val hjn
         have hroom : (nodes.val[j.val]'(by simpa using hjnlt)).val.length ≤
-            (original.val.drop (j.val * 16)).length := by
-          have hnlen : (nodes.val[j.val]'(by simpa using hjnlt)).val.length = 16 := by simp
+            (original.val.drop (j.val * 18)).length := by
+          have hnlen : (nodes.val[j.val]'(by simpa using hjnlt)).val.length = 18 := by simp
           simp only [List.length_drop, hnlen]
           omega
         have hreplace := replace_after_prefix (headBytes nodes j.val)
-          (original.val.drop (j.val * 16)) (nodes.val[j.val]'(by simpa using hjnlt)).val hroom
+          (original.val.drop (j.val * 18)) (nodes.val[j.val]'(by simpa using hjnlt)).val hroom
         have updated : nextOut.val = headBytes nodes (j.val + 1) ++
-            original.val.drop ((j.val + 1) * 16) := by
+            original.val.drop ((j.val + 1) * 18) := by
           calc
-            nextOut.val = (headBytes nodes j.val ++ original.val.drop (j.val * 16)).setSlice!
+            nextOut.val = (headBytes nodes j.val ++ original.val.drop (j.val * 18)).setSlice!
                 (headBytes nodes j.val).length (nodes.val[j.val]'(by simpa using hjnlt)).val := by
               rw [hwrite, hbytes, hp]
             _ = _ := by
@@ -118,7 +118,7 @@ theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
         · dsimp
           rw [hnext]
           omega
-    · have hstop : N.val ≤ j.val ∨ out.val.length / 16 ≤ j.val := by
+    · have hstop : N.val ≤ j.val ∨ out.val.length / 18 ≤ j.val := by
         simp only [count] at hrun
         omega
       apply WP.spec_mono (body_done nodes out j hstop)
@@ -131,8 +131,8 @@ theorem invariant_length {N : Usize} (nodes : Aeneas.Std.Array Node N)
 /-- Complete source writer contract, including zero nodes and partial output tails. -/
 @[step] theorem write_nodes_spec {N : Usize} (nodes : Aeneas.Std.Array Node N) (output : Slice U8) :
     lean_sphincs.signature.write_nodes output nodes ⦃ out =>
-      let count := min N.val (output.val.length / 16)
-      out.val = headBytes nodes count ++ output.val.drop (count * 16) ⦄ := by
+      let count := min N.val (output.val.length / 18)
+      out.val = headBytes nodes count ++ output.val.drop (count * 18) ⦄ := by
   unfold lean_sphincs.signature.write_nodes
   exact loop_spec nodes output output 0#usize (by simp [invariant, headBytes])
 

@@ -19,8 +19,11 @@ updates as byte concatenation and finalization as a reader at offset zero. It
 proves arbitrary reads fill the requested slice of the pinned SHAKE256 output,
 including across 136-byte rate boundaries. The 18-byte and 32-byte reads agree
 with `expandKey`, and each 18-byte WOTS or FORS read agrees with the corresponding
-entry of `secrets`. These equalities assume the specified input bytes and library
-interface. The pinned `sha3` 0.11.0 implementation absorbs with suffix `0x1f`
+entry of `secrets`. `RustCrypto/Hash/Secrets.lean` connects the translated `HashContext::secrets`
+and `SecretReader::take` bodies to this interface. Its digest theorem assumes
+the specified address bytes and the cursor for the selected secret.
+`RustCrypto/Signing/Bytes.lean` proves the complete translated key expansion
+for every 32-byte secret seed and the 128-byte randomizer preimage. The pinned `sha3` 0.11.0 implementation absorbs with suffix `0x1f`
 and emits each 136-byte block in little-endian lane order. Its `digest` 0.11.3
 reader retains unused bytes between calls through `block-buffer` 0.12.1.
 
@@ -36,8 +39,8 @@ fail both comparison executables. These comparisons are finite tests, not a
 universal source-refinement proof.
 
 The existing `RustCrypto` source proofs and their EthLib pin certify the old source
-only. Their port to the current scheme remains required, including the translated SHAKE
-calls, 18-byte nodes, compressed addresses and the final AVX2 window.
+only. Their port to the current scheme remains required, including the production FORS and WOTS secret loops,
+18-byte nodes, compressed addresses and the final AVX2 window.
 The old source gate must not be reported as certifying the new source. The pinned
 upstream release also explicitly omits updated leanSPHINCS verifier machine-code
 checks; the mathematical statement is a separate artifact.

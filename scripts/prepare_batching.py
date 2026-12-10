@@ -12,11 +12,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(offline=False):
     pin = json.loads((ROOT / "formal/ethlib.json").read_text(encoding="utf-8"))
-    if pin["repository"] != "ethereum/EthLib" or not re.fullmatch(r"[0-9a-f]{40}", pin["revision"]):
+    if pin["repository"] != "ethereum/EthLib":
         raise ValueError("unexpected specification identity")
     if (ROOT / "formal/lean-toolchain").read_text(encoding="utf-8-sig").strip() != pin["toolchain"]:
         raise ValueError("batching proof toolchain differs from its specification pin")
-    cache = ROOT / "formal/.cache/ethlib"
+    # The current hash model and the retained pre-removal SPHINCS modules have disjoint paths.
+    if pin["files"].keys() & pin["legacy"]["files"].keys():
+        raise ValueError("overlapping current and legacy modules")
+    for source in (pin, pin["legacy"]):
+        prepare_modules(pin["repository"], source, offline)
+
+
+def prepare_modules(repository, pin, offline):
+    if not re.fullmatch(r"[0-9a-f]{40}", pin["revision"]):
+        raise ValueError("invalid EthLib revision")
+    cache = ROOT / "formal/.cache/ethlib-models"
     for name, expected in pin["files"].items():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts or not name.startswith("EthLib/") or path.suffix != ".lean":
@@ -29,7 +39,7 @@ def prepare(offline=False):
         elif offline:
             raise ValueError("missing cached specification: " + name)
         else:
-            url = "https://raw.githubusercontent.com/" + pin["repository"] + "/" + pin["revision"] + "/" + name
+            url = "https://raw.githubusercontent.com/" + repository + "/" + pin["revision"] + "/" + name
             with urllib.request.urlopen(url, timeout=60) as response:
                 data = response.read()
         if hashlib.sha256(data).hexdigest() != expected:

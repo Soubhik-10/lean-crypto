@@ -30,6 +30,7 @@ import all RustCrypto.Models.Simd
 import all RustCrypto.Models.Compat
 import all RustCrypto.Models.Parser
 import all RustCrypto.Hash.Core
+import all RustCrypto.Hash.Secrets
 import all RustCrypto.Hash.Primitives
 import all RustCrypto.Verification.Core
 import all RustCrypto.Serialization.Writer
@@ -47,6 +48,7 @@ import all RustCrypto.Wots.Source
 import all RustCrypto.Common.BigEndian
 import all RustCrypto.Hash.AddressBridge
 import all RustCrypto.Serialization.Parser
+import all RustCrypto.Serialization.SignatureFields
 import all RustCrypto.Serialization.Index
 import all RustCrypto.Hash.TweakableBridge
 import all RustCrypto.Wots.ChainOrder
@@ -280,17 +282,21 @@ run_cmd do
     `RustCrypto.truncate_spec,
     `RustCrypto.node_input_spec,
     `RustCrypto.parent_input_spec,
-    `RustCrypto.derive_secret_spec,
+    `RustCrypto.hash_context_secrets_spec,
+    `RustCrypto.secret_reader_take_spec,
+    `RustCrypto.secret_reader_take_digest,
     `RustCrypto.hash_node_spec,
     `RustCrypto.hash_parent_spec,
     `RustCrypto.encode_spec,
     `RustCrypto.message_digest_spec,
     `RustCrypto.Writer.write_nodes_spec,
+    `RustCrypto.Layout.read_at,
+    `RustCrypto.Layout.signature_fields,
     `RustCrypto.Verifier.wrong_length_rejected,
     `RustCrypto.Verifier.truncated_randomizer_rejected,
     `RustCrypto.Verifier.failed_recovery_rejected,
     `RustCrypto.Codeword.codeword_spec,
-    `RustCrypto.Codeword.codeword_ethlib_spec,
+    `RustCrypto.Codeword.codeword_decodeDigest,
     `RustCrypto.WotsChain.walk_chain_spec,
     `RustCrypto.CounterSearch.find_encoding_spec,
     `RustCrypto.ByteBridge.decode_eight,
@@ -302,7 +308,7 @@ run_cmd do
     `RustCrypto.SigningBytes.expand_key_spec,
     `RustCrypto.SigningBytes.randomizer_spec,
     `RustCrypto.Climb.climb_spec,
-    `RustCrypto.WotsSource.chain_start_spec,
+    `RustCrypto.WotsSource.chain_secrets_spec,
     `RustCrypto.WotsSource.public_leaf_spec,
     `RustCrypto.AddressBridge.canonical_prefix,
     `RustCrypto.TweakableBridge.hash_node_ethlib_spec,
@@ -317,6 +323,9 @@ run_cmd do
     `RustCrypto.WotsEthlib.public_leaf_any_pair_ethlib_spec,
     `RustCrypto.TweakableBridge.hash_parent_ethlib_spec]
   let simdRequired : List Name := if env.contains `lean_sphincs.hash.batch.hash then [
+    `RustCrypto.ShortHash.tail_word_spec,
+    `RustCrypto.ShortHash.tail_array_spec,
+    `RustCrypto.ShortHash.output_array_spec,
     `RustCrypto.Layout.simd_canonical_recover_scalar,
     `RustCrypto.ForsForest.body_short_spec,
     `RustCrypto.ForsForest.short_loop_spec,

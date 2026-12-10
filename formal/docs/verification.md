@@ -225,7 +225,8 @@ Charon's `rustc-dev`/`rust-src`/LLVM components, and the scalar target.
 | OCaml | `5.3.0` |
 | Charon | `695be3d6292e988eedd8afcb7a709146a0ff4f01`, version `0.1.324` |
 | Aeneas | `fb44cb400eb6bfe7dce97422ebe8fa748b7e4f9b` |
-| EthLib | `ec1f398c9427e374160e68ce158a39e40805fd25`, with the file hashes in [ethlib.json](../ethlib.json) |
+| EthLib Keccak model | `7db138ba49281c9fd2e086e97fb743c4671bb2f6` |
+| EthLib modules retained for the 128-bit proofs | `ec1f398c9427e374160e68ce158a39e40805fd25`, with file hashes for both revisions in [ethlib.json](../ethlib.json) |
 
 With the pinned binaries and Lean available on `PATH`, run from the repository
 root. Set the active extraction toolchain explicitly; installing the nightly alone

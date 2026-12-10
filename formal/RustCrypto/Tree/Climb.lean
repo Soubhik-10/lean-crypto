@@ -7,40 +7,40 @@ namespace RustCrypto.Climb
 open RustCrypto.WotsChain
 set_option maxHeartbeats 2000000
 
-@[step] theorem take_node_success (reader : Slice U8) (h : 16 ≤ reader.val.length) :
-    lean_sphincs.signature.Reader.take 16#usize reader ⦃ out =>
-      out = (some (RustParser.readPrefix 16#usize reader h), RustParser.readSuffix 16#usize reader) ⦄ := by
-  rw [RustParser.take_success 16#usize reader h]
+@[step] theorem take_node_success (reader : Slice U8) (h : 18 ≤ reader.val.length) :
+    lean_sphincs.signature.Reader.take 18#usize reader ⦃ out =>
+      out = (some (RustParser.readPrefix 18#usize reader h), RustParser.readSuffix 18#usize reader) ⦄ := by
+  rw [RustParser.take_success 18#usize reader h]
   simp only [WP.spec_ok]
 
-@[step] theorem take_node_failure (reader : Slice U8) (h : reader.val.length < 16) :
-    lean_sphincs.signature.Reader.take 16#usize reader ⦃ out => out = (none,reader) ⦄ := by
-  rw [RustParser.take_failure 16#usize reader h]
+@[step] theorem take_node_failure (reader : Slice U8) (h : reader.val.length < 18) :
+    lean_sphincs.signature.Reader.take 18#usize reader ⦃ out => out = (none,reader) ⦄ := by
+  rw [RustParser.take_failure 18#usize reader h]
   simp only [WP.spec_ok]
 
 def parentBytes (address : Address) (node sibling : Node) (position : U32) : List U8 :=
   let right := (position &&& 1#u32) != 0#u32
-  (address.val.setSlice! 48 (if right then sibling.val else node.val)).setSlice!
-    64 (if right then node.val else sibling.val)
+  (address.val.setSlice! 40 (if right then sibling.val else node.val)).setSlice!
+    58 (if right then node.val else sibling.val)
 
 def halfPosition (position : U32) : U32 := ⟨position.bv >>> 1⟩
 
 def parentStep (address : Address) (position : U32) (node sibling : Node) : Node × Address :=
   let preimage := parentBytes address node sibling position
-  (Aeneas.Std.Array.from ((RustCrypto.digest preimage).val.take 16) (by simp),
+  (Aeneas.Std.Array.from ((RustCrypto.digest preimage).val.take 18) (by simp),
    Aeneas.Std.Array.from preimage (by simp [preimage, parentBytes]))
 
 @[step] theorem body_success (address : Address) (reader : Slice U8) (position : U32)
     (height level : U32) (node : Node) (hrun : level.val < height.val)
-    (hread : 16 ≤ reader.val.length) :
+    (hread : 18 ≤ reader.val.length) :
     lean_sphincs.tree.climb_loop.body height address reader position node level ⦃ out =>
       match out with
       | .cont (nextAddress,nextReader,nextPosition,nextNode,nextLevel) =>
           nextLevel.val = level.val+1 ∧ nextPosition = halfPosition position ∧
-          nextReader = RustParser.readSuffix 16#usize reader ∧
+          nextReader = RustParser.readSuffix 18#usize reader ∧
           (nextNode,nextAddress) = parentStep
             (positioned address (stepWord (level.val+1)) (halfPosition position)) position node
-            (RustParser.readPrefix 16#usize reader hread)
+            (RustParser.readPrefix 18#usize reader hread)
       | .done _ => False ⦄ := by
   unfold lean_sphincs.tree.climb_loop.body
   have hbranch : level < height := by scalar_tac
@@ -73,7 +73,7 @@ def parentStep (address : Address) (position : U32) (node sibling : Node) : Node
 
 @[step] theorem body_failure (address : Address) (reader : Slice U8) (position : U32)
     (height level : U32) (node : Node) (hrun : level.val < height.val)
-    (hread : reader.val.length < 16) :
+    (hread : reader.val.length < 18) :
     lean_sphincs.tree.climb_loop.body height address reader position node level ⦃ out =>
       out = .done (none,
         positioned address (stepWord (level.val+1)) (halfPosition position), reader) ⦄ := by
@@ -104,9 +104,9 @@ def recover : Nat → Nat → Address → Slice U8 → U32 → Node → Option N
   | 0, _, address, reader, _, node => (some node,address,reader)
   | fuel+1, level, address, reader, position, node =>
       let nextAddress := positioned address (stepWord (level+1)) (halfPosition position)
-      if hread : 16 ≤ reader.val.length then
-        let next := parentStep nextAddress position node (RustParser.readPrefix 16#usize reader hread)
-        recover fuel (level+1) next.2 (RustParser.readSuffix 16#usize reader)
+      if hread : 18 ≤ reader.val.length then
+        let next := parentStep nextAddress position node (RustParser.readPrefix 18#usize reader hread)
+        recover fuel (level+1) next.2 (RustParser.readSuffix 18#usize reader)
           (halfPosition position) next.1
       else (none,nextAddress,reader)
 
@@ -127,7 +127,7 @@ def recover : Nat → Nat → Address → Slice U8 → U32 → Node → Option N
     dsimp only
     by_cases hrun : currentLevel.val < height.val
     · have hf : height.val-currentLevel.val = (height.val-(currentLevel.val+1))+1 := by omega
-      by_cases hread : 16 ≤ currentReader.val.length
+      by_cases hread : 18 ≤ currentReader.val.length
       · apply WP.spec_mono (body_success currentAddress currentReader currentPosition height currentLevel currentNode hrun hread)
         intro result hresult
         cases result with

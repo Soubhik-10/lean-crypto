@@ -74,7 +74,7 @@ def main():
     if tree_hashes(backend) != tree_hashes(runtime / "packages/aeneas"):
         raise RuntimeError("Aeneas runtime differs from the pinned backend")
     stdlib_model = runtime_models.validate_stdlib_model(runtime, backend)
-    proof_files = [ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
+    proof_files = [ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
                    *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
                    *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
     proof_contents = {p: p.read_bytes() for p in proof_files}
@@ -83,7 +83,7 @@ def main():
     pipeline_files = [ROOT / "scripts" / name for name in
                       ["extract_sphincs.py", "translate_sphincs.py", "check_sphincs_source.py",
                        "prepare_rust_runtime.py", "prepare_batching.py"]]
-    pipeline_files += [ROOT / "formal" / name for name in ["ethlib.json", "extractor.json", "lean-toolchain", "lakefile.toml"]]
+    pipeline_files += [ROOT / "formal" / name for name in ["upstream.json", "ethlib.json", "extractor.json", "lean-toolchain", "lakefile.toml"]]
     pipeline_before = {p.relative_to(ROOT).as_posix(): digest(p) for p in pipeline_files}
     for path in proof_files:
         if re.search(r"\b(?:sorry|admit|axiom|native_decide)\b|skipKernelTC|ofReduceBool|implemented_by",
@@ -102,6 +102,11 @@ def main():
         raise RuntimeError("stock runtime library is missing from Lean search path")
     lake_paths = [str(runtime / "stdlib-model/.lake/build/lib/lean") if path == stock_lib else path
                   for path in lake_paths]
+    statement = ROOT / "formal/.cache/leanVM/formal/Statement"
+    revision = json.loads((ROOT / "formal/upstream.json").read_text())["revision"]
+    if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=statement, text=True).strip() != revision:
+        raise RuntimeError("leanVM statement is not at the pinned release")
+    subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "."], cwd=statement, check=True)
     def check_variant(variant):
         env = base_env.copy()
         controls = {}
@@ -133,7 +138,7 @@ def main():
             variant_proofs = ["RustCrypto/Hash/Batch/AppendNodes", "RustCrypto/Hash/Keccak/Rotate", "RustCrypto/Hash/Keccak/Rotations", "RustCrypto/Hash/Keccak/RoundConstants",
                               "RustCrypto/Hash/Keccak/Permutation", "RustCrypto/Hash/Keccak/WordBridge",
                               "RustCrypto/Hash/Keccak/Bridge", "RustCrypto/Hash/Keccak/Loop",
-                              "RustCrypto/Hash/Keccak/Short/Load", "RustCrypto/Hash/Keccak/Short/Store",
+                              "RustCrypto/Hash/Keccak/Short/Tail", "RustCrypto/Hash/Keccak/Short/Load", "RustCrypto/Hash/Keccak/Short/Store",
                               "RustCrypto/Hash/Keccak/Short/Padding", "RustCrypto/Hash/Keccak/Short/Hash",
                               "RustCrypto/Hash/Batch/Nodes", "RustCrypto/Hash/Batch/Parents", "RustCrypto/Hash/Batch/Positions",
                               "RustCrypto/Fors/Batch/Read", "RustCrypto/Fors/Batch/FromFn", "RustCrypto/Fors/Batch/Step", "RustCrypto/Fors/Batch/Walk", "RustCrypto/Fors/Batch/Source", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Full",
@@ -144,6 +149,7 @@ def main():
                     'Hash/Keccak/WordBridge',
                     'Hash/Keccak/Bridge',
                     'Hash/Keccak/Loop',
+                    'Hash/Keccak/Short/Tail',
                     'Hash/Keccak/Short/Load',
                     'Hash/Keccak/Short/Store',
                     'Hash/Keccak/Short/Padding',
@@ -212,10 +218,10 @@ def main():
             "".join("import all " + module.replace("/", ".") + "\n" for module in variant_proofs), 1)
         audit_file.write_text(audit, encoding="utf-8")
         env["LEAN_PATH"] = os.pathsep.join([str(folder), *lake_paths,
-            str(ROOT / "formal/.lake/build/lib/lean")])
-        modules = ["Batching/Keccak", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
+            str(statement / ".lake/build/lib/lean"), str(ROOT / "formal/.lake/build/lib/lean")])
+        modules = ["Implementation/Shake256", "Batching/Keccak", "Batching/Constants", "RustCrypto/Models/Parser", "RustCrypto/Models/Simd", "RustCrypto/Models/Compat", "RustCrypto/Common/Chunks",
                    "LeanSphincs/TypesExternal", "LeanSphincs/Types", "LeanSphincs/FunsExternal",
-                   "LeanSphincs/Funs", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
+                   "LeanSphincs/Funs", "RustCrypto/Hash/Secrets", "RustCrypto/Serialization/Parser", "RustCrypto/Serialization/SignatureFields", "RustCrypto/Serialization/Index", "RustCrypto/Hash/Core", "RustCrypto/Hash/Primitives", "RustCrypto/Verification/Core", "RustCrypto/Serialization/Writer", "RustCrypto/Wots/Encoding/Codeword", "RustCrypto/Wots/Encoding/CodewordBridge", "RustCrypto/Wots/Chain", "RustCrypto/Wots/Encoding/CounterSearch", "RustCrypto/Common/ByteBridge", "RustCrypto/Serialization/ReadBytes", "RustCrypto/Serialization/WriteBytes",
                    "RustCrypto/Common/ByteRelations", "RustCrypto/Signing/Bytes", "RustCrypto/Tree/Climb",
                    "RustCrypto/Wots/Source", "RustCrypto/Common/BigEndian", "RustCrypto/Hash/AddressBridge",
                    "RustCrypto/Hash/TweakableBridge", "RustCrypto/Wots/ChainOrder", "RustCrypto/Wots/Ethlib", "RustCrypto/Hash/DomainFrame", "RustCrypto/Wots/Prf", "RustCrypto/Common/OrderedVector", "RustCrypto/Common/VectorFlatten", "RustCrypto/Wots/Public", "RustCrypto/Wots/PublicLeafBridge", "RustCrypto/Wots/Signing/Source", "RustCrypto/Wots/Signing/Bridge", "RustCrypto/Wots/Encoding/EncodingBridge",
@@ -244,7 +250,7 @@ def main():
             positive = ("module\nimport LeanSphincs.Funs\nopen Aeneas Aeneas.Std Result ControlFlow\n"
                         "namespace lean_sphincs\ndef Control.writer_body" + body +
                         "\nend lean_sphincs\nnamespace WriterControl\n"
-                        "abbrev Node := Aeneas.Std.Array U8 16#usize\n" + contract + "\nend WriterControl\n")
+                        "abbrev Node := Aeneas.Std.Array U8 18#usize\n" + contract + "\nend WriterControl\n")
             control_file = logs / "positiveWriter.lean"
             control_file.write_text(positive, encoding="utf-8")
             checked(["lean", "-DwarningAsError=true", control_file], runtime, logs / "positiveWriter.log", env)
@@ -375,7 +381,7 @@ def main():
     reference.prepare(offline=True)
     if stdlib_model != runtime_models.validate_stdlib_model(runtime, backend):
         raise RuntimeError("standard-library model changed during checking")
-    current_files = [ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
+    current_files = [ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
                      *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
                      *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
     if snapshot != extraction.source_snapshot() or before != {p.relative_to(ROOT).as_posix(): digest(p) for p in current_files}:
@@ -384,7 +390,7 @@ def main():
               "source_functional_refinement_complete": True,
               "sources": snapshot, "proof_sources": before, "toolchain": pin,
               "stdlib_model": stdlib_model, "pipeline_sources": pipeline_before,
-              "trust_boundary": ["Lean kernel and standard foundations", "pinned Charon/Aeneas translation", "documented Rust standard-library, Alloy Keccak and wide word interface models"],
+              "trust_boundary": ["Lean kernel and standard foundations", "pinned Charon/Aeneas translation", "documented Rust standard-library, Alloy Keccak, RustCrypto SHAKE256 and wide word interface models"],
               "not_proved": ["cryptographic hardness", "hash-query trace equivalence", "constant time or side channels", "Rust compiler, external dependency machine code or CPU correctness"],
               "translation_report_sha256": report_sha256, "variants": evidence, "controls": controls}
     (output / "evidence.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

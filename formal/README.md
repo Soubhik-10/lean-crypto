@@ -82,7 +82,7 @@ Our Rust signer hashes the public-seed derivation before the PRF-key derivation,
 * `search_none_iff`, `search_some_spec` and `search_counter_no_wrap`: bounded counter search fails exactly when every attempted encoding fails; success gives the least accepted counter in range, and at the actual `2^32` production limit that counter cannot wrap a 32-bit word.
 * `search_eq_otsSignFrom`: that bounded search followed by chain opening equals the pinned statement's entire WOTS signer for every attempt budget and start counter, including failure. It does not assume signing succeeds. These older lemmas do not themselves prove whole-signature failure propagation, streaming tree construction or byte serialization.
 
-`Implementation/Axioms.lean` inspects every theorem in the new namespace and rejects dependencies beyond `propext`, `Classical.choice` and `Quot.sound`. The inventory requires each of the eight documented declarations by name and verifies that it is a theorem; generated equation or auxiliary lemmas cannot replace a missing required theorem. Upstream's escape scanner also checks all of our Lean files. Kernel-skipping options, proof holes and native-decision proof shortcuts are forbidden.
+`Implementation/Axioms.lean` inspects every theorem in the new namespace and rejects dependencies beyond `propext`, `Classical.choice` and `Quot.sound`. The inventory requires each of the documented declarations by name and verifies that it is a theorem; generated equation or auxiliary lemmas cannot replace a missing required theorem. Upstream's escape scanner also checks all of our Lean files. Kernel-skipping options, proof holes and native-decision proof shortcuts are forbidden.
 
 ## Conformance corpus and strict comparisons
 
@@ -114,7 +114,7 @@ lake exe cache get
 python3 -I ../tools/escape-scan.py ../Statement ../common .
 python3 -I ../lake-build.py . Sphincs FORS FORS.Axioms signature-kat \
   Implementation Implementation.Axioms implementation-kat
-lake env lean -DwarningAsError=true Implementation/Axioms.lean
+lake env lean -DwarningAsError=true --run Implementation/Axioms.lean
 cd ../../../../..
 export RUSTFLAGS='-C target-cpu=x86-64'
 export FORMAL_CASES_DIR="$PWD/formal/.cache/local-cases"
@@ -240,8 +240,9 @@ signing success for every key/message is not assumed or promised.
 
 ### Pins and reproduction
 
-[`ethlib.json`](ethlib.json) pins EthLib to
-`ec1f398c9427e374160e68ce158a39e40805fd25` and records the reference source hashes.
+[`ethlib.json`](ethlib.json) pins the Keccak model and its byte types to
+`7db138ba49281c9fd2e086e97fb743c4671bb2f6`. Its separate legacy entry retains
+the modules needed by the previous 128-bit SPHINCS proofs.
 [`extractor.json`](extractor.json) pins Aeneas to
 `fb44cb400eb6bfe7dce97422ebe8fa748b7e4f9b`, Charon to
 `695be3d6292e988eedd8afcb7a709146a0ff4f01` (version `0.1.324`), Rust to

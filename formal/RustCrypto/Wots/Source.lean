@@ -1,14 +1,16 @@
 module
 public import RustCrypto.Wots.Chain
+public import RustCrypto.Hash.Secrets
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.WotsSource
 open RustCrypto.WotsChain
+open Implementation.Shake256 (Reader)
 set_option maxHeartbeats 2000000
 
 def domain (address : Address) (tag pair : U32) : Address :=
-  Aeneas.Std.Array.from (((address.val.setSlice! 32 (core.num.U32.to_be_bytes tag).val).setSlice!
-    36 (core.num.U32.to_be_bytes pair).val).setSlice! 40 (List.replicate 8 0#u8)) (by simp)
+  Aeneas.Std.Array.from (((address.val.set 27 (UScalar.cast .U8 tag)).setSlice!
+    28 (core.num.U32.to_be_bytes pair).val).setSlice! 32 (List.replicate 8 0#u8)) (by simp)
 
 @[step] theorem domain_spec (address : Address) (tag pair : U32) :
     lean_sphincs.hash.HashContext.set_domain address tag pair ⦃ out =>
@@ -18,143 +20,125 @@ def domain (address : Address) (tag pair : U32) : Address :=
   apply Aeneas.Std.Array.ext
   simpa only [domain, Aeneas.Std.Array.from_val] using hout
 
-def chainStart (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair chain : U32) : Node × Address :=
-  let prfAddress := positioned (domain address 5#u32 pair) chain 0#u32
-  let preimage := prfAddress.val.setSlice! 48 seed.val
-  let secret : Node := Aeneas.Std.Array.from ((digest preimage).val.take 16) (by simp)
-  let next : Address := Aeneas.Std.Array.from preimage (by simp [preimage])
-  (secret, domain next 0#u32 pair)
+def prfAddress (address : Address) (pair : U32) : Address :=
+  positioned (domain address 5#u32 pair) 0#u32 0#u32
 
-@[step] theorem chain_start_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair chain : U32) :
-    lean_sphincs.wots.chain_start address seed pair chain ⦃ out =>
-      out = chainStart address seed pair chain ⦄ := by
-  unfold lean_sphincs.wots.chain_start
+def chainReader (address : Address) (seed : Aeneas.Std.Array U8 32#usize) (pair : U32) : Reader :=
+  Implementation.Shake256.finalize (((prfAddress address pair).val.take 40 ++ seed.val).map
+    fun b => UInt8.ofBitVec b.bv)
+
+@[step] theorem chain_secrets_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize) (pair : U32) :
+    lean_sphincs.wots.chain_secrets address seed pair ⦃ r next =>
+      r = chainReader address seed pair ∧ next = domain (prfAddress address pair) 0#u32 pair ⦄ := by
+  unfold lean_sphincs.wots.chain_secrets
   simp only [lean_sphincs.wots.WOTS_PRF, lean_sphincs.wots.WOTS_CHAIN]
   step with domain_spec
-  step
-  step
+  step with RustCrypto.set_position_spec
+  step with RustCrypto.hash_context_secrets_spec
   step with domain_spec
-  have ha : address2 = positioned (domain address 5#u32 pair) chain 0#u32 := by
+  have ha : address2 = prfAddress address pair := by
     apply Aeneas.Std.Array.ext
-    simpa only [positioned, Aeneas.Std.Array.from_val, address1_post] using address2_post
-  apply Prod.ext
-  · apply Aeneas.Std.Array.ext
-    simpa only [chainStart, Aeneas.Std.Array.from_val, ha] using secret_post
-  · rw [address4_post]
-    apply congrArg (fun current => domain current 0#u32 pair)
-    apply Aeneas.Std.Array.ext
-    simpa only [chainStart, Aeneas.Std.Array.from_val, ha] using secret_post1
+    simpa only [prfAddress, positioned, Aeneas.Std.Array.from_val, address1_post] using address2_post
+  simp_all [chainReader]
 
-def publicStep (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair : U32) (chain : Nat) : Node × Address :=
-  let first := chainStart address seed pair (stepWord chain)
-  walk 3 0 (stepWord chain) first.2 first.1
+def streamNode (r : Reader) : Node :=
+  let bytes := (Implementation.Shake256.read LeanVM.Semantics.keccakF1600 r 18).1
+  Aeneas.Std.Array.from (bytes.map fun b => (⟨b.toBitVec⟩ : U8))
+    (by simp [bytes, Implementation.Shake256.read_length])
 
-@[step] theorem public_body_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair : U32) (ends : List U8) (chain : Usize) (hrun : chain.val < 64) :
-    lean_sphincs.wots.public_leaf_loop.body seed pair address ends chain ⦃ out =>
+def publicStep (address : Address) (reader : Reader) (chain : Nat) : Node × Address :=
+  walk 3 0 (stepWord chain) address (streamNode reader)
+
+@[step] theorem public_body_spec (address : Address) (ends : List U8) (reader : Reader)
+    (chain : Usize) (hrun : chain.val < 72) :
+    lean_sphincs.wots.public_leaf_loop.body address ends reader chain ⦃ out =>
       match out with
-      | .cont (nextAddress,nextEnds,nextChain) =>
-          nextChain.val = chain.val+1 ∧
-          nextAddress = (publicStep address seed pair chain.val).2 ∧
-          nextEnds = ends ++ (publicStep address seed pair chain.val).1.val
+      | .cont (nextAddress, nextEnds, nextReader, nextChain) =>
+        nextChain.val = chain.val + 1 ∧ nextAddress = (publicStep address reader chain.val).2 ∧
+        nextEnds = ends ++ (publicStep address reader chain.val).1.val ∧
+        nextReader = {reader with offset := reader.offset + 18}
       | .done _ => False ⦄ := by
   unfold lean_sphincs.wots.public_leaf_loop.body
   simp only [lean_sphincs.params.WOTS_CHAINS, lean_sphincs.params.CHAIN_END]
-  have hbranch : chain < 64#usize := by scalar_tac
-  simp only [ite_eq_left hbranch]
-  step
-  step with chain_start_spec
-  step
-  step with walk_chain_spec
-  simp only [alloy_primitives.utils.Keccak256.update,
+  have hbranch : chain < 72#usize := by scalar_tac
+  simp only [ite_eq_left hbranch, alloy_primitives.bits.fixed.FixedBytes.new,
+    alloy_primitives.utils.Keccak256.update,
     alloy_primitives.bits.fixed.FixedBytes.Insts.CoreConvertAsRefSliceU8.as_ref]
   step*
   have hi : i = stepWord chain.val := by
     apply UScalar.eq_of_val_eq
     simp only [i_post, UScalar.cast_val_eq, stepWord]
     rfl
-  have hi1 : i1 = stepWord chain.val := by
-    simpa only [i1_post, i_post] using hi
-  have hn := congrArg Prod.fst node_post
-  have ha := congrArg Prod.snd node_post
-  dsimp only at hn ha
-  have hnext : (node1,address2) = publicStep address seed pair chain.val := by
-    simpa only [publicStep, hi, hi1, hn, ha, Nat.sub_zero] using node1_post
-  refine ⟨chain1_post, ?_, ?_⟩
-  · exact congrArg Prod.snd hnext
-  · simpa using congrArg (fun next : Node × Address => ends ++ next.1.val) hnext
+  have ha : a = streamNode reader := by
+    apply Aeneas.Std.Array.ext
+    simpa only [streamNode, Aeneas.Std.Array.from_val] using a_post
+  have hw : (node1, address1) = publicStep address reader chain.val := by
+    simpa only [hi, ha, publicStep, Nat.sub_zero] using node1_post
+  rw [← hw]
+  simp_all only [Aeneas.Std.Array.to_slice, Slice.from_val]
+  simp [Implementation.Shake256.read]
 
-@[irreducible] def publicCollect (seed : Aeneas.Std.Array U8 32#usize) (pair : U32) :
-    Nat → Nat → Address → List U8 → Address × List U8
-  | 0, _, address, ends => (address,ends)
-  | fuel+1, chain, address, ends =>
-      let next := publicStep address seed pair chain
-      publicCollect seed pair fuel (chain+1) next.2 (ends ++ next.1.val)
+@[irreducible] def publicCollect : Nat → Nat → Address → List U8 → Reader → Address × List U8
+  | 0, _, address, ends, _ => (address, ends)
+  | fuel+1, chain, address, ends, reader =>
+    let next := publicStep address reader chain
+    publicCollect fuel (chain+1) next.2 (ends ++ next.1.val) {reader with offset := reader.offset + 18}
 
-@[step] theorem public_loop_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
-    (pair : U32) (ends : List U8) (chain : Usize) :
-    lean_sphincs.wots.public_leaf_loop address seed pair ends chain ⦃ out =>
-      out = publicCollect seed pair (64-chain.val) chain.val address ends ⦄ := by
-  let expected := publicCollect seed pair (64-chain.val) chain.val address ends
+@[step] theorem public_loop_spec (address : Address) (ends : List U8) (reader : Reader) (chain : Usize) :
+    lean_sphincs.wots.public_leaf_loop address ends reader chain ⦃ out =>
+      out = publicCollect (72 - chain.val) chain.val address ends reader ⦄ := by
+  let expected := publicCollect (72 - chain.val) chain.val address ends reader
   unfold lean_sphincs.wots.public_leaf_loop
   apply loop.spec_decr_nat
-    (fun state : Address × List U8 × Usize => 64-state.2.2.val)
-    (fun state : Address × List U8 × Usize =>
-      expected = publicCollect seed pair (64-state.2.2.val) state.2.2.val state.1 state.2.1)
-  · rintro ⟨currentAddress,currentEnds,currentChain⟩ hmodel
-    dsimp only at hmodel
-    dsimp only
-    by_cases hrun : currentChain.val < 64
-    · apply WP.spec_mono (public_body_spec currentAddress seed pair currentEnds currentChain hrun)
+    (fun state : Address × List U8 × Reader × Usize => 72-state.2.2.2.val)
+    (fun state : Address × List U8 × Reader × Usize =>
+      expected = publicCollect (72-state.2.2.2.val) state.2.2.2.val state.1 state.2.1 state.2.2.1)
+  · rintro ⟨currentAddress, currentEnds, currentReader, currentChain⟩ hmodel
+    dsimp only at hmodel ⊢
+    by_cases hrun : currentChain.val < 72
+    · apply WP.spec_mono (public_body_spec currentAddress currentEnds currentReader currentChain hrun)
       intro result hresult
       cases result with
       | done value => exact False.elim hresult
       | cont state =>
-        rcases state with ⟨nextAddress,nextEnds,nextChain⟩
-        rcases hresult with ⟨hc,ha,he⟩
+        rcases state with ⟨nextAddress, nextEnds, nextReader, nextChain⟩
+        rcases hresult with ⟨hc, ha, he, hr⟩
         refine ⟨?_, by scalar_tac⟩
         rw [hmodel]
-        have hf : 64-currentChain.val = (64-(currentChain.val+1))+1 := by omega
+        have hf : 72-currentChain.val = (72-(currentChain.val+1))+1 := by omega
         rw [hf, publicCollect]
-        simp only [hc,ha,he]
+        simp only [hc, ha, he, hr]
     · have hstop : ¬ currentChain < lean_sphincs.params.WOTS_CHAINS := by
         simp only [lean_sphincs.params.WOTS_CHAINS]
         scalar_tac
-      have hz : 64-currentChain.val = 0 := by omega
+      have hz : 72-currentChain.val = 0 := by omega
       simp only [lean_sphincs.wots.public_leaf_loop.body, ite_eq_right hstop, WP.spec_ok]
       simpa only [hz, publicCollect] using hmodel.symm
   · rfl
 
 @[irreducible] def publicLeaf (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
     (pair : U32) : Node × Address :=
-  let initialAddress := domain address 1#u32 pair
-  let ends := publicCollect seed pair 64 0 initialAddress (initialAddress.val.take 48)
-  (Aeneas.Std.Array.from ((digest ends.2).val.take 16) (by simp),ends.1)
+  let pk := domain address 1#u32 pair
+  let ends := publicCollect 72 0 (domain (prfAddress pk pair) 0#u32 pair)
+    (pk.val.take 40) (chainReader pk seed pair)
+  (Aeneas.Std.Array.from ((digest ends.2).val.take 18) (by simp), ends.1)
 
-/-- Source public-key leaf generation terminates and hashes all 64 chain ends in order. -/
+/-- The translated WOTS public leaf reads and hashes all 72 chain ends in order. -/
 @[step] theorem public_leaf_spec (address : Address) (seed : Aeneas.Std.Array U8 32#usize)
     (pair : U32) : lean_sphincs.wots.public_leaf address seed pair ⦃ out =>
       out = publicLeaf address seed pair ⦄ := by
   unfold lean_sphincs.wots.public_leaf
-  simp only [lean_sphincs.wots.WOTS_PUBLIC_KEY]
+  simp only [lean_sphincs.wots.WOTS_PUBLIC_KEY, alloy_primitives.utils.Keccak256.finalize]
   step with domain_spec
-  step
+  step with RustCrypto.accumulator_spec
+  step with chain_secrets_spec
   step with public_loop_spec
-  simp only [alloy_primitives.utils.Keccak256.finalize]
-  step*
-  have hc : (address2,ends1) = publicCollect seed pair 64 0
-      (domain address 1#u32 pair) ((domain address 1#u32 pair).val.take 48) := by
-    simpa only [address1_post, ends_post, Nat.sub_zero] using address2_post
-  have ha := congrArg Prod.fst hc
-  have he := congrArg Prod.snd hc
-  dsimp only at ha he
-  unfold publicLeaf
+  step with RustCrypto.truncate_spec
   apply Prod.ext
   · apply Aeneas.Std.Array.ext
-    simpa only [Aeneas.Std.Array.from_val, he] using fb1_post
-  · exact ha
+    simp_all [publicLeaf]
+    rw [← address3_post]
+  · simp_all [publicLeaf]
+    rw [← address3_post]
 
 end RustCrypto.WotsSource
