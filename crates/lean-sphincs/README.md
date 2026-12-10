@@ -61,6 +61,13 @@ tracks the beta.3 comparisons and the pending all-input source certificate.
 
 ## Benchmarks — 10 December 2026
 
+The AVX2-only context-alignment follow-up reduced reference-controlled
+verification time by 5.9% with RustCrypto and 7.8% with assembly in nine
+process pairs on this host. SSE2 binaries and ARM layout are unchanged.
+The [paired results](../../benchmarks/README.md#avx2-alignment-follow-up)
+include variation and the additional AVX2 stack-space cost. The table below
+retains the full campaign's measurements before this optimization.
+
 Compared with the unmodified beta.3 reference pinned above on an AMD Ryzen 9
 8940HX, Rust 1.97.1, Thin LTO, one codegen unit and logical CPU 0. Each cell
 is **this crate / beta.3**, using the same 11 fixtures. Medians retain all 132

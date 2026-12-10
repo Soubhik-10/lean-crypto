@@ -42,6 +42,11 @@ report also includes the cost of changing from the previous scheme to beta.3.
 
 ### Results — 10 December 2026
 
+The [AVX2 alignment follow-up](../README.md#avx2-alignment-follow-up) compares
+the optimized layout with saved baseline binaries in nine fresh process pairs
+per hashing backend. It retains all raw samples and reports reference-controlled
+changes. The full four-configuration medians below predate that optimization.
+
 The [current report](../README.md) contains all four configurations and the
 [retained raw measurements](../data/sphincs-beta3-2026-12-10.json). It uses 11
 shared fixtures and 132 samples per operation across three processes. Our

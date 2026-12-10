@@ -22,6 +22,7 @@ const PARENT_INPUT_BYTES: usize = PREFIX_BYTES + 2 * NODE_BYTES;
 // Every tweakable hash begins with PK.seed and FIPS 205's compressed address.
 // The prefix stays in place between hashes. The tail holds the current payload.
 #[derive(Clone)]
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "avx2"), repr(align(64)))]
 pub(crate) struct HashContext([u8; PARENT_INPUT_BYTES]);
 
 impl HashContext {

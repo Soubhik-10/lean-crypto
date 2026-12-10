@@ -162,6 +162,12 @@ for the exact assumptions and separate security/model/conformance claims.
 
 ## Benchmarks
 
+A follow-up AVX2 context-alignment change reduced reference-controlled
+verification time by 5.9% with RustCrypto and 7.8% with assembly on this host,
+using nine fresh process pairs per configuration. SSE2 binaries are unchanged.
+See the [paired results and limits](benchmarks/README.md#avx2-alignment-follow-up).
+The full campaign table below records the baseline before that change.
+
 Measured 10 December 2026 against unmodified leanVM
 [`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3)
 at `c61a17c4349fc810cb3715cf6d7ae71a871da365`, using the same 36-byte

@@ -1,6 +1,57 @@
 # Rust benchmark results
 
-## Pinned beta.3 campaign — 10 December 2026
+## AVX2 alignment follow-up
+
+Measured 10 December 2026 against the saved binaries from
+[`caff4aa`](https://github.com/Soubhik-10/lean-crypto/commit/caff4aaa2a5a8416492eb3653dc5c1aa7762327d).
+The change aligns the private hash context to 64 bytes in AVX2 builds. Scheme
+parameters, function bodies and signature bytes are unchanged. The resulting
+SSE2 portable and assembly binaries are byte-for-byte identical to the baseline.
+
+| AVX2 hashing | Verification time change | Signing time change | Key-generation time change |
+| --- | ---: | ---: | ---: |
+| RustCrypto | −5.94% | −1.36% | −1.74% |
+| Assembly | −7.81% | −1.19% | −2.74% |
+
+These are medians of nine paired, reference-controlled time changes per
+configuration; negative means improvement. Each pair runs the saved baseline
+and candidate in separate fresh processes, reversing their order in even pairs.
+Both contain the same pinned beta.3 reference. Each process uses six samples
+per operation, three shared fixtures, 100 ms warmup, a 10 ms adaptive batch
+target and logical CPU 0. Compiler, optimization and CPU flags match the
+baseline campaign below. No outliers are removed.
+
+For each process, take the sample median for our operation and the reference's
+matching operation. Each paired change is:
+
+```text
+100 * ((candidate_ours / candidate_reference) / (baseline_ours / baseline_reference) - 1)
+```
+
+Verification improved in all nine assembly pairs and eight of nine RustCrypto
+pairs. Pair ranges are −13.63% to −1.06% and −10.95% to +0.58%, respectively.
+Signing and key-generation results remain variable: for example, RustCrypto
+key-generation changes range from −57.76% to +4.18%. Their small median gains
+are not stable cross-process guarantees. Host/process timing conditions also
+changed from the earlier full campaign, so its absolute timings remain separate.
+
+The gain comes from changing AVX2 context layout and generated stack code;
+the implementation still performs 829 logical permutations per valid signature.
+An AVX2 context grows from 76 to 128 bytes, so a four-context array grows from
+304 to 512 bytes. No heap allocation is added. SSE2 and ARM retain their earlier
+layouts. Release tests pass in all four configurations (48 runtime tests total),
+as do Clippy and formatting. Proof statements and function bodies are unchanged;
+the source-verification workflow re-extracts changed source before certifying
+the new revision.
+
+[All 1,728 sample batches, per-pair changes, source patch and binary hashes](data/sphincs-avx2-alignment-2026-12-10.json)
+are retained. This follow-up does not rerun aggregation, aggregate verification,
+proving or batching ablations.
+
+## Pinned beta.3 baseline campaign — 10 December 2026
+
+The complete four-configuration campaign below predates the alignment follow-up.
+Its original measurements are retained as baseline evidence.
 
 The reference is unmodified leanVM
 [`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3)

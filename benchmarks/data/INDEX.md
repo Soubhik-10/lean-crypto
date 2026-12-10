@@ -5,6 +5,7 @@ records its own source revisions, build details and sampling boundaries.
 
 | Dataset | Evidence |
 | --- | --- |
+| [AVX2 alignment follow-up](sphincs-avx2-alignment-2026-12-10.json) | Saved baseline versus aligned contexts; nine fresh process pairs per hashing backend, all 1,728 sample batches, control-normalized changes and binary hashes; SSE2 binaries unchanged |
 | [Pinned beta.3 signatures](sphincs-beta3-2026-12-10.json) | SSE2/AVX2 × RustCrypto/assembly; all 12,672 sample batches, 11 shared fixtures, exact pins and build metadata; aggregation was not rerun |
 | [Historical native APIs](native-2026-11-23.json) | Older signature/recovery campaign; all 132 samples per operation and exact setup |
 | [Historical aggregate verifier](verifier-2026-11-23.json) | Older proof format; CPU-pinned default/assembly runs, all paired samples and source/build/proof fingerprints; not new beta.3 results |
