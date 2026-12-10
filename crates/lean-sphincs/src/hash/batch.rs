@@ -138,23 +138,21 @@ fn chi(rotated: &[Word; STATE_LANES]) -> [Word; STATE_LANES] {
     ]
 }
 
-fn permute(state: &mut [Word; STATE_LANES]) {
-    let mut round = 0;
-    while round < ROUNDS {
-        let constant = ROUND_CONSTANTS[round];
-        let parity: [_; 5] = core::array::from_fn(|x| {
-            state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
-        });
-        let theta: [_; 5] =
-            core::array::from_fn(|x| parity[(x + 4) % 5] ^ rotate::<1>(parity[(x + 1) % 5]));
-        macro_rules! lane {
-            ($i:literal) => {
-                rotate::<{ ROTATIONS[$i] }>(state[$i] ^ theta[$i % 5])
-            };
-        }
-        // Rho and pi move lane (x, y) to (y, (2*x + 3*y) mod 5). List the
-        // destination rows explicitly so the compiler emits immediate shifts.
-        #[rustfmt::skip]
+#[inline(always)]
+fn round_once(state: &mut [Word; STATE_LANES], constant: u64) {
+    let parity: [_; 5] = core::array::from_fn(|x| {
+        state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
+    });
+    let theta: [_; 5] =
+        core::array::from_fn(|x| parity[(x + 4) % 5] ^ rotate::<1>(parity[(x + 1) % 5]));
+    macro_rules! lane {
+        ($i:literal) => {
+            rotate::<{ ROTATIONS[$i] }>(state[$i] ^ theta[$i % 5])
+        };
+    }
+    // Rho and pi move lane (x, y) to (y, (2*x + 3*y) mod 5). List the
+    // destination rows explicitly so the compiler emits immediate shifts.
+    #[rustfmt::skip]
         let rotated = [
             lane!(0), lane!(6), lane!(12), lane!(18), lane!(24),
             lane!(3), lane!(9), lane!(10), lane!(16), lane!(22),
@@ -162,10 +160,19 @@ fn permute(state: &mut [Word; STATE_LANES]) {
             lane!(4), lane!(5), lane!(11), lane!(17), lane!(23),
             lane!(2), lane!(8), lane!(14), lane!(15), lane!(21),
         ];
-        *state = chi(&rotated);
-        state[0] ^= Word::new([constant; WIDTH]);
+    *state = chi(&rotated);
+    state[0] ^= Word::new([constant; WIDTH]);
+}
+
+#[inline(always)]
+fn permute(state: &mut [Word; STATE_LANES]) {
+    round_once(state, ROUND_CONSTANTS[0]);
+    let mut round = 1;
+    while round < ROUNDS - 1 {
+        round_once(state, ROUND_CONSTANTS[round]);
         round += 1;
     }
+    round_once(state, ROUND_CONSTANTS[ROUNDS - 1]);
 }
 
 #[cfg(test)]
