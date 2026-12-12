@@ -112,6 +112,19 @@ lockfiles, keeping their dependencies out of the library workspace.
 - [Benchmark setup and data](benchmarks/README.md)
 - [Batching implementation](benchmarks/BATCHING.md)
 
+## Releases
+
+Push a tag matching the workspace version (for example, `v0.1.0`) on a commit
+merged into `main`. The [release workflow](.github/workflows/release.yml) tests
+and publishes `lean-sphincs` to crates.io, then creates a GitHub release.
+`lean-aggregation` and `lean-verifier` remain unpublished.
+
+For the first publication, set `CRATES_IO_INITIAL_TOKEN` in the GitHub `release`
+environment to a short-lived crates.io token allowed to publish new crates.
+Afterward, revoke the token, remove the secret and configure
+[Trusted Publishing](https://crates.io/docs/trusted-publishing) for
+`Soubhik-10/lean-crypto`, workflow `release.yml`, environment `release`.
+
 ## License
 
 MIT OR Apache-2.0. Current pinned leanVM fixtures retain the upstream
