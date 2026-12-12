@@ -12,7 +12,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 mkdir -p "$out/verify_wire" "$out/mutate_valid" "$out/sign_differential"
-fixture="$root/crates/lean-sphincs/tests/vectors/known_answer.hex"
+fixture="$root/crates/sphincs/tests/vectors/known_answer.hex"
 key=$(sed -n '1p' "$fixture")
 signature=$(sed -n '2p' "$fixture")
 message=$(awk 'BEGIN { for (i=0; i<36; i++) printf "%02x", (7*i+3)%256 }')
@@ -26,7 +26,7 @@ index=0
 while read -r name fields; do
     printf '%s' "$fields" | tr -d ' ' | xxd -r -p > "$out/verify_wire/seed-reject-$index"
     index=$((index+1))
-done < "$root/crates/lean-sphincs/tests/vectors/known_answer_rejects.hex"
+done < "$root/crates/sphincs/tests/vectors/known_answer_rejects.hex"
 printf '\000' > "$out/mutate_valid/seed-valid"
 seed=0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186
 printf '%s%s' "$seed" "$message" | xxd -r -p > "$out/sign_differential/seed-known"

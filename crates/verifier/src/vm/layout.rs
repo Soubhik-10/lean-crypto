@@ -34,17 +34,17 @@ impl Form {
         }
     }
 
-    pub fn add_scaled(&mut self, other: &Form, weight: E) {
+    pub fn add_scaled(&mut self, other: &Self, weight: E) {
         for (monomial, &coefficient) in &other.terms {
             *self.terms.entry(monomial.clone()).or_default() += weight * coefficient;
         }
     }
 
     /// `Σ forms`, the empty sum being the zero polynomial.
-    fn sum(forms: impl IntoIterator<Item = Form>) -> Form {
+    fn sum(forms: impl IntoIterator<Item = Self>) -> Self {
         forms
             .into_iter()
-            .fold(Form::default(), |acc, form| acc + form)
+            .fold(Self::default(), |acc, form| acc + form)
     }
 
     pub fn evaluate(&self, column: &[E]) -> E {
@@ -56,8 +56,8 @@ impl Form {
 }
 
 impl Add for Form {
-    type Output = Form;
-    fn add(mut self, other: Form) -> Form {
+    type Output = Self;
+    fn add(mut self, other: Self) -> Self {
         self.add_scaled(&other, E::ONE);
         self
     }
@@ -260,7 +260,7 @@ impl Table {
         (self.constraints)(&vec![E::ZERO; self.width()]).len()
     }
 
-    pub fn width(&self) -> usize {
+    pub const fn width(&self) -> usize {
         self.columns.len()
     }
 
@@ -936,7 +936,7 @@ fn stack(kappas: &[usize]) -> (BTreeMap<usize, u64>, usize, usize) {
 
 /// The level-0 lanes a commitment to the first `placed` words of a `2^stack_log`-word stack encodes: lane `l` holds
 /// words `l 2^(stack_log - INITIAL_FOLDING_FACTOR)` on, and the lanes past the placed words are zero.
-pub fn committed_lanes(placed: u64, stack_log: usize) -> usize {
+pub const fn committed_lanes(placed: u64, stack_log: usize) -> usize {
     placed.div_ceil(1 << (stack_log - INITIAL_FOLDING_FACTOR)) as usize
 }
 

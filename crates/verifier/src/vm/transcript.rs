@@ -138,7 +138,7 @@ impl<'a> Transcript<'a> {
 
     /// Whether the proof's checks run. Every one a replay skips is behind this, and nothing else is but
     /// work only a check reads.
-    pub fn checked(&self) -> bool {
+    pub const fn checked(&self) -> bool {
         self.checked
     }
 
@@ -147,7 +147,7 @@ impl<'a> Transcript<'a> {
     }
 
     /// How many scalars have been read.
-    pub fn scalars_read(&self) -> usize {
+    pub const fn scalars_read(&self) -> usize {
         self.read.scalars.len()
     }
 
@@ -317,7 +317,7 @@ impl<'a> Transcript<'a> {
 }
 
 pub fn sumcheck(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     mut claim: E,
     count: usize,
     equalities: &[Option<E>],

@@ -50,7 +50,7 @@ impl Claims {
     }
 
     /// Returns the number of distinct `(public_key, message)` pairs.
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         #[cfg(feature = "std")]
         {
             self.inner.lean_sphincs.len()
@@ -62,7 +62,7 @@ impl Claims {
     }
 
     /// Returns whether there are no signature obligations.
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 

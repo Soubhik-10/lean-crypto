@@ -29,7 +29,7 @@ const _: () = assert!(
 
 impl Bytecode {
     /// The Fiat-Shamir IV every transcript of this program starts from.
-    pub fn fiat_shamir_iv(&self) -> [u8; 32] {
+    pub const fn fiat_shamir_iv(&self) -> [u8; 32] {
         self.fiat_shamir_iv.0
     }
 
@@ -79,7 +79,7 @@ impl Bytecode {
         })
     }
 
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.len
     }
 

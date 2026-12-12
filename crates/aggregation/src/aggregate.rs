@@ -31,7 +31,7 @@ impl Aggregate {
     }
 
     /// Returns the exact claims established by this aggregate.
-    pub fn claims(&self) -> &Claims {
+    pub const fn claims(&self) -> &Claims {
         &self.claims
     }
 

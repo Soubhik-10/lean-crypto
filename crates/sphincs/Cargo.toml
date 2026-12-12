@@ -1,14 +1,21 @@
 [package]
 name = "lean-sphincs"
-version = "0.1.0"
+description = "LeanSPHINCS key generation, signing and verification with Alloy types"
+
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "LeanSPHINCS key generation, signing and verification with Alloy types"
 license.workspace = true
-readme = "README.md"
 repository.workspace = true
+exclude.workspace = true
 keywords = ["ethereum", "post-quantum", "sphincs", "cryptography", "no-std"]
 categories = ["cryptography", "no-std"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
 
 [dependencies]
 alloy-primitives.workspace = true
@@ -18,12 +25,9 @@ sha3.workspace = true
 wide.workspace = true
 
 [dev-dependencies]
-reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-sphincs.workspace = true
 serde_json.workspace = true
 
 [features]
 default = []
 asm-keccak = ["alloy-primitives/asm-keccak"]
-
-[lints]
-workspace = true

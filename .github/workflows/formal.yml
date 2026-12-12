@@ -219,7 +219,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, re
-          pin = json.load(open('crates/lean-verifier/reference.json'))
+          pin = json.load(open('crates/verifier/reference.json'))
           assert pin['repository'] == 'https://github.com/leanEthereum/leanVM'
           assert re.fullmatch('[0-9a-f]{40}', pin['revision'])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -254,7 +254,7 @@ jobs:
             formal/.cache/verifier-reference/formal/lean_sphincs/.lake/build
             formal/.cache/verifier-reference/formal/lean_xmss/.lake/build
             formal/.cache/verifier-reference/formal/lean_da/.lake/build
-          key: verifier-proofs-2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/lean-verifier/reference.json') }}
+          key: verifier-proofs-2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/verifier/reference.json') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           lake-package-directory: formal/.cache/verifier-reference/formal/lean_vm
@@ -298,7 +298,7 @@ jobs:
         with:
           name: lean-verifier-proof-evidence
           path: |
-            crates/lean-verifier/reference.json
+            crates/verifier/reference.json
             formal/Verifier/Axioms.lean
             ${{ runner.temp }}/verifier-lean-build.log
             ${{ runner.temp }}/verifier-axioms.txt
@@ -328,7 +328,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print('revision=' + json.load(open('crates/lean-verifier/reference.json'))['revision'], file=output)
+              print('revision=' + json.load(open('crates/verifier/reference.json'))['revision'], file=output)
           PY
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

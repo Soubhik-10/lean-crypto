@@ -7,9 +7,9 @@ pinned to [`c61a17c`](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc8
 
 | Crate | Purpose |
 | --- | --- |
-| [lean-sphincs](crates/lean-sphincs) | Allocation-free key generation, deterministic signing and verification |
-| [lean-aggregation](crates/lean-aggregation) | Proof aggregation through the pinned leanVM backend |
-| [lean-verifier](crates/lean-verifier) | Independent native verification of the pinned aggregate protocol |
+| [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
+| [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
+| [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |
 
 All three support `no_std`; aggregation claims and the independent verifier
 use `alloc`. The library workspace supports Rust 1.90. The aggregation reference
@@ -30,7 +30,7 @@ fingerprint-checked program data; see its crate README for setup.
 | Signing budget | 340,000 distinct messages per key |
 | Valid verification | 812 Keccak calls, 829 permutations |
 
-The [crate guide](crates/lean-sphincs/README.md) documents the API and caller
+The [crate guide](crates/sphincs/README.md) documents the API and caller
 requirements. The [canonical scheme](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
 and [release pins](formal/upstream.json) define compatibility.
 
@@ -97,9 +97,11 @@ cargo test --workspace --release --locked
 cargo test --workspace --release --locked --all-features
 cargo test --workspace --release --locked --no-default-features
 cargo +1.90.0 check --workspace --locked --lib --no-default-features
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo doc --workspace --no-deps --all-features --locked
-cargo fmt --all -- --check
+cargo clippy --workspace --release --all-targets --all-features --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked --document-private-items
+cargo fmt --all --check
+cargo deny --locked --all-features check
+cargo machete --with-metadata
 ```
 
 The benchmark, differential-test and fuzz packages have separate manifests and
@@ -113,4 +115,4 @@ lockfiles, keeping their dependencies out of the library workspace.
 ## License
 
 MIT OR Apache-2.0. Current pinned leanVM fixtures retain the upstream
-MIT/Apache-2.0 licenses; see their [provenance](crates/lean-sphincs/tests/vectors/README.md).
+MIT/Apache-2.0 licenses. See their [provenance](crates/sphincs/tests/vectors/README.md).

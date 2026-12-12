@@ -64,11 +64,11 @@ impl K {
     pub const ONE: Self = Self(1);
 
     /// Its transport image: one 64-bit little-endian word.
-    pub fn to_bytes(self) -> [u8; 8] {
+    pub const fn to_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
 
-    pub fn square(self) -> Self {
+    pub const fn square(self) -> Self {
         Self(reduce(spread(self.0)))
     }
 
@@ -135,7 +135,7 @@ impl E {
         Self { c0, c1 }
     }
 
-    pub fn square(self) -> Self {
+    pub const fn square(self) -> Self {
         let (s0, s1) = (spread(self.c0), spread(self.c1));
         // y^2 = x y + 1.
         Self::new(reduce(s0 ^ s1), reduce(s1 << 1))
@@ -143,7 +143,7 @@ impl E {
 
     /// `self^(2^64)`: K is fixed, and y maps to its conjugate y + x.
     #[cfg(test)]
-    fn frobenius(self) -> Self {
+    const fn frobenius(self) -> Self {
         Self::new(self.c0 ^ times_x(self.c1), self.c1)
     }
 
@@ -217,8 +217,8 @@ impl Sum for E {
     }
 }
 
-impl<'a> Sum<&'a E> for E {
-    fn sum<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+impl<'a> Sum<&'a Self> for E {
+    fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.copied().sum()
     }
 }
@@ -229,8 +229,8 @@ impl Product for E {
     }
 }
 
-impl<'a> Product<&'a E> for E {
-    fn product<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+impl<'a> Product<&'a Self> for E {
+    fn product<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.copied().product()
     }
 }

@@ -79,7 +79,7 @@ fn ring_weight(r: &[E], r_prime: &[E], coefficients: &[E]) -> E {
 pub fn ring_switch(
     point: Vec<E>,
     s: &[E],
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
 ) -> Result<(E, impl Fn(&[E]) -> E + use<>), VerifierError> {
     transcript.grind_check(BATCH_GRINDING_BITS)?;
     let challenges = transcript.samples(2 * RING_MAP_WIDTH);

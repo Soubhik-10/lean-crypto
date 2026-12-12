@@ -31,7 +31,7 @@ pub(crate) fn digest_index(digest: &[u8; DIGEST_BYTES]) -> u64 {
 
 // Shared by signing, verification and the test-only boundary exporter.
 #[inline(always)]
-pub(crate) fn take_layer(index: &mut u64, height: u32) -> u32 {
+pub(crate) const fn take_layer(index: &mut u64, height: u32) -> u32 {
     let leaf = (*index & ((1 << height) - 1)) as u32;
     *index >>= height;
     leaf

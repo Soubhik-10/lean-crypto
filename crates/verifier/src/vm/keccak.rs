@@ -286,16 +286,16 @@ pub struct KeccakShape {
 }
 
 impl KeccakShape {
-    pub fn segments(&self) -> usize {
+    pub const fn segments(&self) -> usize {
         ROUNDS / self.depth
     }
 
-    fn pack_bits(&self) -> usize {
+    const fn pack_bits(&self) -> usize {
         self.log_steps - PACK_BITS
     }
 
     /// The slot index of q_keccak: lane `l` of the state segment `m` starts from is slot `25 m + l`.
-    pub fn slot_bits(&self) -> usize {
+    pub const fn slot_bits(&self) -> usize {
         log2_ceil((STATE_LANES * self.segments()) as u64)
     }
 }
@@ -309,7 +309,7 @@ struct Claim {
 
 /// The position `k` columns along from `j`, in the same row and slice.
 #[inline]
-pub fn along(j: usize, k: usize) -> usize {
+pub const fn along(j: usize, k: usize) -> usize {
     let (lane, z) = (j / 64, j % 64);
     64 * ((lane % 5 + k) % 5 + 5 * (lane / 5)) + z
 }
@@ -354,7 +354,7 @@ fn instance_weights(s: E) -> Vec<E> {
 
 /// A claim on the states `step` layers below the committed outputs becomes one on the states a layer further down.
 fn verify_layer(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     shape: KeccakShape,
     step: usize,
     claim: &Claim,
@@ -486,11 +486,11 @@ pub fn input_slice_weights(rho: &[E], slots: &[E]) -> [E; 64] {
 /// The reduction: a claim on every segment's output at `instance`, `depth` layers down to the committed states, then
 /// one opening of them. The last segment's output is the permutation's: `output` weighs its bits (bit `j` is bit
 /// `j % 64` of lane `j / 64`) and `output_value` claims the weighted sum at `instance`. The other segments' outputs are
-/// committed. `inputs` weighs the input words ([`input_words`]) and `input_value` claims their weighted sum at
+/// committed. `inputs` weighs the words defined by [`input_word_windows`] and `input_value` claims their weighted sum at
 /// `instance`, opened at bit level with the committed states. Returns the opening's point and its 64 slices, the bits
 /// of `q_keccak` there.
 pub(crate) fn verify_keccak(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     shape: KeccakShape,
     instance: &[E],
     (output, output_value): (&[E], E),

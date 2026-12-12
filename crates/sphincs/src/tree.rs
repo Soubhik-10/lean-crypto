@@ -211,7 +211,7 @@ impl TopTree {
         Self { nodes, surrogates }
     }
 
-    pub(crate) fn root(&self) -> Node {
+    pub(crate) const fn root(&self) -> Node {
         self.nodes[1]
     }
 

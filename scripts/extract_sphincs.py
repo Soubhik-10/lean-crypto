@@ -23,8 +23,8 @@ VARIANTS = {
 
 
 def source_snapshot():
-    paths = sorted((ROOT / "crates/lean-sphincs/src").rglob("*.rs"))
-    paths += [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "crates/lean-sphincs/Cargo.toml"]
+    paths = sorted((ROOT / "crates/sphincs/src").rglob("*.rs"))
+    paths += [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "crates/sphincs/Cargo.toml"]
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for p in paths}
 

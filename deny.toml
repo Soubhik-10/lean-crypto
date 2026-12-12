@@ -1,0 +1,47 @@
+[advisories]
+yanked = "warn"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Private crates and dev-dependencies use revision-pinned Git dependencies.
+allow-wildcard-paths = true
+highlight = "all"
+
+[licenses]
+include-dev = true
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
+
+# leanVM declares its licenses at the repository root, outside its crate directories.
+# Verify the shared MIT grant for each package without exempting the Git source.
+clarify = [
+    { name = "aggregation", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "claims", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_dispatch", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "fiat_shamir_prover", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "isa", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "keccak256", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "lean_da", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "lean_sphincs", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "lean_vm", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "lean_vrf", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "lean_xmss", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "verifier", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "zkdsl_compiler", expression = "MIT", license-files = [{ path = "../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_keccak_gkr", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_lean_vm_core", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_parallel", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_pcs", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "experimental_primitives", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "stable_keccak_gkr", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "stable_lean_vm_core", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "stable_parallel", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "stable_pcs", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+    { name = "stable_primitives", expression = "MIT", license-files = [{ path = "../../../LICENSE-MIT", hash = 0x37af345a }] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
+allow-git = ["https://github.com/leanEthereum/leanVM"]

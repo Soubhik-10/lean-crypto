@@ -1,7 +1,7 @@
 # Understanding leanSPHINCS and our Rust implementation
 
 This guide records the earlier 128-bit configuration and its benchmarks. The
-updated source uses leanVM's 144-bit scheme; see the [current API and parameters](../crates/lean-sphincs/README.md)
+updated source uses leanVM's 144-bit scheme. See the [current API and parameters](../crates/sphincs/README.md)
 and [current formal status](../formal/Current/README.md). The old numerical
 examples and source certificate below do not describe the current source.
 
@@ -276,7 +276,7 @@ paths together on SSE2 and four on AVX2. SIMD lets one instruction advance
 several independent hash computations within the same thread.
 
 AVX2 also batches independent WOTS+C chain steps. It buffers a small window of
-chains and feeds the finished values to the hasher in signature order. [FORS implementation](../crates/lean-sphincs/src/fors.rs) · [WOTS+C implementation](../crates/lean-sphincs/src/wots.rs)
+chains and feeds the finished values to the hasher in signature order. [FORS implementation](../crates/sphincs/src/fors.rs) · [WOTS+C implementation](../crates/sphincs/src/wots.rs)
 
 ## Build signing trees once
 

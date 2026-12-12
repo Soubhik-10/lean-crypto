@@ -114,7 +114,7 @@ impl core::fmt::Display for VerifierError {
 
 impl core::error::Error for VerifierError {}
 
-fn require(condition: bool, error: VerifierError) -> Result<(), VerifierError> {
+const fn require(condition: bool, error: VerifierError) -> Result<(), VerifierError> {
     if condition { Ok(()) } else { Err(error) }
 }
 
@@ -131,12 +131,12 @@ type StackClaim<'a> = (Box<dyn Fn(&[E]) -> E + 'a>, E);
 /// The challenge is drawn right after the ring switch's map challenges, one verifier message under their one grind
 /// (`BATCH_GRINDING_BITS`), so it takes no grind of its own.
 fn verify_stacked_opening(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     root: Digest,
     stack_log: usize,
     lanes: usize,
     log_inv_rate: usize,
-    claims: &[StackClaim],
+    claims: &[StackClaim<'_>],
 ) -> Result<(), VerifierError> {
     let values: Vec<E> = claims.iter().map(|(_, value)| *value).collect();
     require(
@@ -163,7 +163,7 @@ fn verify_stacked_opening(
 /// An OOD sample, read right after its commitment: a grind of `bits`, a point `z` of the committed variables, then the
 /// committed multilinear at `z`. Level 0's claim follows every other stacked claim.
 fn read_ood(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     vars: usize,
     bits: u32,
 ) -> Result<StackClaim<'static>, VerifierError> {
@@ -218,7 +218,7 @@ const _: () = assert!(
 /// ends at `rho` on `eq(tau, rho) (sum_w e_w out_w(rho) + I) + next(rho, tau) sum_p e_p out_(w(p))(rho)`, where the
 /// prover sends `I = sum_v e_v in_v(rho)`: what is left is linear in the output words.
 fn verify_shift(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     tau: &[E],
     out: &[E],
     input: &[E],
@@ -375,7 +375,7 @@ fn walk(
     // carries the placement's selector, and it leads the batch, taking the first power.
     let qkeccak = layout.placements[QKECCAK].expect("q_keccak is committed");
     let (target, weight) = ring_switch(opening, &slices, &mut transcript)?;
-    let mut stack_claims: Vec<StackClaim> = vec![(
+    let mut stack_claims: Vec<StackClaim<'_>> = vec![(
         Box::new(move |x| qkeccak.eq_above(x) * weight(&x[..qkeccak.variables])),
         target,
     )];

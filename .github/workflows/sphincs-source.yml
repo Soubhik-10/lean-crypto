@@ -3,8 +3,8 @@ name: SPHINCS source verification
 on:
   pull_request:
     paths:
-      - 'crates/lean-sphincs/src/**'
-      - 'crates/lean-sphincs/Cargo.toml'
+      - 'crates/sphincs/src/**'
+      - 'crates/sphincs/Cargo.toml'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'formal/RustCrypto/**'
@@ -26,8 +26,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'crates/lean-sphincs/src/**'
-      - 'crates/lean-sphincs/Cargo.toml'
+      - 'crates/sphincs/src/**'
+      - 'crates/sphincs/Cargo.toml'
       - 'formal/**'
       - 'scripts/**'
       - 'Cargo.toml'

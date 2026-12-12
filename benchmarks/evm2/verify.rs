@@ -1,4 +1,4 @@
-#[path = "../../crates/lean-sphincs/tests/common/mod.rs"]
+#[path = "../../crates/sphincs/tests/common/mod.rs"]
 mod common;
 mod reference;
 

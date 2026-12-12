@@ -25,7 +25,7 @@ pub(crate) fn recover_fors(
     Some(truncate(roots.finalize()))
 }
 
-fn leaf_position(digest: &[u8; DIGEST_BYTES], tree_index: usize) -> u32 {
+const fn leaf_position(digest: &[u8; DIGEST_BYTES], tree_index: usize) -> u32 {
     let bit = tree_index * FORS_HEIGHT as usize;
     let at = bit / 8;
     let field = u32::from_be_bytes([0, digest[at], digest[at + 1], digest[at + 2]]);

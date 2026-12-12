@@ -1,15 +1,19 @@
 [package]
 name = "lean-aggregation"
-version = "0.1.0"
+description = "leanSPHINCS aggregation with Alloy types and the pinned leanVM backend"
 publish = false
+
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "leanSPHINCS aggregation with Alloy types and the pinned leanVM backend"
 license.workspace = true
-readme = "README.md"
 repository.workspace = true
+exclude.workspace = true
 keywords = ["ethereum", "post-quantum", "sphincs", "cryptography"]
 categories = ["cryptography"]
+
+[lints]
+workspace = true
 
 [dependencies]
 lean-sphincs.workspace = true
@@ -25,6 +29,3 @@ experimental-prover = ["std", "lean_vm/experimental_prover"]
 name = "adapter"
 harness = false
 required-features = ["std"]
-
-[lints]
-workspace = true

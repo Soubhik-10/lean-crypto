@@ -19,7 +19,7 @@ pub(crate) fn hash_leaf(image: &[K]) -> Digest {
     Digest(hash.finalize().0)
 }
 
-/// One query's whole path, as a walk of an opening rebuilds it ([`crate::Read`]).
+/// The path reconstructed for one query in [`super::Read`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MerklePath {
     pub leaf_index: u64,

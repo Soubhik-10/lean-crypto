@@ -15,7 +15,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 
 /// The grind before the fingerprint `(weights, beta)`: unequal push and pull multisets pass the product check with
 /// probability at most `2^mu / |E|`, `mu` the push depth.
-pub fn bus_grinding_bits(mu: usize) -> u32 {
+pub const fn bus_grinding_bits(mu: usize) -> u32 {
     grinding_bits(1 << mu)
 }
 
@@ -34,7 +34,7 @@ const _: () = assert!(KECCAK_MIN_STEPS_LOG >= 2);
 /// leaf values there.
 fn verify_gkr_grand_products(
     depth: usize,
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
 ) -> Result<(E, Vec<E>, Vec<E>), VerifierError> {
     let (shared, count) = (transcript.next_scalar()?, transcript.next_scalar()?);
     let mut values = vec![shared, shared, count];
@@ -90,7 +90,7 @@ struct BusLayout {
     tables: Vec<Placement>,    // one per block a table owns, in the side's own block order
 }
 
-pub(crate) fn framework_log_rows(log_memory: usize, log_bytecode: usize) -> [usize; 3] {
+pub(crate) const fn framework_log_rows(log_memory: usize, log_bytecode: usize) -> [usize; 3] {
     [0, log_memory, log_bytecode] // state, memory, bytecode
 }
 
@@ -126,7 +126,7 @@ pub struct ColumnClaim {
 
 impl ColumnClaim {
     /// `None` for a column nothing commits, whose claim never reaches the stack.
-    pub fn on_stack(&self, layout: &Layout) -> Option<StackClaim<'static>> {
+    pub fn on_stack(&self, layout: &Layout<'_>) -> Option<StackClaim<'static>> {
         let point = layout.placements[self.column]?.stack_point(&self.point, layout.stack_log);
         Some((Box::new(move |x| eq_eval(&point, x)), self.value))
     }
@@ -147,8 +147,8 @@ pub struct BusResult {
 /// The bus, in the proof's order: the grind and the fingerprint `(weights, beta)`, a weight per tuple slot; the batched GKR;
 /// the framework blocks' committed columns at zeta; the bytecode's share and its sumcheck.
 pub fn verify_bus_balance(
-    layout: &Layout,
-    transcript: &mut Transcript,
+    layout: &Layout<'_>,
+    transcript: &mut Transcript<'_>,
 ) -> Result<BusResult, VerifierError> {
     let framework_log_rows = framework_log_rows(layout.log_memory, layout.log_bytecode);
     let push_layout = bus_layout(&framework_log_rows, &layout.push);
@@ -218,7 +218,7 @@ pub fn verify_bus_balance(
     };
 
     let final_pc = gpow((1 << layout.log_bytecode) - 1); // the execution ends at the bytecode's last instruction
-    let sides: [Side; N_TREES] = [
+    let sides: [Side<'_>; N_TREES] = [
         (
             &layout.push,
             &push_layout,
@@ -300,7 +300,7 @@ pub fn table_sumcheck(
     form_powers: &[E],
     equality_point: &[E],
     target: E,
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
 ) -> Result<Vec<TableEvaluations>, VerifierError> {
     let n_rounds = table_log_heights.iter().copied().max().unwrap_or(0);
     let (challenges, claim) = sumcheck(transcript, target, 4, &vec![None; n_rounds])?;

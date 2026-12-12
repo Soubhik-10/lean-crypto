@@ -1,0 +1,38 @@
+[package]
+name = "lean-verifier"
+description = "Native no_std aggregate-proof verification for the pinned leanVM protocol"
+publish = false
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+categories = ["cryptography", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy-primitives.workspace = true
+
+[dev-dependencies]
+lean-sphincs.workspace = true
+lean_vm.workspace = true
+reference-aggregation.workspace = true
+reference-verifier.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[features]
+default = []
+asm-keccak = ["alloy-primitives/asm-keccak"]
+
+[[bench]]
+name = "verify"
+harness = false
+
+[[example]]
+name = "conformance"
+test = false

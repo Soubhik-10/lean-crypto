@@ -4,27 +4,54 @@ exclude = ["testing", "fuzz", "benchmarks/evm2"]
 resolver = "3"
 
 [workspace.package]
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Soubhik-10/lean-crypto"
-
-[workspace.dependencies]
-lean-sphincs = { path = "crates/lean-sphincs", version = "0.1.0", default-features = false }
-lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365", default-features = false }
-alloy-primitives = { version = "1.7.3", default-features = false }
-wide = { version = "0.7.33", default-features = false }
-sha3 = { version = "0.11.0", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+exclude = ["benches/", "tests/"]
 
 [workspace.lints.rust]
+missing_debug_implementations = "warn"
 missing_docs = "warn"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unnameable_types = "warn"
 unreachable_pub = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.rustdoc]
+all = "warn"
 
 [workspace.lints.clippy]
-uninlined_format_args = "warn"
+all = { level = "warn", priority = -1 }
+branches_sharing_code = "warn"
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+derive_partial_eq_without_eq = "warn"
+explicit_iter_loop = "warn"
+manual_assert = "warn"
+missing_const_for_fn = "warn"
 redundant_clone = "warn"
+redundant_else = "warn"
+suspicious_operation_groupings = "warn"
+uninlined_format_args = "warn"
+use_self = "warn"
+
+[workspace.dependencies]
+lean-sphincs = { version = "0.1.0", path = "crates/sphincs", default-features = false }
+
+# Keep the backend and differential tests on the same leanVM revision.
+lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365", default-features = false }
+reference-aggregation = { package = "aggregation", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+reference-verifier = { package = "verifier", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+
+alloy-primitives = { version = "1.7.3", default-features = false }
+sha3 = { version = "0.11.0", default-features = false }
+wide = { version = "0.7.33", default-features = false }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
 
 [profile.bench]
 lto = "thin"

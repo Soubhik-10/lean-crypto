@@ -6,8 +6,8 @@ publish = false
 
 [dependencies]
 alloy-primitives = { version = "1.7.3", default-features = false }
-lean-sphincs = { path = "../../crates/lean-sphincs" }
-lean-verifier = { path = "../../crates/lean-verifier" }
-lean-aggregation = { path = "../../crates/lean-aggregation", default-features = false }
+lean-sphincs = { path = "../../crates/sphincs" }
+lean-verifier = { path = "../../crates/verifier" }
+lean-aggregation = { path = "../../crates/aggregation", default-features = false }
 
 [workspace]

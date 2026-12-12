@@ -4,7 +4,7 @@
 See the [current verification guide](../Current/README.md) for the 144-bit
 mathematical statement, source proofs, dependency audit and conformance tests.
 
-This guide explains the correctness claim for `crates/lean-sphincs`, how it is
+This guide explains the correctness claim for `crates/sphincs`, how it is
 proved, and how to check the evidence. The scope is the SPHINCS crate. The
 aggregation and independent VM-verifier crates have separate proof and
 conformance gates described in the [formal overview](../README.md).

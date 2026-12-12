@@ -16,19 +16,23 @@ def main():
     parser.add_argument("reference", type=Path)
     args = parser.parse_args()
     reference = args.reference.resolve()
-    pin = json.loads((ROOT / "crates/lean-verifier/reference.json").read_text())
+    pin = json.loads((ROOT / "crates/verifier/reference.json").read_text())
     actual = subprocess.check_output(["git", "-C", str(reference), "rev-parse", "HEAD"], text=True).strip()
     assert actual == pin["revision"], (actual, pin["revision"])
     for name, expected in pin["files"].items():
         assert hashlib.sha256((reference / name).read_bytes()).hexdigest() == expected, name
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
-    native = workspace["workspace"]["dependencies"]["lean_vm"]
-    assert native["rev"] == actual and native["git"] == pin["repository"]
-    crate = tomllib.loads((ROOT / "crates/lean-verifier/Cargo.toml").read_text())
-    for name in ("reference-aggregation", "reference-verifier"):
-        dependency = crate["dev-dependencies"][name]
-        assert dependency["rev"] == actual and dependency["git"] == pin["repository"], name
-    profile = (ROOT / "crates/lean-verifier/src/profile.rs").read_text()
+    for crate, section, names in (
+        ("aggregation", "dependencies", ("lean_vm",)),
+        ("sphincs", "dev-dependencies", ("reference-sphincs",)),
+        ("verifier", "dev-dependencies", ("lean_vm", "reference-aggregation", "reference-verifier")),
+    ):
+        manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())
+        for name in names:
+            assert manifest[section][name]["workspace"] is True, (crate, name)
+            dependency = workspace["workspace"]["dependencies"][name]
+            assert dependency["rev"] == actual and dependency["git"] == pin["repository"], name
+    profile = (ROOT / "crates/verifier/src/profile.rs").read_text()
     revision = re.search(r'pub const REFERENCE_REVISION: &str\s*=\s*"([0-9a-f]+)";', profile)
     assert revision and revision[1] == actual, "profile reference revision"
     for name in ("Statement", "common", "lean_vm", "lean_xmss", "lean_sphincs", "lean_da"):

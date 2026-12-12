@@ -92,13 +92,13 @@ if [[ $action == report ]]; then report; exit 0; fi
 mkdir -p -- "$BENCH_BUILD"
 exec {build_lock}>"$BENCH_BUILD/build.lock"
 flock -n "$build_lock" || { fail 'Another verifier build owns this directory'; exit 1; }
-source_state=$(source_snapshot crates/lean-verifier benchmarks/verifier.sh)
+source_state=$(source_snapshot crates/verifier benchmarks/verifier.sh)
 builds='{}'
 for backend in "${backends[@]}"; do
     features=(); [[ $backend != assembly ]] || features=(--features lean-verifier/asm-keccak)
     command=(env -u CARGO_ENCODED_RUSTFLAGS -u SHA3_ASM_SCRIPT "RUSTFLAGS=-C target-cpu=$target_cpu" \
         "CARGO_TARGET_DIR=$BENCH_BUILD/cargo" CARGO_PROFILE_BENCH_LTO=thin CARGO_PROFILE_BENCH_CODEGEN_UNITS=1 CARGO_PROFILE_BENCH_OPT_LEVEL=3 CARGO_PROFILE_BENCH_INCREMENTAL=false)
-    graph=$("${command[@]}" cargo "+$toolchain" metadata --locked --format-version 1 --manifest-path "$BENCH_ROOT/crates/lean-verifier/Cargo.toml" --no-default-features "${features[@]}")
+    graph=$("${command[@]}" cargo "+$toolchain" metadata --locked --format-version 1 --manifest-path "$BENCH_ROOT/crates/verifier/Cargo.toml" --no-default-features "${features[@]}")
     graph=$(jq -c '(.resolve.nodes|map({key:.id,value:.features})|from_entries) as $features|[.packages[]|{name,version,source,features:$features[.id]}]' <<<"$graph")
     jq -e 'all(.[];.name!="alloy-primitives" or (.features|index("keccak-cache-global")|not))' <<<"$graph" >/dev/null
     command+=(cargo "+$toolchain" build -p lean-verifier --profile bench --locked --bench verify --no-default-features "${features[@]}" --message-format=json-render-diagnostics)
@@ -109,7 +109,7 @@ for backend in "${backends[@]}"; do
     entry=$(jq -n --arg binary "$BENCH_BUILD/$backend" --arg sha256 "$(digest "$BENCH_BUILD/$backend")" --argjson graph "$graph" --argjson command "$(json_command "${command[@]}")" '{binary:$binary,binary_sha256:$sha256,resolved_cargo_features:$graph,command:$command}')
     builds=$(jq --arg backend "$backend" --argjson entry "$entry" '.+{($backend):$entry}' <<<"$builds")
 done
-[[ $(jq -r .source_sha256 <<<"$source_state") == "$(source_snapshot crates/lean-verifier benchmarks/verifier.sh | jq -r .source_sha256)" ]] || { fail 'Sources changed during compilation'; exit 1; }
+[[ $(jq -r .source_sha256 <<<"$source_state") == "$(source_snapshot crates/verifier benchmarks/verifier.sh | jq -r .source_sha256)" ]] || { fail 'Sources changed during compilation'; exit 1; }
 [[ $action != build ]] || exit 0
 session=${session:-$BENCH_ROOT/benchmarks/results/verifier-$(date -u +%Y%m%dT%H%M%SZ)}
 session=$(realpath -m -- "$session")
@@ -119,7 +119,7 @@ lock_cpus "$cpu"
 machine=$(machine_snapshot "$cpu")
 atomic_json "$session/metadata.json" -n --argjson plan "$plan" --argjson source "$source_state" --argjson builds "$builds" \
     --argjson machine "$machine" --arg rustc "$(rustc "+$toolchain" -vV)" --arg cc "$("${CC:-cc}" --version | head -n 1)" \
-    --arg reference "$(jq -r .revision crates/lean-verifier/reference.json)" \
+    --arg reference "$(jq -r .revision crates/verifier/reference.json)" \
     '{plan:$plan,source:$source,builds:$builds,machine_before:$machine,rustc:$rustc,cc:$cc,reference_revision:$reference,profile:{opt_level:3,lto:"thin",codegen_units:1}}'
 for ((pass=1;pass<=passes;pass++)); do
     # Alternate build order across fresh processes; each process also alternates native calls.
@@ -134,7 +134,7 @@ for ((pass=1;pass<=passes;pass++)); do
 done
 after=$(machine_snapshot "$cpu")
 require_same_machine "$machine" "$after"
-[[ $(jq -r .source_sha256 <<<"$source_state") == "$(source_snapshot crates/lean-verifier benchmarks/verifier.sh | jq -r .source_sha256)" ]] || { fail 'Sources changed during measurement'; exit 1; }
+[[ $(jq -r .source_sha256 <<<"$source_state") == "$(source_snapshot crates/verifier benchmarks/verifier.sh | jq -r .source_sha256)" ]] || { fail 'Sources changed during measurement'; exit 1; }
 atomic_json "$session/metadata.json" --argjson after "$after" '.+{machine_after:$after}' "$session/metadata.json"
 report
 printf 'Results: %s/measurements.json\n' "$session"

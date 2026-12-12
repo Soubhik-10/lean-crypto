@@ -126,7 +126,7 @@ defaults to `native`; CPU selection must lie inside the current allocation.
 A new run requires a fresh `--session`. Metadata records the exact source and
 binary fingerprints, dependency features, Rust/C compiler, flags, CPU and sampling
 settings. The report rejects missing/duplicate processes and incomplete samples.
-See the [crate results](../crates/lean-verifier/README.md#validation-and-benchmarks).
+See the [crate results](../crates/verifier/README.md#validation-and-benchmarks).
 
 ## Native signature and evm2 matrix
 

@@ -11,8 +11,7 @@ pub struct Fixture {
 pub fn fixtures() -> &'static [Fixture] {
     static FIXTURES: OnceLock<Vec<Fixture>> = OnceLock::new();
     FIXTURES.get_or_init(|| {
-        let mut lines =
-            include_str!("../../crates/lean-sphincs/tests/vectors/known_answer.hex").lines();
+        let mut lines = include_str!("../../crates/sphincs/tests/vectors/known_answer.hex").lines();
         let key = hex::decode(lines.next().unwrap()).unwrap();
         vec![Fixture {
             key: PublicKey::try_from(key.as_slice()).unwrap(),

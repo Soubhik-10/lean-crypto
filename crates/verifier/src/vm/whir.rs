@@ -103,7 +103,7 @@ fn ext_row(words: &[K]) -> Vec<E> {
 }
 
 fn sample_queries(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     block_length: u64,
     count: usize,
 ) -> Result<Vec<u64>, VerifierError> {
@@ -254,7 +254,7 @@ struct GluedClaim {
 /// the whole folded lane, checks the queries against it, and closes with a sumcheck over the low part. Level 0
 /// commits the first `lanes` of its lanes, the others zero.
 pub fn verify_whir(
-    transcript: &mut Transcript,
+    transcript: &mut Transcript<'_>,
     log_n: usize,
     lanes: usize,
     log_inv_rate: usize,

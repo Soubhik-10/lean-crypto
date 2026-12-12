@@ -83,7 +83,7 @@ Aggregation and the independent verifier use the pinned beta.3 protocol and
 have their own mathematical models and finite conformance checks. They do not
 have a complete Rust-source refinement certificate. The SPHINCS certificate
 does not certify the prover, VM verifier, entire workspace or application.
-See the [verifier guide](../crates/lean-verifier/README.md) for format and limits.
+See the [verifier guide](../crates/verifier/README.md) for format and limits.
 
 The [earlier verification walkthrough](docs/verification.md) is explicitly
 historical: its parameter-specific examples and certificate describe the
