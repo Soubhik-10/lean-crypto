@@ -5,10 +5,10 @@ format, pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The crate uses
 `no_std` with `alloc`; its sole runtime dependency is Alloy primitives. The
 reference compiler and prover are development dependencies.
 
-The current format replaces the earlier encoding outright. It carries a fixed
-23-coordinate deferred point, its claimed field value and the remaining VM proof
-bytes. Claims are supplied separately as strictly sorted, distinct 36-byte
-key/message pairs for XMSS and SPHINCS, plus an optional 32-byte DA root.
+The proof contains a 23-coordinate deferred point, its claimed field value and
+the remaining VM proof bytes. Claims are supplied separately as strictly sorted,
+distinct 36-byte key/message pairs for XMSS and SPHINCS, plus an optional
+32-byte DA root.
 
 `Verifier::new` accepts only the pinned program's 8,388,608 stacked words and
 checks its fingerprint before preparing evaluation tables. Reuse that context.
@@ -41,21 +41,11 @@ cargo check -p lean-verifier --lib --no-default-features
 
 Tests compare valid proofs at every supported rate, recursive merge/pruning,
 both schemes, DA binding, malformed proofs and wrong claims with the pinned
-reference. Historical wire theorems for the replaced transport do not certify
-this encoding; the current mathematical model and kernel checks are separate
-from a source-refinement proof of this port.
-
-The VM proof job exports the guest constants and kernel-checks the end theorems
-from the same pinned beta.3 checkout.
+reference. The [VM proofs](../../formal/README.md#aggregate-verifier) cover
+the mathematical model. The Rust verifier has no source certificate.
 
 ## Validation and benchmarks
 
-The 10 December 2026 beta.3 benchmark campaign covers standalone leanSPHINCS
-only. Aggregate proof verification and aggregation were not rerun.
-
-The retained [23 November aggregate verifier measurements](../../benchmarks/data/verifier-2026-11-23.json)
-use the older reference `84780fb42667bc288c0e567c125b7e10479fb568` and its
-earlier proof format. They are historical results, not beta.3 performance
-results. The [benchmark report](../../benchmarks/README.md#historical-aggregation-results)
-keeps those measurements separate from the new signature campaign. Passing
-current conformance tests does not refresh the older benchmark timings.
+The [aggregate verifier results](../../benchmarks/README.md#historical-aggregation-results)
+and [raw measurements](../../benchmarks/data/verifier-2026-11-23.json) use the
+pre-beta.3 proof format at `84780fb`.

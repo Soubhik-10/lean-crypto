@@ -2,7 +2,7 @@
 
 leanSPHINCS aggregation using leanVM's `bindings-v0.23.0-beta.3` backend at
 `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Claims use 36-byte public keys and
-messages. The old signature and aggregate encodings are replaced directly.
+messages.
 
 `Claims` sorts and deduplicates `(PublicKey, Message)` pairs in reference order.
 It supports `no_std` with `alloc`. The default `std` feature enables the reference
@@ -39,9 +39,5 @@ cargo test -p lean-aggregation --release --no-default-features
 
 ## Benchmark scope
 
-The 10 December 2026 beta.3 campaign measures standalone leanSPHINCS key
-generation, signing and verification. Aggregation and proving were not rerun.
-The published aggregation/prover results are historical measurements of older
-revisions, not performance measurements of this beta.3 backend. See the
-[benchmark report](../../benchmarks/README.md) and
-[historical prover reports](../../benchmarks/archive/PROVING_RESULTS.md).
+The [prover benchmarks](../../benchmarks/archive/PROVING_RESULTS.md) use older
+revisions. The [beta.3 report](../../benchmarks/README.md) covers standalone signatures.

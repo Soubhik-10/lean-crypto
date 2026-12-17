@@ -72,19 +72,12 @@ The [current guide](Current/README.md#functional-contracts-and-comparisons)
 also documents finite Rust-versus-Lean comparisons. Those tests complement the
 universal source proofs; they do not replace them.
 
-The [model workflow](../.github/workflows/formal.yml) separately checks pinned
-scheme/implementation proofs, comparison executables and VM proofs. AI assistance
-contributed to implementation and proofs; acceptance rests on the stated claims
-and checked evidence.
+The [model workflow](../.github/workflows/formal.yml) separately checks the
+scheme, comparison executables and VM proofs.
 
 ## Aggregate verifier
 
-Aggregation and the independent verifier use the pinned beta.3 protocol and
-have their own mathematical models and finite conformance checks. They do not
-have a complete Rust-source refinement certificate. The SPHINCS certificate
-does not certify the prover, VM verifier, entire workspace or application.
-See the [verifier guide](../crates/verifier/README.md) for format and limits.
-
-The [earlier verification walkthrough](docs/verification.md) is explicitly
-historical: its parameter-specific examples and certificate describe the
-retired scheme. Use the current guide and workflow for beta.3.
+The VM workflow exports the guest constants from the pinned beta.3 checkout
+and checks the model proofs in Lean. The Rust source certificate covers only
+`lean-sphincs`. See the [verifier guide](../crates/verifier/README.md) for the
+aggregate format and checks.

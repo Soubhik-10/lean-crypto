@@ -1,47 +1,29 @@
-# Coverage-guided differential fuzzing
+# Differential fuzzing
 
-The libFuzzer targets call the implementation and the pinned comparison library
-through the same oracles as the large randomized test runner. They fail on
-panics, differing verification outcomes, key differences or signature differences.
-Cargo-fuzz instruments Rust coverage and uses AddressSanitizer by default.
+The signature targets compare `lean-sphincs` against the pinned leanVM implementation.
 
 | Target | Input and checks |
 | --- | --- |
-| `verify_wire` | Public key, message and arbitrary-length signature bytes; compare both verifiers. |
-| `mutate_valid` | Edits to a valid fixture, including counters and later tree paths; compare both verifiers. Unedited inputs exercise successful verification. |
-| `sign_differential` | Secret seed and message; compare key generation, deterministic signing, cross-verification and field mutations. This target is deliberately slower. |
+| `verify_wire` | Compare verification of a 36-byte public key, 36-byte message and arbitrary signature bytes. |
+| `mutate_valid` | Apply up to 64 four-byte edits to a fixture selected by the first byte. |
+| `sign_differential` | Compare keys, signatures and verification for a 32-byte seed and 36-byte message. Short inputs are zero-padded. |
 
-The corpus seeder reads the repository's pinned CC0 EthLib data. It provides
-valid signatures, malformed lengths, edits throughout every layer and two signing
-seeds. For long campaigns, `--full-signing-corpus` adds known answers and
-boundary patterns. The small default lets signing fuzzers reach mutations quickly. Corpus initialization preserves discoveries
-from previous runs. Generated corpora and crash artifacts stay out of Git.
+From the repository root, seed the corpus with the [leanVM vectors](../crates/sphincs/tests/vectors/README.md).
 
-On Linux or another supported sanitizer environment:
+```sh
+cargo +nightly-2026-10-20 install cargo-fuzz --version 0.13.2 --locked
+sh scripts/seed_fuzz.sh
+cargo +nightly-2026-10-20 fuzz run verify_wire -- -max_total_time=600 -max_len=10003 -timeout=120
+cargo +nightly-2026-10-20 fuzz run mutate_valid -- -max_total_time=600 -max_len=257 -timeout=120
+cargo +nightly-2026-10-20 fuzz run sign_differential -- -max_total_time=600 -max_len=68 -timeout=120
+```
 
-    cargo +nightly-2026-10-20 install cargo-fuzz --version 0.13.2 --locked
-    sh scripts/seed_fuzz.sh
-    cargo +nightly-2026-10-20 fuzz run verify_wire fuzz/corpus/verify_wire -- -max_total_time=600 -max_len=7805 -timeout=120 -print_final_stats=1
-    cargo +nightly-2026-10-20 fuzz run mutate_valid fuzz/corpus/mutate_valid -- -max_total_time=600 -max_len=257 -timeout=120 -print_final_stats=1
-    cargo +nightly-2026-10-20 fuzz run sign_differential fuzz/corpus/sign_differential -- -max_total_time=600 -max_len=64 -timeout=120 -print_final_stats=1
+Replay a failure with the same target, features and compiler flags.
 
-Pass `--features asm-keccak` or `--features tiny-keccak` before `--` to test
-another backend. Use the same compiler flags when reproducing a failure.
-To exercise the paired SSE2 path set `RUSTFLAGS="-C target-cpu=x86-64"`.
-CPU-tuned builds exercise the compiler-selected path; the tiny-keccak workaround
-adds `-C no-vectorize-slp` without disabling explicitly written SIMD.
+```sh
+cargo +nightly-2026-10-20 fuzz run verify_wire fuzz/artifacts/verify_wire/crash-HASH
+```
 
-Replay any crash directly:
-
-    cargo +nightly-2026-10-20 fuzz run verify_wire fuzz/artifacts/verify_wire/crash-HASH
-
-Replace the target with the one that produced the artifact. `cargo fuzz tmin`
-can reduce a crashing input before turning it into a permanent regression test.
-The wire encoding is 32 public-key bytes, 32 message bytes, then signature bytes.
-Mutation inputs start with a fixture selector followed by four-byte edit records.
-Signing inputs are zero-padded to 64 bytes; the first half is the secret seed.
-
-The CI workflow retains corpus caches, crash artifacts and execution statistics.
-It configures short PR runs and longer nightly campaigns for baseline RustCrypto,
-CPU-tuned assembly and CPU-tuned tiny-keccak builds. Local corpus counts alone
-are not execution counts; inspect libFuzzer's coverage and final statistics.
+See the [signature workflow](../.github/workflows/security-tests.yml) for backend
+flags and the [aggregate workflow](../.github/workflows/aggregate-fuzz.yml) for
+`aggregate_decode` and `aggregate_verify`.
