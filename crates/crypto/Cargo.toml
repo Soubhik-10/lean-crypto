@@ -1,0 +1,33 @@
+[package]
+name = "lean-crypto"
+description = "Typed signing and verification for leanSPHINCS"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+keywords = ["ethereum", "post-quantum", "sphincs", "cryptography", "no-std"]
+categories = ["cryptography", "no-std"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lean-sphincs = { workspace = true, optional = true }
+
+[features]
+default = ["sphincs"]
+sphincs = ["dep:lean-sphincs"]
+asm-keccak = ["lean-sphincs?/asm-keccak"]
+
+[[example]]
+name = "lean_sphincs"
+required-features = ["sphincs"]
+test = true
+harness = false

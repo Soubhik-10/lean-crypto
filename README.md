@@ -5,11 +5,12 @@ with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc81
 
 | Crate | Purpose |
 | --- | --- |
+| [lean-crypto](crates/crypto) | Common `Signer` and `Verifier` traits with typed leanSPHINCS keys |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
 | [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
 | [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |
 
-Start with the [signing example](crates/sphincs/README.md). leanSPHINCS signs
+Start with the [signing example](crates/crypto/examples/lean_sphincs.rs). leanSPHINCS signs
 36-byte messages and produces 5,646-byte signatures. Callers must track the
 limit of 340,000 distinct messages per key.
 
