@@ -40,6 +40,63 @@ impl fmt::Display for SignError {
 
 impl core::error::Error for SignError {}
 
+/// A borrowed signing seed with its public key and cached public tree.
+///
+/// Reuse the key across messages to avoid rebuilding the top tree. The caller
+/// must track the limit of 340,000 distinct messages across all uses of the seed.
+///
+/// The tree occupies about 36 KiB inline. A stack-allocated key needs that
+/// much space plus stack space for construction and signing. Check peak stack
+/// usage on the target before signing on a small stack.
+pub struct SigningKey<'a> {
+    seed: &'a B256,
+    public_key: PublicKey,
+    top: TopTree,
+}
+
+impl fmt::Debug for SigningKey<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SigningKey { .. }")
+    }
+}
+
+impl<'a> SigningKey<'a> {
+    /// Borrows a uniformly random secret seed and builds the public tree once.
+    pub fn from_seed(seed: &'a B256) -> Self {
+        let (pk_seed, _) = expand_key(seed);
+        let mut public_key = PublicKey::ZERO;
+        public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
+        let mut address = HashContext::new(&public_key);
+        let top = TopTree::new(&mut address, seed);
+        public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+        Self {
+            seed,
+            public_key,
+            top,
+        }
+    }
+
+    /// Returns the cached public key.
+    pub const fn public_key(&self) -> PublicKey {
+        self.public_key
+    }
+
+    /// Signs a domain-separated 36-byte message using the prepared tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same search exhaustion errors as [`sign`].
+    pub fn sign(&self, message: &Message) -> Result<Signature, SignError> {
+        sign_prepared(
+            self.seed,
+            message,
+            COUNTER_LIMIT,
+            &self.public_key,
+            &self.top,
+        )
+    }
+}
+
 /// Derives a public key, encoded as `PK.seed || PK.root`, from a secret seed.
 ///
 /// The caller must generate the seed from 32 uniformly random bytes and keep it
@@ -132,15 +189,22 @@ fn sign_with_limit(
     message: &Message,
     counter_limit: u64,
 ) -> Result<Signature, SignError> {
-    let (pk_seed, sk_prf) = expand_key(seed);
-    let mut public_key = PublicKey::ZERO;
-    public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
-    let mut address = HashContext::new(&public_key);
-    let top = TopTree::new(&mut address, seed);
-    public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+    let key = SigningKey::from_seed(seed);
+    sign_prepared(seed, message, counter_limit, &key.public_key, &key.top)
+}
 
+fn sign_prepared(
+    seed: &B256,
+    message: &Message,
+    counter_limit: u64,
+    public_key: &PublicKey,
+    top: &TopTree,
+) -> Result<Signature, SignError> {
+    // Re-derive the PRF key per message so the cache holds only public data.
+    let (pk_seed, sk_prf) = expand_key(seed);
+    let mut address = HashContext::new(public_key);
     let initial = randomizer(&sk_prf, &pk_seed, message);
-    let (rho, digest, mut index) = find_randomizer(&public_key, message, initial, counter_limit)
+    let (rho, digest, mut index) = find_randomizer(public_key, message, initial, counter_limit)
         .ok_or(SignError::RandomizerExhausted)?;
     let mut tree_index = index;
     let bottom_leaf = crate::params::take_layer(&mut tree_index, LAYER_HEIGHTS[0]);

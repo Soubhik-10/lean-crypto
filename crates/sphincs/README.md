@@ -5,12 +5,12 @@ for [leanVM bindings-v0.23.0-beta.3](https://github.com/leanEthereum/leanVM/rele
 pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The standard signing profile follows the [canonical leanSPHINCS specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean).
 
 ```rust
-use lean_sphincs::{B256, Message, SignError, key_gen, sign, verify};
+use lean_sphincs::{B256, Message, SignError, SigningKey, verify};
 
 fn round_trip(seed: &B256, message: &Message) -> Result<(), SignError> {
-    let key = key_gen(seed);
-    let signature = sign(seed, message)?;
-    assert!(verify(&key, message, signature.as_slice()));
+    let signer = SigningKey::from_seed(seed);
+    let signature = signer.sign(message)?;
+    assert!(verify(&signer.public_key(), message, signature.as_slice()));
     Ok(())
 }
 ```
@@ -37,7 +37,9 @@ parameter set.
 
 Verification streams signature fields and batches independent hashes on SSE2
 or AVX2.
-Signing caches about 36 KiB of public top-tree nodes on the stack. Secret
+Reuse `SigningKey` to avoid rebuilding the public tree for each message. Its
+inline cache occupies about 36 KiB. A stack-allocated key needs additional stack
+space during construction and signing. Secret
 derivation uses SHAKE256 independently of Alloy's optional global Keccak cache.
 `asm-keccak` selects Alloy's assembly backend for Keccak hashing.
 
@@ -54,7 +56,7 @@ cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 ```
 
-The [current source certificate](../../formal/Current/README.md) covers
+The [source certificate](../../formal/Current/README.md) covers
 deterministic functional refinement for scalar, SSE2, AVX2 and the two x86
 assembly-hashing configurations. Its production-source hashes match
 [`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5).

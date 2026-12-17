@@ -27,7 +27,7 @@ mod verifier;
 mod wots;
 
 pub use alloy_primitives::B256;
-pub use signing::{SignError, key_gen, sign};
+pub use signing::{SignError, SigningKey, key_gen, sign};
 
 /// Size of a public key, encoded as `PK.seed || PK.root`.
 pub const PUBLIC_KEY_BYTES: usize = 36;

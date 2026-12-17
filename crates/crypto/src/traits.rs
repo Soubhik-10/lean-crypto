@@ -6,8 +6,8 @@ pub trait Signer {
     type Message: ?Sized;
     /// Encoded signature produced by this key.
     type Signature: AsRef<[u8]>;
-    /// Public key that verifies this signer's signatures.
-    type VerifyingKey: Verifier<Message = Self::Message>;
+    /// Public key that verifies this signer's signatures and exposes its encoded bytes.
+    type VerifyingKey: Verifier<Message = Self::Message> + AsRef<[u8]>;
     /// Failure reported by the signing algorithm.
     type Error: core::error::Error;
 
