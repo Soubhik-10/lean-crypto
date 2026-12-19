@@ -1,7 +1,7 @@
 //! Keccak-256 for independent short inputs on x86-64.
 
+use super::super::Node;
 use super::NODE_BYTES;
-use crate::Node;
 #[cfg(not(target_feature = "avx2"))]
 use wide::u64x2 as Word;
 #[cfg(target_feature = "avx2")]
@@ -177,8 +177,8 @@ fn permute(state: &mut [Word; STATE_LANES]) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{NODE_INPUT_BYTES, PARENT_INPUT_BYTES};
     use super::*;
-    use crate::hash::{NODE_INPUT_BYTES, PARENT_INPUT_BYTES};
     use alloy_primitives::keccak256_uncached;
 
     fn check<const N: usize>(inputs: [&[u8; N]; WIDTH]) {

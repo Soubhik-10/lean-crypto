@@ -5,12 +5,12 @@ for [leanVM bindings-v0.23.0-beta.3](https://github.com/leanEthereum/leanVM/rele
 pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The standard signing profile follows the [canonical leanSPHINCS specification](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean).
 
 ```rust
-use lean_sphincs::{B256, Message, SignError, key_gen, sign, verify};
+use lean_sphincs::{B256, Message, SignError, SigningKey, verify};
 
 fn round_trip(seed: &B256, message: &Message) -> Result<(), SignError> {
-    let key = key_gen(seed);
-    let signature = sign(seed, message)?;
-    assert!(verify(&key, message, signature.as_slice()));
+    let signer = SigningKey::from_seed(seed);
+    let signature = signer.sign(message)?;
+    assert!(verify(&signer.public_key(), message, signature.as_slice()));
     Ok(())
 }
 ```
@@ -19,6 +19,25 @@ The caller supplies a uniformly random 32-byte seed, keeps it secret and tracks
 the lifetime budget of 340,000 distinct messages per key. Messages are exactly 36 bytes; transaction hashing
 and integration-specific encoding are the caller's responsibility. Padding an
 existing 32-byte digest is not an agreed protocol mapping.
+
+Enable the `v160` feature to use `lean_sphincs::v160`, compatible with
+[leanVM bindings v0.25.0](https://github.com/leanEthereum/leanVM/tree/9e2be15fa108cebd2b374f20e7e5955af6cacdbf).
+It has 40-byte keys and messages, 6,772-byte signatures, 17 FORS trees,
+40 WOTS+C chains with target sum 375, and layer heights 5, 5, 20.
+The context is `leanSPHINCS:160-v1`. Its standard profile retains 1,024
+top-tree leaves and permits 130,687 signing requests per seed, including repeats
+and failures. Track requests across all devices. The cached tree uses about
+40 KiB inline, with additional stack needed during construction and signing.
+The root API continues to use the 144-bit configuration.
+
+```sh
+cargo test -p lean-sphincs --release --features v160
+```
+
+The v160 signing and verification APIs have the same names as the root API.
+Every message byte is passed unchanged. Its source proof is tracked separately
+and is outside the existing 144-bit certificate. Aggregation and the aggregate
+verifier remain pinned to beta.3.
 
 | Item | Value |
 | --- | --- |
@@ -37,7 +56,9 @@ parameter set.
 
 Verification streams signature fields and batches independent hashes on SSE2
 or AVX2.
-Signing caches about 36 KiB of public top-tree nodes on the stack. Secret
+Reuse `SigningKey` to avoid rebuilding the public tree for each message. Its
+inline cache occupies about 36 KiB. A stack-allocated key needs additional stack
+space during construction and signing. Secret
 derivation uses SHAKE256 independently of Alloy's optional global Keccak cache.
 `asm-keccak` selects Alloy's assembly backend for Keccak hashing.
 
@@ -54,7 +75,7 @@ cargo check -p lean-sphincs --lib --no-default-features
 cargo clippy -p lean-sphincs --all-targets --all-features -- -D warnings
 ```
 
-The [current source certificate](../../formal/Current/README.md) covers
+The [source certificate](../../formal/Current/README.md) covers
 deterministic functional refinement for scalar, SSE2, AVX2 and the two x86
 assembly-hashing configurations. Its production-source hashes match
 [`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5).

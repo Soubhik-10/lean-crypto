@@ -15,7 +15,7 @@ theorem stage_spec (key : Sphincs.SigningKey) (idx : Nat) (l : Fin 3) (limit : U
     (htag : address.val.take 18 = seed.val) (hindex : sourceIndex.val = idx / 2^(Sphincs.layerHeights.take l.val).sum)
     (hpk : nativeNode seed = key.publicSeed) (hsk : nativeBytes secret.val = key.seed)
     (hcache : cachePaths key idx cache) :
-    lean_sphincs.signing.sign_with_limit_loop.body secret limit cache address sourceIndex serialized node off stage
+    lean_sphincs.signing.sign_prepared_loop.body secret limit cache address sourceIndex serialized node off stage
       ⦃ out => resultAt key idx l seed ((native serialized).toList.take off.val)
         (choice key idx l (nativeNode node) limit.val) out ⦄ := by
   let tree := (Sphincs.position idx l.val).1
@@ -27,7 +27,7 @@ theorem stage_spec (key : Sphincs.SigningKey) (idx : Nat) (l : Fin 3) (limit : U
   have hrun : stage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
     simp [Slice.len,Aeneas.Std.Array.to_slice,Slice.from_val,RustIndex.layer_heights_eq]
     scalar_tac
-  unfold lean_sphincs.signing.sign_with_limit_loop.body
+  unfold lean_sphincs.signing.sign_prepared_loop.body
   simp only [lift,bind_ok,ite_eq_left hrun]
   step as ⟨height,hheightWord⟩
   have hh : height = stepWord ((Sphincs.layerHeights.getD l.val 0)) := by

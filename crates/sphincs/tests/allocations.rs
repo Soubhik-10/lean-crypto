@@ -1,8 +1,8 @@
-//! Allocation counting for the public verification API.
+//! Allocation counting for the public signature operations.
 
 mod common;
 
-use lean_sphincs::{B256, key_gen, sign, verify};
+use lean_sphincs::{B256, SigningKey, key_gen, sign, verify};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -49,9 +49,28 @@ fn signature_operations_allocate_nothing() {
     let valid = verify(&public_key, &message, &signature);
     let generated_key = key_gen(&seed);
     let generated_signature = sign(&seed, &message);
+    let signer = SigningKey::from_seed(&seed);
+    let cached_key = signer.public_key();
+    let cached_signature = signer.sign(&message);
+    #[cfg(feature = "v160")]
+    {
+        use lean_sphincs::v160;
+        let message = v160::Message::repeat_byte(0x42);
+        let signer = v160::SigningKey::from_seed(&seed);
+        let signature = signer.sign(&message).unwrap();
+        assert_eq!(v160::sign(&seed, &message).unwrap(), signature);
+        assert_eq!(signer.public_key(), v160::key_gen(&seed));
+        assert!(v160::verify(
+            &signer.public_key(),
+            &message,
+            signature.as_slice()
+        ));
+    }
     COUNTING.store(false, Ordering::SeqCst);
     assert!(valid);
     assert_eq!(generated_key, public_key);
     assert_eq!(generated_signature.unwrap().as_slice(), signature);
+    assert_eq!(cached_key, public_key);
+    assert_eq!(cached_signature.unwrap().as_slice(), signature);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 }

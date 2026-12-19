@@ -2,7 +2,7 @@
 
 The normative scheme is [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean). The [pins](../upstream.json) identify its revision and the matching leanVM beta.3 bindings. CI compares the scheme, SHAKE, Keccak and signature-model sources after accounting for the Lean import prefix. The standard signer keeps 1,024 top-tree leaves. Signatures contain 5,646 bytes and use 16 FORS trees and 36 WOTS chains with target sum 340.
 
-## Current source certificate
+## Source certificate
 
 The production sources at
 [`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5)
@@ -10,7 +10,7 @@ passed the [complete source-verification gate](https://github.com/Soubhik-10/lea
 on 10 December 2026. Its `sphincs-source-evidence` artifact records complete
 source functional refinement and kernel checks for scalar (the AArch64
 extraction), SSE2, AVX2, SSE2 with assembly hashing and AVX2 with assembly
-hashing. All 14 production-source hashes match this checkout. The negative
+hashing. That certificate predates the reusable signing key. The negative
 controls reject skipped source work, injected assumptions, missing required
 contracts and incorrect SIMD operations.
 

@@ -1,6 +1,6 @@
 //! Streaming Merkle construction, authentication paths and top-tree caching.
 
-use crate::{
+use super::{
     Node,
     hash::{HashContext, SecretReader},
     params::{KEPT_HEIGHT, LAYER_HEIGHTS, MAX_TREE_HEIGHT},
@@ -58,7 +58,7 @@ fn tree_leaf(
         } => {
             let secret = Node::new(secrets.take());
             address.set_domain(FORS_TREE, *key_pair);
-            address.set_position(0, (*tree_index << crate::params::FORS_HEIGHT) | index);
+            address.set_position(0, (*tree_index << super::params::FORS_HEIGHT) | index);
             (address.hash_node(&secret.0), secret)
         }
     }
@@ -85,7 +85,7 @@ fn tree_parent(
             address.set_domain(FORS_TREE, *key_pair);
             address.set_position(
                 height,
-                (*tree_index << (crate::params::FORS_HEIGHT - height)) | index,
+                (*tree_index << (super::params::FORS_HEIGHT - height)) | index,
             );
         }
     }

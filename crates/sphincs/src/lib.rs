@@ -1,5 +1,6 @@
 //! Key generation, signing and verification for leanVM's `bindings-v0.23.0-beta.3`
 //! leanSPHINCS configuration at `c61a17c4349fc810cb3715cf6d7ae71a871da365`.
+//! Enable `v160` for the 40-byte key/message configuration from bindings v0.25.0.
 //!
 //! This is the Keccak-256 / WOTS+C / FORS configuration with a three-layer
 //! hypertree of heights 5, 5 and 18. It is a variant of SLH-DSA, not a verifier
@@ -16,6 +17,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+// Both parameter sets compile the same modules with distinct constants and types.
+#![allow(clippy::duplicate_mod)]
 
 mod fors;
 mod hash;
@@ -26,8 +29,12 @@ mod tree;
 mod verifier;
 mod wots;
 
+/// leanSPHINCS 160-v1 from leanVM bindings v0.25.0.
+#[cfg(feature = "v160")]
+pub mod v160;
+
 pub use alloy_primitives::B256;
-pub use signing::{SignError, key_gen, sign};
+pub use signing::{SignError, SigningKey, key_gen, sign};
 
 /// Size of a public key, encoded as `PK.seed || PK.root`.
 pub const PUBLIC_KEY_BYTES: usize = 36;
@@ -37,6 +44,9 @@ pub const MESSAGE_BYTES: usize = 36;
 
 /// Size of a complete serialized signature.
 pub const SIGNATURE_BYTES: usize = 5646;
+
+/// Maximum distinct messages per standard 144-bit key.
+pub const SIGNATURE_LIMIT: u64 = 340_000;
 
 /// A public key, encoded as the 18-byte `PK.seed` followed by the 18-byte `PK.root`.
 pub type PublicKey = alloy_primitives::FixedBytes<PUBLIC_KEY_BYTES>;

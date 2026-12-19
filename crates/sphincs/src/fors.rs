@@ -1,6 +1,6 @@
 //! FORS signing and public-key recovery from serialized tree openings.
 
-use crate::{
+use super::{
     Node,
     hash::{HashContext, truncate},
     params::{DIGEST_BYTES, FORS_HEIGHT, FORS_OPENING_BYTES, FORS_TREES, NODE_BYTES},
@@ -46,7 +46,7 @@ fn recover_trees(
         let position = leaf_position(digest, tree_index);
         address.set_position(0, position);
         let node = address.hash_node(reader.take()?);
-        roots.update(crate::tree::climb(
+        roots.update(super::tree::climb(
             address,
             reader,
             position,
@@ -67,14 +67,29 @@ fn recover_trees(
     digest: &[u8; DIGEST_BYTES],
     roots: &mut Keccak256,
 ) -> Option<()> {
-    use crate::hash::VERIFY_BATCH_WIDTH;
+    use super::hash::VERIFY_BATCH_WIDTH;
 
     const BATCH_BYTES: usize = FORS_OPENING_BYTES * VERIFY_BATCH_WIDTH;
-    const { assert!(FORS_TREES.is_multiple_of(VERIFY_BATCH_WIDTH)) };
 
     let mut addresses = core::array::from_fn(|_| address.clone());
     let mut tree_index = 0;
     while tree_index < FORS_TREES {
+        // The 17th opening in 160-v1 does not fill a SIMD group.
+        #[cfg(feature = "v160")]
+        if FORS_TREES - tree_index < VERIFY_BATCH_WIDTH {
+            let position = leaf_position(digest, tree_index);
+            address.set_position(0, position);
+            let node = address.hash_node(reader.take()?);
+            roots.update(super::tree::climb(
+                address,
+                reader,
+                position,
+                FORS_HEIGHT,
+                node,
+            )?);
+            tree_index += 1;
+            continue;
+        }
         let openings = reader
             .take::<BATCH_BYTES>()?
             .as_chunks::<FORS_OPENING_BYTES>()
@@ -82,7 +97,7 @@ fn recover_trees(
             .first_chunk::<VERIFY_BATCH_WIDTH>()?;
         let positions = core::array::from_fn(|lane| leaf_position(digest, tree_index + lane));
         let nodes = recover_batch(&mut addresses, openings, positions);
-        crate::hash::append_nodes(roots, &nodes);
+        super::hash::append_nodes(roots, &nodes);
         tree_index += VERIFY_BATCH_WIDTH;
     }
     Some(())
@@ -90,10 +105,10 @@ fn recover_trees(
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn recover_batch(
-    addresses: &mut [HashContext; crate::hash::VERIFY_BATCH_WIDTH],
-    openings: &[[u8; FORS_OPENING_BYTES]; crate::hash::VERIFY_BATCH_WIDTH],
-    mut positions: [u32; crate::hash::VERIFY_BATCH_WIDTH],
-) -> [Node; crate::hash::VERIFY_BATCH_WIDTH] {
+    addresses: &mut [HashContext; super::hash::VERIFY_BATCH_WIDTH],
+    openings: &[[u8; FORS_OPENING_BYTES]; super::hash::VERIFY_BATCH_WIDTH],
+    mut positions: [u32; super::hash::VERIFY_BATCH_WIDTH],
+) -> [Node; super::hash::VERIFY_BATCH_WIDTH] {
     HashContext::set_positions(addresses, 0, positions);
     let first =
         core::array::from_fn(|lane| Node::new(openings[lane].as_chunks::<NODE_BYTES>().0[0]));
@@ -131,10 +146,10 @@ pub(crate) fn sign(
         address.set_domain(6, key_pair);
         address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
         let secrets = address.secrets(seed);
-        let (root, secret) = crate::tree::build_tree(
+        let (root, secret) = super::tree::build_tree(
             address,
             seed,
-            crate::tree::TreeKind::Fors {
+            super::tree::TreeKind::Fors {
                 tree_index: tree_index as u32,
                 key_pair,
                 secrets,
@@ -146,7 +161,7 @@ pub(crate) fn sign(
         let opening =
             &mut output[tree_index * FORS_OPENING_BYTES..(tree_index + 1) * FORS_OPENING_BYTES];
         opening[..NODE_BYTES].copy_from_slice(secret.as_slice());
-        crate::signature::write_nodes(&mut opening[NODE_BYTES..], &path);
+        super::signature::write_nodes(&mut opening[NODE_BYTES..], &path);
         roots.update(root);
         tree_index += 1;
     }
