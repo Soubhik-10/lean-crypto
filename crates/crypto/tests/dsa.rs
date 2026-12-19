@@ -21,7 +21,10 @@ fn check_signer(key: &impl Signer<Message = [u8]>, scheme: Scheme, pk_len: usize
 
 mod ml_dsa {
     use super::*;
-    use lean_crypto::ml_dsa::{MlDsa44, MlDsaParams, SigningKey, VerifyingKey};
+    use lean_crypto::ml_dsa::{MlDsa44, MlDsa65, MlDsaParams, SigningKey, VerifyingKey};
+
+    const ML44: &[u8] = include_bytes!("vectors/ml-dsa-44.bin");
+    const ML65: &[u8] = include_bytes!("vectors/ml-dsa-65.bin");
 
     fn check_vector<P: MlDsaParams>(
         wrong: &VerifyingKey<P>,
@@ -48,15 +51,26 @@ mod ml_dsa {
         let key = SigningKey::<MlDsa44>::from_seed(&[7; 32]);
         check_signer(&key, Scheme::MlDsa44, 1312, 2420);
         let public = key.verifying_key();
-        check_vector(
-            &public,
-            include_bytes!("vectors/ml-dsa-44.bin"),
-            1312,
-            2420,
-            255,
-        );
-        assert!(VerifyingKey::<MlDsa44>::try_from(&[0; 1952][..]).is_err());
-        assert!(!public.verify(b"message", &[0; 3309]));
+        check_vector(&public, ML44, 1312, 2420, 255);
+        assert!(VerifyingKey::<MlDsa44>::try_from(&ML65[..1952]).is_err());
+        assert!(!public.verify(b"message", &ML65[1952..1952 + 3309]));
+    }
+
+    #[test]
+    fn ml_dsa_65() {
+        let key = SigningKey::<MlDsa65>::from_seed(&[7; 32]);
+        check_signer(&key, Scheme::MlDsa65, 1952, 3309);
+        let public = key.verifying_key();
+        check_vector(&public, ML65, 1952, 3309, 217);
+        assert!(VerifyingKey::<MlDsa65>::try_from(&ML44[..1312]).is_err());
+        assert!(!public.verify(b"message", &ML44[1312..1312 + 2420]));
+    }
+
+    #[test]
+    fn raw_key_with_der_prefix() {
+        let (pk, signature) = include_bytes!("vectors/ml-dsa-65-der-prefix.bin").split_at(1952);
+        let public = VerifyingKey::<MlDsa65>::try_from(pk).unwrap();
+        assert!(public.verify(&[0x44; 32], signature));
     }
 
     #[test]
