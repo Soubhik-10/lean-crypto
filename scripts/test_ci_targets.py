@@ -1,0 +1,215 @@
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from ci_targets import (CORE, ADAPTERS, GATES, Snapshot, changed_paths, dependency_names,
+                        lock_affected, main, select)
+
+
+def snapshot(extra=None):
+    dependencies = {
+        "lean-sphincs": {"sha3", "serde_json"},
+        "lean-aggregation": {"lean-sphincs"},
+        "lean-verifier": {"lean-sphincs"},  # Also follow test-only consumers.
+        "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa"},
+        "lean-ml-dsa": {"ml-dsa"},
+        "lean-slh-dsa": {"slh-dsa"},
+    }
+    packages = {name: {"path": f"crates/{name.removeprefix('lean-')}/",
+                       "dependencies": deps, "production": deps,
+                       "features": {"v160", "asm-keccak"} if name == "lean-sphincs" else set()}
+                for name, deps in dependencies.items()}
+    packages["lean-verifier"]["production"] = set()
+    packages["lean-sphincs"]["production"] = {"sha3"}
+    if extra:
+        packages.update(extra)
+    lock = {"version": 4, "package": [
+        {"name": name, "version": "0.1.0", "dependencies": sorted(deps)}
+        for name, deps in dependencies.items()
+    ] + [{"name": name, "version": "1.0.0", "source": "registry+test", "checksum": "old"}
+         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa")]}
+    return Snapshot(packages, lock)
+
+
+class SelectionTests(unittest.TestCase):
+    def plan(self, *paths):
+        state = snapshot()
+        return select(paths, state, state)
+
+    def test_signature_families_only_test_the_family_and_facade(self):
+        for family in ("ml-dsa", "slh-dsa"):
+            with self.subTest(family=family):
+                plan = self.plan(f"crates/{family}/src/lib.rs")
+                self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
+                self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+
+    def test_facade_does_not_reprove_unchanged_dependencies(self):
+        plan = self.plan("crates/crypto/src/sphincs.rs")
+        self.assertEqual(plan.packages, {"lean-crypto"})
+        self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+
+    def test_sphincs_source_includes_all_consumers_and_its_proofs(self):
+        plan = self.plan("crates/sphincs/src/params.rs")
+        self.assertEqual(plan.packages, CORE | {"lean-crypto"})
+        self.assertTrue({"sphincs_proofs", "sphincs_source", "security", "aggregate_fuzz",
+                         "benchmark_checks", "benchmarks"} <= plan.gates)
+        self.assertNotIn("lean-ml-dsa", plan.packages)
+
+    def test_test_data_does_not_repeat_source_extraction(self):
+        plan = self.plan("crates/sphincs/tests/vectors/known_answer.hex")
+        self.assertIn("sphincs_proofs", plan.gates)
+        self.assertNotIn("sphincs_source", plan.gates)
+        self.assertNotIn("benchmarks", plan.gates)
+
+    def test_verifier_source_selects_only_its_lean_group(self):
+        plan = self.plan("crates/verifier/src/lib.rs")
+        self.assertEqual(plan.packages, {"lean-verifier"})
+        self.assertIn("verifier_proofs", plan.gates)
+        self.assertNotIn("sphincs_proofs", plan.gates)
+        self.assertNotIn("sphincs_source", plan.gates)
+
+    def test_proof_groups_and_workflows_are_separate(self):
+        cases = {
+            "formal/Verifier/Axioms.lean": {"verifier_proofs"},
+            "formal/RustCrypto/Hash/Keccak/Loop.lean": {"sphincs_source"},
+            ".github/workflows/formal.yml": {"sphincs_proofs", "verifier_proofs"},
+            ".github/workflows/security-tests.yml": {"security"},
+            "scripts/check_verifier_conformance.py": {"verifier_proofs"},
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path).gates, expected)
+        rust = self.plan(".github/workflows/rust.yml")
+        self.assertEqual(rust.packages, CORE | ADAPTERS)
+        self.assertFalse({"sphincs_proofs", "sphincs_source", "verifier_proofs"} & rust.gates)
+
+    def test_docs_skip_heavy_checks_but_crate_docs_are_compiled(self):
+        self.assertEqual(self.plan("README.md", "formal/README.md").gates, set())
+        plan = self.plan("crates/ml-dsa/README.md")
+        self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
+        self.assertNotIn("sphincs_proofs", plan.gates)
+
+    def test_both_sides_of_a_move_are_classified(self):
+        plan = self.plan("crates/sphincs/src/old.rs", "crates/verifier/src/new.rs")
+        self.assertTrue({"sphincs_source", "verifier_proofs"} <= plan.gates)
+
+    def test_unknown_paths_routing_and_manual_runs_run_everything(self):
+        state = snapshot()
+        for path in ("new-shared-input.toml", "formal/NewLibrary/Proof.lean",
+                     "scripts/ci_targets.py", ".github/workflows/ci-changes.yml", "Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path).gates, set(GATES))
+        self.assertEqual(select([], state, state, True).gates, set(GATES))
+
+    def test_new_crate_requires_an_explicit_mapping(self):
+        state = snapshot({"lean-new": {"path": "crates/new/", "dependencies": set(),
+                                      "production": set(), "features": set()}})
+        self.assertEqual(select(["crates/new/src/lib.rs"], state, state).gates, set(GATES))
+
+    def test_lock_changes_follow_the_changed_dependency_not_every_crate(self):
+        before, after = snapshot(), snapshot()
+        for state in (before, after):
+            next(item for item in state.lock["package"] if item["name"] == "ml-dsa")["dependencies"] = ["math 1.0.0"]
+            state.lock["package"].extend(
+                {"name": "math", "version": version, "source": "registry+test", "checksum": "old"}
+                for version in ("1.0.0", "2.0.0"))
+        after.lock["package"][-1]["checksum"] = "new"
+        self.assertEqual(lock_affected(before, after), set())
+        after.lock["package"][-2]["checksum"] = "new"
+        self.assertEqual(lock_affected(before, after), {"lean-ml-dsa", "lean-crypto"})
+        plan = select(["Cargo.lock"], before, after)
+        self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
+        self.assertFalse({"core", "sphincs_source", "sphincs_proofs", "verifier_proofs"} & plan.gates)
+
+    def test_library_and_dev_only_lock_updates_have_different_proof_scope(self):
+        for dependency, extracted in (("serde_json", False), ("sha3", True)):
+            before, after = snapshot(), snapshot()
+            next(item for item in after.lock["package"] if item["name"] == dependency)["checksum"] = "new"
+            plan = select(["Cargo.lock"], before, after)
+            self.assertEqual("sphincs_source" in plan.gates, extracted)
+            self.assertIn("lean-verifier", plan.packages)
+
+    def test_output_cargo_features_are_package_qualified(self):
+        state = snapshot()
+        state.packages["lean-crypto"]["features"] = {"ml-dsa", "slh-dsa", "asm-keccak"}
+        out = select(["crates/sphincs/src/lib.rs"], state, state).outputs(state)
+        self.assertEqual(out["native_features"], "lean-sphincs/v160")
+        self.assertEqual(out["assembly_features"],
+                         "lean-crypto/asm-keccak,lean-sphincs/asm-keccak,lean-sphincs/v160")
+        self.assertNotIn("lean-ml-dsa", out["packages"])
+        self.assertEqual(out["adapter_features"], "lean-crypto/ml-dsa,lean-crypto/slh-dsa")
+        full = select([], state, state, True).outputs(state)
+        self.assertEqual(full["packages"], "--workspace")
+        self.assertNotIn("lean-sphincs", full["adapter_packages"])
+
+    def test_removed_dependency_still_retests_its_previous_consumer(self):
+        before, after = snapshot(), snapshot()
+        after.packages["lean-crypto"]["dependencies"] = set()
+        plan = select(["crates/ml-dsa/src/lib.rs"], before, after)
+        self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
+
+    def test_git_paths_include_deletions_and_both_rename_paths(self):
+        raw = (b"M\0README.md\0R100\0crates/sphincs/src/old.rs\0"
+               b"crates/verifier/src/new.rs\0D\0path with\na newline.rs\0")
+        with patch("ci_targets.git", return_value=raw):
+            self.assertEqual(changed_paths("base", "head"), [
+                "README.md", "crates/sphincs/src/old.rs", "crates/verifier/src/new.rs",
+                "path with\na newline.rs",
+            ])
+
+    def test_manifest_dependencies_include_optional_target_and_test_consumers(self):
+        manifest = {
+            "dependencies": {"renamed": {"workspace": True, "optional": True}},
+            "dev-dependencies": {"test-only": "1"},
+            "target": {"cfg(unix)": {"build-dependencies": {"builder": "1"}}},
+        }
+        shared = {"renamed": {"package": "lean-sphincs", "path": "../sphincs"}}
+        self.assertEqual(dependency_names(manifest, shared, True),
+                         {"lean-sphincs", "test-only", "builder"})
+        self.assertEqual(dependency_names(manifest, shared, False), {"lean-sphincs", "builder"})
+
+    def test_event_comparisons_and_fallback_publish_the_complete_plan(self):
+        base, head, ancestor = "a" * 40, "b" * 40, "c" * 40
+        cases = [
+            ("pull_request", {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}, ancestor),
+            ("push", {"before": base, "after": head}, base),
+            ("push", {"before": "0" * 40, "after": head}, None),
+            ("schedule", {}, None),
+        ]
+        for event, payload, comparison in cases:
+            with self.subTest(event=event, comparison=comparison), tempfile.TemporaryDirectory() as directory:
+                event_path, output, summary = [Path(directory) / name for name in ("event", "output", "summary")]
+                event_path.write_text(json.dumps(payload), encoding="utf-8")
+                env = {"GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(event_path),
+                       "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["ci_targets.py"]), \
+                     patch("ci_targets.Snapshot.load", return_value=snapshot()) as load, \
+                     patch("ci_targets.git", return_value=ancestor.encode()) as git, \
+                     patch("ci_targets.changed_paths", return_value=["crates/ml-dsa/src/lib.rs"]) as paths, \
+                     redirect_stdout(io.StringIO()) as stdout:
+                    main()
+                result = json.loads(stdout.getvalue())
+                outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(outputs, result["outputs"])
+                self.assertIn("Selected CI", summary.read_text())
+                if comparison:
+                    paths.assert_called_once_with(comparison, head)
+                    self.assertEqual(load.call_args.args, (comparison,))
+                    self.assertEqual(result["packages"], ["lean-crypto", "lean-ml-dsa"])
+                    self.assertEqual(outputs["sphincs_source"], "false")
+                else:
+                    paths.assert_not_called()
+                    self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
+                if event == "pull_request":
+                    git.assert_called_once_with("merge-base", base, head)
+                else:
+                    git.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

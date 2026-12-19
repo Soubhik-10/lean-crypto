@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '12 4 * * 1'
   workflow_dispatch:
     inputs:
       verifier_only:
@@ -23,8 +25,12 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    uses: ./.github/workflows/ci-changes.yml
+
   proofs:
-    if: github.event_name != 'workflow_dispatch' || !inputs.verifier_only
+    needs: changes
+    if: needs.changes.outputs.sphincs_proofs == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
     name: Kernel-check SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -143,8 +149,9 @@ jobs:
           retention-days: 30
 
   conformance:
+    if: needs.changes.outputs.sphincs_proofs == 'true'
     name: Rust versus Lean (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
-    needs: proofs
+    needs: [changes, proofs]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -205,6 +212,8 @@ jobs:
           retention-days: 30
 
   verifier-proofs:
+    needs: changes
+    if: needs.changes.outputs.verifier_proofs == 'true'
     name: Kernel-check pinned VM proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -305,8 +314,9 @@ jobs:
           retention-days: 30
 
   verifier-conformance:
+    if: needs.changes.outputs.verifier_proofs == 'true'
     name: Aggregate verifier versus Lean (${{ matrix.backend.name }})
-    needs: verifier-proofs
+    needs: [changes, verifier-proofs]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
