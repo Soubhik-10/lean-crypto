@@ -1,12 +1,12 @@
 module
+public import LeanCrypto.Merkle
 public import Statement.LeanSphincs
 @[expose] public section
 namespace RustCrypto.BuildRoot
 open Sphincs
 
-def merkleNode (leaf : Nat → Bytes) (parent : Nat → Nat → Bytes → Bytes) : Nat → Nat → Bytes
-  | 0, i => leaf i
-  | h+1, i => parent (h+1) i (merkleNode leaf parent h (2*i) ++ merkleNode leaf parent h (2*i+1))
+def merkleNode (leaf : Nat → Bytes) (parent : Nat → Nat → Bytes → Bytes) : Nat → Nat → Bytes :=
+  LeanCrypto.Merkle.node leaf (· ++ ·) parent
 
 theorem mapM_id {α β : Type} (xs : List α) (f : α → β) : xs.mapM (m := Id) f = xs.map f :=
   List.idRun_mapM
@@ -19,7 +19,7 @@ private theorem row_at (size : Nat) (f : Nat → Bytes) (i : Nat) (hi : i < size
 theorem merkle_levels (leaf : Nat → Bytes) (parent : Nat → Nat → Bytes → Bytes) (height : Nat) :
     ∀ k, k ≤ height → merkleLevels (m := Id) parent k ((List.range (2^height)).map leaf) =
       (List.range (k+1)).map (fun z => (List.range (2^(height-z))).map (merkleNode leaf parent z))
-  | 0, _ => by simp [merkleLevels, merkleNode, Pure.pure]
+  | 0, _ => by simp [merkleLevels, merkleNode, LeanCrypto.Merkle.node, Pure.pure]
   | k+1, hk => by
     have hp : 2^(height-k) = 2*2^(height-(k+1)) := by
       rw [show height-k = (height-(k+1))+1 by omega, Nat.pow_succ, Nat.mul_comm]

@@ -44,7 +44,7 @@ def signStep (address : Address) (reader : Reader) (digits : Digits) (chain : Na
     · rw [s_post2, s2_post]
       simpa [i3_post, i2_post] using congrArg (fun next : Node × Address =>
         output.val.setSlice! (4+chain.val*18) next.1.val) hn
-    · simp_all [Implementation.Shake256.read]
+    · simp_all [Implementation.Shake256.read_cursor]
 
 @[irreducible] def signCollect (digits : Digits) : Nat → Nat → Address → List U8 → Reader → Address × List U8
   | 0, _, address, output, _ => (address, output)
