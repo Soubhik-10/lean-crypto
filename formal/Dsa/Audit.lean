@@ -1,0 +1,41 @@
+import LeanCrypto.Audit
+
+open Lean
+
+private def required (variants : List String) : List Name := Id.run do
+  let mut names := [`LeanCrypto.parse_iff, `LeanCrypto.Codec.read_iff, `LeanCrypto.frame_injective,
+    `LeanCrypto.Backend.roundtrip, `Dsa.digest_input, `Dsa.trait_roundtrip]
+  if variants.any (·.startsWith "Ml") then
+    names := names ++ [
+      `Dsa.Ml.prepared_import, `Dsa.Ml.import_exact, `Dsa.Ml.key_wrong_length,
+      `Dsa.Ml.malformed, `Dsa.Ml.decode_failure, `Dsa.Ml.wrong_length, `Dsa.Ml.context_limit,
+      `Dsa.Ml.sign_failure, `Dsa.Ml.rng_failure, `Dsa.Ml.randomized_failure,
+      `Dsa.Ml.signed_iff, `Dsa.Ml.randomized_iff, `Dsa.Ml.verify_valid, `Dsa.Ml.verify_imported,
+      `Dsa.Ml.signed_verifies, `Dsa.Ml.randomized_verifies, `Dsa.Ml.export_roundtrip,
+      `Dsa.Ml.try_from_refines, `Dsa.Ml.sign_refines, `Dsa.Ml.randomized_refines, `Dsa.Ml.verify_refines]
+  if variants.any (·.startsWith "Slh") then
+    names := names ++ [
+      `Dsa.Slh.generated_key, `Dsa.Slh.debug_redacted, `Dsa.Slh.generated_valid,
+      `Dsa.Slh.imported_secret, `Dsa.Slh.imported_public, `Dsa.Slh.imports, `Dsa.Slh.import_widths,
+      `Dsa.Slh.try_from_bytes, `Dsa.Slh.try_from_error, `Dsa.Slh.deterministic_call,
+      `Dsa.Slh.random_slice, `Dsa.Slh.randomized_call, `Dsa.Slh.context_limit, `Dsa.Slh.rng_length,
+      `Dsa.Slh.rng_failure, `Dsa.Slh.deterministic_input, `Dsa.Slh.sign_failure,
+      `Dsa.Slh.randomized_input, `Dsa.Slh.randomized_failure, `Dsa.Slh.malformed,
+      `Dsa.Slh.wrong_length, `Dsa.Slh.verify_refines, `Dsa.Slh.verify_encoded, `Dsa.Slh.encoded_verifies,
+      `Dsa.Slh.signed_verifies, `Dsa.Slh.randomized_verifies, `Dsa.Slh.generated_roundtrip]
+  for v in variants do
+    for thm in ["layout", "reject_other", "roundtrip", "traits", "signer_verifies"] do
+      names := Name.str (Name.str `Dsa v) thm :: names
+  return names
+
+private def audit (variants : List String) : CoreM Unit := do
+  let contracts := required variants
+  let count ← LeanCrypto.audit [`LeanCrypto, `Dsa] contracts
+  IO.println s!"{variants}: {contracts.length} required theorems, {count} declarations audited"
+
+def main (variants : List String) : IO Unit := do
+  if variants.isEmpty then throw (IO.userError "no DSA variants")
+  initSearchPath (← findSysroot)
+  let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa)
+  let env ← importModules (modules.toArray.map fun name => { module := name }) {}
+  (audit variants).toIO' { fileName := "Dsa/Audit.lean", fileMap := default } { env }

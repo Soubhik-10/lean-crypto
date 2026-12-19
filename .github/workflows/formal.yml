@@ -23,6 +23,28 @@ defaults:
     shell: bash
 
 jobs:
+  dsa-proofs:
+    if: github.event_name != 'workflow_dispatch' || !inputs.verifier_only
+    name: Check DSA adapter proofs and Rust trait bindings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: formal
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-github-cache: false
+          use-mathlib-cache: false
+      - name: Check required DSA theorems and their transitive assumptions
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          python3 scripts/check_dsa.py
+
   proofs:
     if: github.event_name != 'workflow_dispatch' || !inputs.verifier_only
     name: Kernel-check SPHINCS and implementation proofs

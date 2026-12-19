@@ -1,6 +1,8 @@
 # Formal verification and conformance
 
-The maintained target is leanSPHINCS beta.3: 36-byte public keys/messages,
+For ML-DSA and SLH-DSA, see the [DSA adapter proofs](Dsa/README.md).
+
+The maintained leanSPHINCS beta.3 target uses 36-byte public keys/messages,
 5,646-byte signatures and the canonical scheme pinned in
 [`upstream.json`](upstream.json). Start with the
 [current verification guide](Current/README.md) for its contracts, executable
