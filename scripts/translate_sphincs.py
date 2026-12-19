@@ -80,7 +80,7 @@ def binding_hashes(destination):
             for p in sorted(paths) if p.is_file()}
 
 
-def load_translation(destination):
+def load_translation(destination, *, v160=False):
     """Bind checked Lean bodies to the current extraction, pins and source bytes."""
     report = json.loads((destination / "report.json").read_text(encoding="utf-8"))
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
@@ -93,6 +93,8 @@ def load_translation(destination):
     if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != report["extraction_manifest_sha256"]:
         raise RuntimeError("extraction manifest hash differs")
     manifest = load_extraction(source_run)
+    if any(("v160" in v.get("command", [])) != v160 for v in manifest["variants"]):
+        raise RuntimeError("translation uses a different SPHINCS feature set")
     if report["sources"] != manifest["sources"]:
         raise RuntimeError("translation source snapshot is stale")
     results = report["results"]

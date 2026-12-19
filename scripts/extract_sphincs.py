@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--charon", type=Path, required=True)
     parser.add_argument("--variant", choices=VARIANTS, action="append")
     parser.add_argument("--target-dir", type=Path)
+    parser.add_argument("--v160", action="store_true", help="also extract the 160-v1 API")
     args = parser.parse_args()
     charon = args.charon.resolve(strict=True)
     run_root = ROOT / "formal/.cache/extraction-runs" / str(time.time_ns())
@@ -48,6 +49,8 @@ def main():
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
     for name in args.variant or VARIANTS:
         flags, extra = VARIANTS[name]
+        if args.v160:
+            extra = [*extra, "--features", "v160"]
         output = run_root / name
         output.mkdir()
         env = os.environ.copy()
