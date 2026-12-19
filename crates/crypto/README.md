@@ -3,6 +3,12 @@
 The `Signer` and `Verifier` traits support allocation-free signing and verification
 with `no_std`. The default `sphincs` feature enables leanSPHINCS.
 
+Enable `ml-dsa` for [ML-DSA](../ml-dsa/README.md). With these keys, the traits
+use the original message bytes and an empty context. Use the family API for
+hedged signing or a nonempty context.
+
+## leanSPHINCS
+
 Run the example to sign a message and verify that changing one byte invalidates
 the signature.
 
@@ -24,3 +30,18 @@ its 36 encoded bytes. Both keys report `Scheme::LeanSphincs`.
 
 Enable `asm-keccak` for assembly hashing. Disable default features to use
 `Signer`, `Verifier` and `Scheme` without any dependencies.
+
+## Signature operation benchmarks
+
+Run `cargo bench --locked -p lean-crypto --no-default-features --features ml-dsa --bench dsa`.
+These local observations used Rust 1.97.1 on x86_64-pc-windows-msvc,
+Core i5-1340P, the workspace bench profile (thin LTO, one codegen unit)
+and no custom Rust flags. Each entry is the median of seven batches in
+microseconds per operation. ML-DSA uses 32 operations per batch and measures
+key generation from a supplied seed. Signing varies the 32-byte message and
+includes encoding. Verification checks a fixed valid signature with a prepared
+public key. Both use an empty context. Timings are host-specific.
+
+| Parameter set | Key generation (us) | Deterministic signing (us) | Verification (us) |
+| --- | ---: | ---: | ---: |
+| ML-DSA-44 | 110.1 | 347.4 | 47.7 |

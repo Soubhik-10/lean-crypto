@@ -1,6 +1,6 @@
 [package]
 name = "lean-crypto"
-description = "Typed signing and verification for leanSPHINCS"
+description = "Typed signing and verification for leanSPHINCS and ML-DSA"
 
 version.workspace = true
 edition.workspace = true
@@ -19,10 +19,15 @@ all-features = true
 workspace = true
 
 [dependencies]
+lean-ml-dsa = { workspace = true, optional = true }
 lean-sphincs = { workspace = true, optional = true }
+
+[dev-dependencies]
+chacha20 = { version = "0.10.2", default-features = false, features = ["rng"] }
 
 [features]
 default = ["sphincs"]
+ml-dsa = ["dep:lean-ml-dsa"]
 sphincs = ["dep:lean-sphincs"]
 asm-keccak = ["lean-sphincs?/asm-keccak"]
 
@@ -31,3 +36,8 @@ name = "lean_sphincs"
 required-features = ["sphincs"]
 test = true
 harness = false
+
+[[bench]]
+name = "dsa"
+harness = false
+required-features = ["ml-dsa"]

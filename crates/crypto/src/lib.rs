@@ -6,6 +6,8 @@
     doc = "Signing traits and scheme identifiers."
 )]
 
+#[cfg(feature = "ml-dsa")]
+pub mod ml_dsa;
 #[cfg(feature = "sphincs")]
 pub mod sphincs;
 mod traits;
@@ -18,4 +20,11 @@ pub use traits::{Signer, Verifier};
 pub enum Scheme {
     /// leanSPHINCS.
     LeanSphincs,
+    /// ML-DSA-44 (FIPS 204).
+    MlDsa44,
+}
+
+#[cfg(feature = "ml-dsa")]
+trait ParameterSet {
+    const SCHEME: Scheme;
 }
