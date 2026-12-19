@@ -12,11 +12,8 @@ def surrogateBytes (P S : Sphincs.Bytes) : List Sphincs.Bytes :=
   Sphincs.secrets (m := Id) LeanVM.Semantics.keccakF1600 P S 8 (Sphincs.address 2 0 Sphincs.AddressType.surrogate)
 
 theorem surrogate_count (P S : Sphincs.Bytes) : (surrogateBytes P S).length = 8 := by
-  have hl (input : Sphincs.Bytes) : (HashSig.OverPermutation.shake256 (m := Id) LeanVM.Semantics.keccakF1600 input 144).length = 144 := by
-    simpa only [Implementation.Shake256.read, Implementation.Shake256.finalize, Nat.zero_add, List.drop_zero]
-      using Implementation.Shake256.read_length LeanVM.Semantics.keccakF1600 (Implementation.Shake256.finalize input) 144
   change ((List.range (((HashSig.OverPermutation.shake256 (m := Id) LeanVM.Semantics.keccakF1600 _ 144).length + 18 - 1) / 18)).map _).length = 8
-  rw [List.length_map, List.length_range, hl]
+  rw [List.length_map, List.length_range, Implementation.Shake256.shake_length]
 
 def surrogateFold (P : Sphincs.Bytes) (siblings : List Sphincs.Bytes) (root : Sphincs.Bytes) (count : Nat) : Sphincs.Bytes :=
   (siblings.zipIdx.take count).foldlM (m := Id) (fun v (s,j) =>

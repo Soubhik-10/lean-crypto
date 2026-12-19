@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Check the standalone Lean library and adapter models, without a Rust backend claim."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+FORMAL = ROOT / "formal"
+
+
+def check_proof(path, data):
+    if re.search(rb"\b(?:sorry|sorryAx|admit|axiom|native_decide)\b|skipKernelTC|ofReduceBool|implemented_by", data):
+        raise RuntimeError("unproved model or proof escape: " + str(path))
+
+
+def reject(path, expected, log, cwd, env=None):
+    command = ["lean", "-DwarningAsError=true", str(path)]
+    if env is None:
+        command = ["lake", "env", *command]
+    with log.open("w", encoding="utf-8") as stream:
+        result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode == 0 or expected not in log.read_text(encoding="utf-8"):
+        raise RuntimeError("negative control did not fail as expected: " + str(log))
+
+
+def mutate(text, site, replacement):
+    if text.count(site) != 1:
+        raise RuntimeError("negative control site changed: " + site)
+    return text.replace(site, replacement)
+
+
+def audit_controls(audit, namespace, logs, cwd, env=None):
+    """Exercise the actual audit for this scheme, with its own imports and namespace."""
+    bad = namespace + ".Control.bad"
+    missing = namespace + ".Control.missing_contract"
+    injection = (f"public axiom {bad} : False\n"
+                 f"public theorem {namespace}.Control.rejected : False := {bad}\n")
+    site = "let required : List Name := ["
+    cases = [
+        ("negativeAssumption", mutate(audit, "run_cmd do", injection + "run_cmd do"),
+         "unexpected dependency " + bad),
+        ("negativeMissingContract", mutate(audit, site, site + "`" + missing + ","),
+         "required correctness theorem missing: " + missing),
+    ]
+    for name, source, diagnostic in cases:
+        path = logs / (name + ".lean")
+        path.write_text(source, encoding="utf-8")
+        reject(path, diagnostic, path.with_suffix(".log"), cwd, env)
+
+
+def snapshot():
+    files = [FORMAL / "lean-toolchain", FORMAL / "lakefile.toml", FORMAL / "lake-manifest.json",
+             FORMAL / "LeanCrypto.lean",
+             Path(__file__).resolve(), *sorted((FORMAL / "LeanCrypto").rglob("*.lean")),
+             *sorted((FORMAL / "Adapters").rglob("*.lean"))]
+    # These are the Rust sources the 160-v1 model was compared with, not extracted code.
+    src = ROOT / "crates/sphincs/src"
+    files += [src / "v160/mod.rs", src / "v160/params.rs", src / "hash.rs"]
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            for p in files}
+
+
+def main():
+    before = snapshot()
+    version = subprocess.check_output(["lake", "env", "lean", "--version"], cwd=FORMAL, text=True).strip()
+    pin = (FORMAL / "lean-toolchain").read_text().strip().split(":v")[1]
+    if not version.startswith(f"Lean (version {pin},"):
+        raise RuntimeError("Lean version differs from lean-toolchain")
+    logs = FORMAL / ".cache/library-evidence" / str(time.time_ns())
+    logs.mkdir(parents=True)
+    for name in before:
+        if name.endswith(".lean"):
+            check_proof(name, (ROOT / name).read_bytes())
+    subprocess.run(["lake", "build", "LeanCrypto", "Adapters"], cwd=FORMAL, check=True)
+    adapters = FORMAL / "Adapters"
+    audit_controls((adapters / "Audit.lean").read_text(encoding="utf-8"), "Adapters", logs, FORMAL)
+    for module, site, replacement in [
+        ("MlDsa44", "k (frame m.context m.text) raw", "k (frame [] m.text) raw"),
+        ("V160", "xs.length == 6772", "xs.length == 6771"),
+    ]:
+        original = (adapters / (module + ".lean")).read_text(encoding="utf-8")
+        path = logs / ("negative" + module + ".lean")
+        path.write_text(mutate(original, site, replacement), encoding="utf-8")
+        reject(path, "unsolved goals", path.with_suffix(".log"), FORMAL)
+    if before != snapshot():
+        raise RuntimeError("library inputs changed during checking")
+    evidence = {"scope": "Lean models only, conditional on supplied backend contracts",
+                "schemes": ["leanSPHINCS-160-v1", "ML-DSA-44 (FIPS 204, pure mode)"],
+                "lean": version, "sources": before,
+                "rejected": ["missing contract", "injected assumption", "dropped context", "wrong signature length"]}
+    (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print(logs / "evidence.json")
+
+
+if __name__ == "__main__":
+    main()

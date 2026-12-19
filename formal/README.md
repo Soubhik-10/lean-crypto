@@ -1,6 +1,11 @@
 # Formal verification and conformance
 
-The maintained target is leanSPHINCS beta.3: 36-byte public keys/messages,
+The [shared Lean library](LeanCrypto/README.md) contains the proof inventory,
+typed adapters and instructions for adding a scheme. Run
+`python3 -I scripts/check_lean_library.py` from the repository root to check
+the library and the 160-v1 and ML-DSA-44 adapter models with the pinned Lean toolchain.
+
+The 144-bit source target is leanSPHINCS beta.3: 36-byte public keys/messages,
 5,646-byte signatures and the canonical scheme pinned in
 [`upstream.json`](upstream.json). Start with the
 [current verification guide](Current/README.md) for its contracts, executable

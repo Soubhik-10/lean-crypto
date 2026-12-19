@@ -1,6 +1,7 @@
 module
 
 public import Statement.LeanSphincs
+public import LeanCrypto.Hash
 
 @[expose] public section
 
@@ -64,36 +65,30 @@ theorem take_shake256 {m n : Nat} (h : m ≤ n) (input : List UInt8) :
   unfold rate
   omega
 
-/-- Finalizing after updates retains their concatenated input and starts at offset zero. -/
-structure Reader where
-  input : List UInt8
-  offset : Nat := 0
+export LeanCrypto.Xof (Reader update finalize)
 
-def update (input chunk : List UInt8) : List UInt8 := input ++ chunk
+def read := LeanCrypto.Xof.read (shake256 π)
 
-def finalize (input : List UInt8) : Reader := ⟨input, 0⟩
-
-def read (r : Reader) (n : Nat) : List UInt8 × Reader :=
-  ((shake256 π r.input (r.offset + n)).drop r.offset, {r with offset := r.offset + n})
-
-/-- Every read fills the whole Rust output slice, even when it spans rate blocks. -/
-theorem read_length (r : Reader) (n : Nat) : (read π r n).1.length = n := by
-  unfold read shake256
+theorem shake_length (input : Bytes) (n : Nat) : (shake256 π input n).length = n := by
+  unfold shake256
   dsimp only [Bind.bind, Pure.pure]
-  rw [List.length_drop, List.length_take]
-  have h := squeeze_length π ((r.offset + n - 1) / rate)
-    (HashSig.OverPermutation.shakeAbsorbWith π (r.input.length / rate) (Vector.replicate 25 0) r.input)
+  rw [List.length_take]
+  have h := squeeze_length π ((n - 1) / rate)
+    (HashSig.OverPermutation.shakeAbsorbWith π (input.length / rate) (Vector.replicate 25 0) input)
   dsimp only [Id.run] at h
   unfold rate at *
   omega
 
-theorem read_eq_slice (r : Reader) (n total : Nat) (h : r.offset + n ≤ total) :
-    (read π r n).1 = ((shake256 π r.input total).drop r.offset).take n := by
-  rw [List.take_drop, take_shake256 π h]
-  rfl
+theorem read_length (r : Reader) (n : Nat) : (read π r n).1.length = n :=
+  LeanCrypto.Xof.read_length (shake256 π) (shake_length π) r n
 
-private theorem shake_length (input : Bytes) (n : Nat) : (shake256 π input n).length = n := by
-  simpa only [read, finalize,Nat.zero_add,List.drop_zero] using read_length π (finalize input) n
+theorem read_cursor (r : Reader) (n : Nat) :
+    (read π r n).2 = { r with offset := r.offset + n } :=
+  LeanCrypto.Xof.read_cursor (shake256 π) r n
+
+theorem read_eq_slice (r : Reader) (n total : Nat) (h : r.offset + n ≤ total) :
+    (read π r n).1 = ((shake256 π r.input total).drop r.offset).take n :=
+  LeanCrypto.Xof.read_eq_slice (shake256 π) (take_shake256 π) r n total h
 
 /-- The two successive reads of the keys-domain stream give the public seed and PRF key. -/
 theorem read_expandKey (seed : SecretKey) (b : Nat) :

@@ -1,6 +1,11 @@
 module
 import all Statement.LeanSphincs
-public meta import Lean.Util.CollectAxioms
+import all LeanCrypto.Bytes
+import all LeanCrypto.BigEndian
+import all LeanCrypto.Hash
+import all LeanCrypto.Merkle
+import all LeanCrypto.OrderedPrefix
+meta import all LeanCrypto.Audit
 public meta import Lean.Elab.Command
 open Lean Elab Command
 
@@ -126,7 +131,7 @@ run_cmd do
     `RustCrypto.ForsSigning.encoded_full,
     `RustCrypto.ForsSigning.roots_full,
     `RustCrypto.ForsSigning.sign_statement,
-    `RustCrypto.OrderedPrefix.replace_next,
+    `LeanCrypto.OrderedPrefix.replace_next,
     `RustCrypto.BuildRoot.tree_levels_root,
     `RustCrypto.BuildRoot.tree_levels_at,
     `RustCrypto.BuildRoot.build_xmss_with_path,
@@ -298,18 +303,7 @@ run_cmd do
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_sse2] else [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_scalar,
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_scalar]
-  for requiredName in (required ++ simdRequired ++ scalarRequired ++ wotsScalarRequired ++ wotsAvx2Required ++ recoverLayerRequired ++ wholeVerifierRequired ++ signingRequired) do
-    match env.find? requiredName with
-    | some (.thmInfo _) => pure ()
-    | _ => throwError "required correctness theorem missing: {requiredName}"
-  let mut count : Nat := 0
-  for (declName, info) in env.constants.toList do
-    if [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel].any (·.isPrefixOf declName) then
-      if info.isAxiom then throwError "unexpected dependency {declName}: declared assumption"
-      else
-        let dependencies ← collectAxioms declName
-        dependencies.forM fun dependency => do
-          unless [`propext, `Classical.choice, `Quot.sound].contains dependency do
-            throwError "unexpected dependency {dependency} in {declName}"
-        count := count + 1
+  let count ← liftCoreM <| LeanCrypto.audit
+    [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel, `LeanCrypto]
+    (required ++ simdRequired ++ scalarRequired ++ wotsScalarRequired ++ wotsAvx2Required ++ recoverLayerRequired ++ wholeVerifierRequired ++ signingRequired)
   logInfo m!"audited {count} source-derived declarations"

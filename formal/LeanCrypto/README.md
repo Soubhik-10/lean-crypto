@@ -1,0 +1,80 @@
+# Shared verification library
+
+`LeanCrypto` builds with the Lean version in [lean-toolchain](../lean-toolchain).
+The library uses Lean's standard types and has no generated Rust, scheme or
+upstream-model imports. Import [LeanCrypto](../LeanCrypto.lean) or an individual
+module. The audit code is a separate import so executable models need no metaprogramming imports.
+
+## Proof inventory
+
+| Original proof or model | Shared part | What stays with the scheme or backend |
+| --- | --- | --- |
+| [Serialization](../RustCrypto/Serialization) and [Merkle](../RustCrypto/Correctness/Merkle.lean) | [Bytes](Bytes.lean) uses `List UInt8` and `Vector UInt8 n`. Exact parsing, flattening and chunk recovery hold for arbitrary widths. Chunk recovery requires a positive width. | Aeneas slice bounds, reader state, Rust failures, counters and field layouts |
+| [Big-endian bridge](../RustCrypto/Common/BigEndian.lean) | [BigEndian](BigEndian.lean) proves both byte and bounded-integer round trips. The bridge specializes these proofs to the pinned definitions. | Digest masks, address words and the [little-endian U64 lane bridge](../RustCrypto/Common/ByteBridge.lean) to EthLib |
+| [FORS signing](../RustCrypto/Fors/Signing/Loop.lean) | [OrderedPrefix](OrderedPrefix.lean) proves ordered concatenation and replacement for arbitrary vector rows. The old `RustCrypto.OrderedPrefix.replace_next` inventory entry moved with its proof. | FORS dimensions, reader positions, opening size and root computation |
+| [SHAKE256](../Implementation/Shake256.lean) and [hashing](../RustCrypto/Hash) | [Hash](Hash.lean) gives fixed-output truncation, XOF length, cursor and slice laws. Each read lemma requests only the property it needs. | The 144-bit model proves length and prefix stability for the pinned sponge. Domain tags, secret offsets, Keccak, SIMD and Rust library models remain local. |
+| [Tree construction](../RustCrypto/Tree/Build) and [recovery](../RustCrypto/Correctness/Trees.lean) | [Merkle](Merkle.lean) takes a leaf function, a way to combine ordered children and a height/index-dependent parent. It proves sibling bounds and path recovery to any ancestor. | Breadth-first rows, XMSS and FORS addressing, cache coverage and release-specific tree heights |
+| [Signing](../RustCrypto/Signing) and [verification](../RustCrypto/Verification) | [Signature](Signature.lean) covers canonical fixed-width codecs, typed sign/verify, exact errors, framed input, conditional round trips and verifier refinement. | Algorithm correctness, success conditions, variant dispatch and translated entry points |
+| [Implementation](../Implementation/Axioms.lean) and [source audit](../RustCrypto/Audit/Source.lean) | [Audit](Audit.lean) checks required theorem names and transitive dependencies. [The runner](../../scripts/check_lean_library.py) supplies reusable missing-contract and injected-assumption controls. | Each consumer owns its inventory, generated names and configuration selection. The source gate still selects scalar, SSE2 or AVX2 contracts per extraction. |
+
+## Adapter claims
+
+[160-v1](../Adapters/V160.lean) models the 40-byte key and message, the
+`leanSPHINCS:160-v1` frame and the 6,772-byte signature. The digest input preserves
+all 40 message bytes. The slice verifier agrees with typed verification for every
+input, including a failed recovery or a wrong length. A successful signature
+verifies **if** the supplied key, signing and recovery functions satisfy
+`Backend.Correct`. This model leaves recovery and signing as parameters.
+
+[ML-DSA-44](../Adapters/MlDsa44.lean) models the pure mode of
+[FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf), Table 2
+and algorithms 2 and 3. It rejects contexts longer than 255 bytes and failed
+key or signature decodes, including widths other than 1,312 and 2,420 bytes.
+It propagates signing errors. The backend here consumes **already framed** bytes.
+For an API that accepts context and message separately, prove its framing step
+once. Passing a preframed message to such an API could frame it twice.
+
+`frame_injective` proves that changing a valid context or message changes the
+backend input. A claim that the backend rejects a signature on that changed
+input requires a separate backend property. Neither adapter model proves a
+Rust binding, algorithm correctness, unforgeability or constant-time execution.
+The [144-bit certificate](../Current/README.md) applies only to the source and
+parameters it records.
+
+## Add and check a scheme
+
+1. Put parameters and the adapter in `formal/Adapters/<Name>.lean` under
+   `Adapters.<Name>`. Import only the modules needed. Give each fixed-width
+   codec proofs of both round trip and canonical decoding. Use `Codec.field`
+   for opaque bytes. A variable-width format needs its own parser proof.
+2. Supply the backend operations and prove the adapter's success and failure
+   branches. For ECDSA, specify the curve, message or digest boundary and
+   signature encoding explicitly. For a new hash supply the output length and,
+   for XOF slice equivalence, prefix stability. These laws imply no security bound.
+3. Add direct `import all` lines and the required public theorems to
+   [Adapters/Audit.lean](../Adapters/Audit.lean). Direct imports expose theorem
+   bodies to Lean's module system. The audit rejects missing theorems, definitions
+   substituted for theorems and dependencies outside `propext`, `Classical.choice`
+   and `Quot.sound`. Add a negative control for any new failure boundary.
+4. For source verification, pin the Rust snapshot, parameters, toolchains and
+   reference model separately. Extract and translate each supported configuration.
+   Prove contracts on the generated operations, using `Backend.verify_refines`
+   to combine parser rejection and decoded-input agreement where applicable.
+   Register the proof modules in the scheme's build and import them directly in
+   its source audit. Pass the exact namespaces and required names to
+   `LeanCrypto.audit`. Run `audit_controls` with the same imports and namespace.
+   The [144-bit runner](../../scripts/check_sphincs_source.py) shows how to bind
+   proof inputs, generated bodies and evidence to the same run.
+
+From the repository root, run the standalone proofs and all four negative controls.
+
+```sh
+python3 -I scripts/check_lean_library.py
+```
+
+For just the Lean build, run `lake build LeanCrypto Adapters` in `formal`.
+The runner records model hashes, reference Rust file hashes and rejected
+mutations under `formal/.cache/library-evidence/`. The hashes identify the inputs
+for comparison. Only the [source workflow](../../.github/workflows/sphincs-source.yml)
+checks translated 144-bit Rust bodies. See the [144-bit guide](../Current/README.md)
+for the independent model audit and executable comparisons.
