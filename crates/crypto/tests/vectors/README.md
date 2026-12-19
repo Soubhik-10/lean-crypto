@@ -12,3 +12,6 @@ at revision `c719d09`, from `internalProjection.json`.
   [Tempo raw-key fixture](https://github.com/tempoxyz/tempo/blob/e494b706dd2fe65fd956d6ef6b495348093165a6/crates/primitives/src/crypto/fixtures/ml_dsa_65_der_prefixed_key.txt).
   The raw key begins with an ML-DSA-44 SPKI header. The message is 32 bytes
   of `0x44` and the context is empty.
+* `shake256s.bin` uses `sk || signature || context || message` from
+  SLH-DSA-sigGen-FIPS205 deterministic case 252. The test secret key
+  includes the public key in its second half.
