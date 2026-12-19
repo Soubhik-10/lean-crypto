@@ -8,8 +8,19 @@ use sha3::{
 
 use super::{Message, Node, PublicKey};
 
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "sse2",
+    not(feature = "fast-keccak")
+))]
 #[path = "hash/batch.rs"]
+mod batch;
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "sse2",
+    feature = "fast-keccak"
+))]
+#[path = "hash/fast_batch.rs"]
 mod batch;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
