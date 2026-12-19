@@ -2,10 +2,8 @@ name: Differential tests and fuzzing
 
 on:
   pull_request:
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.sh', '.github/workflows/security-tests.yml']
   push:
     branches: [main]
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_fuzz.sh', '.github/workflows/security-tests.yml']
   schedule:
     - cron: '29 2 * * *'
   workflow_dispatch:
@@ -31,7 +29,12 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    uses: ./.github/workflows/ci-changes.yml
+
   cache_regression:
+    needs: changes
+    if: needs.changes.outputs.security == 'true'
     name: Secret hash cache regression
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -48,6 +51,8 @@ jobs:
           cargo +1.97.1 test --release --locked --manifest-path testing/Cargo.toml --test cache_regression --features cache-regression
 
   differential:
+    needs: changes
+    if: needs.changes.outputs.security == 'true'
     name: Differential (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -94,6 +99,8 @@ jobs:
           retention-days: 30
 
   fuzz:
+    needs: changes
+    if: needs.changes.outputs.security == 'true'
     name: Fuzz (${{ matrix.mode.name }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
