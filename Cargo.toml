@@ -42,6 +42,7 @@ uninlined_format_args = "warn"
 use_self = "warn"
 
 [workspace.dependencies]
+lean-ml-dsa = { version = "0.1.0", path = "crates/ml-dsa", default-features = false }
 lean-sphincs = { version = "0.1.0", path = "crates/sphincs", default-features = false }
 
 # Keep the backend and differential tests on the same leanVM revision.
