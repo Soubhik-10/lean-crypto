@@ -6,9 +6,10 @@ Choose the parameter set explicitly when generating or importing keys. The two
 | Parameter | Secret key bytes | Public key bytes | Signature bytes |
 | --- | ---: | ---: | ---: |
 | `Shake256s` | 128 | 64 | 29,792 |
+| `Shake256f` | 128 | 64 | 49,856 |
 
 `SigningKey::<P>::new` draws three independent seeds from the caller's
-cryptographic RNG. Each seed is 32 bytes for SHAKE-256s. The secret key encodes
+cryptographic RNG. Each seed is 32 bytes for both 256-bit variants. The secret key encodes
 `SK.seed || SK.prf || PK.seed || PK.root`.
 `SigningKey::try_from` checks the length and trusts the embedded public root.
 Only import authenticated keys for the selected parameter set. The backend
@@ -50,3 +51,4 @@ on the deployment target, especially for debug builds.
 | Parameter | Key generation | Sign and encode | Verify |
 | --- | ---: | ---: | ---: |
 | `Shake256s` | 12 | 164 | 80 |
+| `Shake256f` | 12 | 260 | 120 |

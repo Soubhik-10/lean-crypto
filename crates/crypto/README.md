@@ -48,4 +48,5 @@ public key. Both use an empty context. Timings are host-specific.
 | --- | ---: | ---: | ---: |
 | ML-DSA-44 | 126.1 | 329.7 | 30.3 |
 | ML-DSA-65 | 134.8 | 551.1 | 48.4 |
-| SLH-DSA-SHAKE-256s | 191,412 | 1,538,840 | 1,627 |
+| SLH-DSA-SHAKE-256s | 106,565 | 1,338,507 | 1,889 |
+| SLH-DSA-SHAKE-256f | 7,715 | 135,654 | 4,083 |

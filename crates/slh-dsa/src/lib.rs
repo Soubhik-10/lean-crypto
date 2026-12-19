@@ -6,7 +6,7 @@ use core::fmt;
 use hybrid_array::Array;
 
 pub use slh_dsa::{
-    ParameterSet as SlhDsaParams, Shake256s,
+    ParameterSet as SlhDsaParams, Shake256f, Shake256s,
     signature::{Error, rand_core},
 };
 

@@ -15,3 +15,4 @@ at revision `c719d09`, from `internalProjection.json`.
 * `shake256s.bin` uses `sk || signature || context || message` from
   SLH-DSA-sigGen-FIPS205 deterministic case 252. The test secret key
   includes the public key in its second half.
+* `shake256f.bin` uses the same layout for SLH-DSA-sigGen-FIPS205 case 97.
