@@ -2,6 +2,16 @@ name = "lean_crypto_formal"
 version = "0.1.0"
 
 [[lean_lib]]
+name = "LeanCrypto"
+roots = ["LeanCrypto", "LeanCrypto.Audit"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "Adapters"
+globs = ["Adapters.+"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
 name = "EthLib"
 srcDir = ".cache/ethlib-models"
 roots = ["EthLib"]

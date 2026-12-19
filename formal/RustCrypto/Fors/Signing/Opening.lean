@@ -33,13 +33,9 @@ theorem open_recursive (key : SigningKey) (idx : Nat) (t : Fin 16) (l : Fin 1024
   let sk := treeSecrets key idx t
   let f := parentValue key idx t
   have hs : sk.length = 1024 := by
-    have h := Implementation.Shake256.read_length LeanVM.Semantics.keccakF1600
-      (Implementation.Shake256.finalize (key.publicSeed ++ secretAddress idx t ++ key.seed)) (1024*18)
-    simp only [Implementation.Shake256.read,Implementation.Shake256.finalize,Nat.zero_add,List.drop_zero] at h
     simp only [sk,treeSecrets,Sphincs.secrets,Sphincs.chunks,Sphincs.shake,Functor.map,
       Sphincs.valueBytes,List.length_map,List.length_range]
-    rw [show (HashSig.OverPermutation.shake256 (m := Id) LeanVM.Semantics.keccakF1600
-      (key.publicSeed ++ secretAddress idx t ++ key.seed) (1024*18)).length = 1024*18 from h]
+    rw [Implementation.Shake256.shake_length]
   have hl : sk.zipIdx.map (fun (x,j) => f 0 j x) = (List.range (2^10)).map (leafValue key idx t) := by
     apply List.ext_getElem
     · simp [hs]

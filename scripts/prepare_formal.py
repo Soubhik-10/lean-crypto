@@ -13,10 +13,20 @@ original = config.read_text(encoding="utf-8").split(marker)[0]
 pin = json.loads((root / "formal/upstream.json").read_text())
 assert (reference / "lean-toolchain").read_text().strip() == pin["toolchain"]
 assert "skipKernelTC" not in original and "debug." not in original
-shutil.copyfile(root / "formal/Implementation.lean", reference / "Implementation.lean")
-shutil.copytree(root / "formal/Implementation", reference / "Implementation", dirs_exist_ok=True)
+files = []
+for library in ("LeanCrypto", "Implementation"):
+    base = root / "formal" / library
+    files += [base.with_suffix(".lean"), *sorted(base.rglob("*.lean"))]
+for source in files:
+    target = reference / source.relative_to(root / "formal")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
 
 config.write_text(original + marker + '''
+[[lean_lib]]
+name = "LeanCrypto"
+roots = ["LeanCrypto", "LeanCrypto.Audit"]
+
 [[lean_lib]]
 name = "Implementation"
 roots = ["Implementation", "Implementation.Axioms"]
@@ -29,6 +39,5 @@ root = "Implementation.Compare"
 name = "native-kat"
 root = "Implementation.PublicCompare"
 ''', encoding="utf-8")
-files = sorted((root / "formal/Implementation").glob("*.lean")) + [root / "formal/Implementation.lean"]
 provenance = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 (root / "formal/.cache/implementation-sources.json").write_text(json.dumps(provenance, indent=2) + "\n")
