@@ -1,9 +1,10 @@
 module
-public import Implementation.Algorithms
+
 @[expose] public section
-namespace RustCrypto.OrderedPrefix
-set_option maxHeartbeats 2000000
-set_option maxRecDepth 8192
+namespace LeanCrypto.OrderedPrefix
+
+universe u v
+variable {α : Type u} {β : Type v} {n : Nat}
 
 def collect (rows : Vector α n) (encode : α → List β) (count : Nat) : List β :=
   (rows.toList.take count).flatMap encode
@@ -40,4 +41,4 @@ theorem prefix_full (rows : Vector α n) (encode : α → List β) :
   unfold collect
   rw [List.take_of_length_le (by simp)]
 
-end RustCrypto.OrderedPrefix
+end LeanCrypto.OrderedPrefix

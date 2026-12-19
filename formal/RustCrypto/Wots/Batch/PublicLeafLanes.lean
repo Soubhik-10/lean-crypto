@@ -23,7 +23,7 @@ private theorem read_body (r : Reader) (values : Values) (lane : Usize) (hl : la
   have hnode : a = WotsSource.streamNode r := by
     apply Aeneas.Std.Array.ext
     simpa only [WotsSource.streamNode,Aeneas.Std.Array.from_val] using a_post
-  exact ⟨by simpa [Implementation.Shake256.read] using secrets1_post,by simpa only [hnode] using a1_post,lane1_post⟩
+  exact ⟨by simpa [Implementation.Shake256.read_cursor] using secrets1_post,by simpa only [hnode] using a1_post,lane1_post⟩
 
 @[step] theorem read_secrets (r : Reader) (initial : Values) :
     lean_sphincs.wots.public_leaf_loop0_loop0 r initial 0#usize ⦃ out =>

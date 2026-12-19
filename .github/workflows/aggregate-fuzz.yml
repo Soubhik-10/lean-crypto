@@ -2,10 +2,8 @@ name: Aggregate fuzzing
 
 on:
   pull_request:
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_aggregate_fuzz.sh', '.github/workflows/aggregate-fuzz.yml']
   push:
     branches: [main]
-    paths: ['crates/**', 'testing/**', 'fuzz/**', 'Cargo.toml', 'Cargo.lock', 'scripts/seed_aggregate_fuzz.sh', '.github/workflows/aggregate-fuzz.yml']
   schedule:
     - cron: '47 3 * * *'
   workflow_dispatch:
@@ -22,7 +20,12 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    uses: ./.github/workflows/ci-changes.yml
+
   fuzz:
+    needs: changes
+    if: needs.changes.outputs.aggregate_fuzz == 'true'
     name: Aggregate (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
