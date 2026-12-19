@@ -13,6 +13,14 @@ at revision `c719d09`, from `internalProjection.json`.
   The raw key begins with an ML-DSA-44 SPKI header. The message is 32 bytes
   of `0x44` and the context is empty.
 * `shake256s.bin` uses `sk || signature || context || message` from
-  SLH-DSA-sigGen-FIPS205 deterministic case 252. The test secret key
+  SLH-DSA-sigGen-FIPS205 deterministic case 252. The published test key
   includes the public key in its second half.
 * `shake256f.bin` uses the same layout for SLH-DSA-sigGen-FIPS205 case 97.
+* `shake128s.bin` uses the same layout for SLH-DSA-sigGen-FIPS205 case 219.
+* `shake128s-tempo.bin` contains `pk || pure signature || prehash signature`.
+  It uses Tempo's round-trip test inputs and an independent implementation.
+  With `@noble/post-quantum` 0.8.0, call `slh_dsa_shake_128s.keygen` with
+  16 bytes each of `07`, `f8` and `07` concatenated in that order. Sign 32
+  bytes of `11` (hex) with an empty context and `extraEntropy: false`.
+  For the second signature use `.prehash(shake256_64)` from
+  `@noble/hashes` 2.5.0 on the same message and key.

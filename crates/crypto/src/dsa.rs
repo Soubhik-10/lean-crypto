@@ -45,3 +45,5 @@ impl_dsa!(lean_ml_dsa, MlDsa65, MlDsa65);
 impl_dsa!(lean_slh_dsa, Shake256s, SlhDsaShake256s);
 #[cfg(feature = "slh-dsa")]
 impl_dsa!(lean_slh_dsa, Shake256f, SlhDsaShake256f);
+#[cfg(feature = "slh-dsa")]
+impl_dsa!(lean_slh_dsa, Shake128s, SlhDsaShake128s);
