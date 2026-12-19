@@ -1,6 +1,6 @@
 module
 public import RustCrypto.Fors.Signing.Core
-public import RustCrypto.Common.OrderedPrefix
+public import LeanCrypto.OrderedPrefix
 @[expose] public section
 open Aeneas Aeneas.Std Result
 namespace RustCrypto.ForsSigning
@@ -13,10 +13,10 @@ def rows (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) : Vec
   Vector.ofFn (reference key idx d)
 
 def encodedPrefix (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :=
-  OrderedPrefix.collect (rows key idx d) (fun row => encoded row)
+  LeanCrypto.OrderedPrefix.collect (rows key idx d) (fun row => encoded row)
 
 def rootsPrefix (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :=
-  OrderedPrefix.collect (rows key idx d) (fun row => row.1)
+  LeanCrypto.OrderedPrefix.collect (rows key idx d) (fun row => row.1)
 
 theorem opening_length (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) (t : Fin 16) :
     (encoded (reference key idx d t)).length = 198 := by
@@ -46,7 +46,7 @@ private theorem encoded_succ (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Arra
     (i : Nat) (hi : i < 16) : encodedPrefix key idx d (i+1) = encodedPrefix key idx d i ++
       encoded (reference key idx d ⟨i,hi⟩) := by
   unfold encodedPrefix
-  rw [OrderedPrefix.prefix_succ _ _ _ hi]
+  rw [LeanCrypto.OrderedPrefix.prefix_succ _ _ _ hi]
   exact congrArg (fun row : Bytes × Bytes × List Bytes => _ ++ encoded row)
     (Vector.getElem_ofFn (f := reference key idx d) (show i < Sphincs.forsTreeCount from hi))
 
@@ -54,7 +54,7 @@ private theorem roots_succ (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array 
     (i : Nat) (hi : i < 16) : rootsPrefix key idx d (i+1) = rootsPrefix key idx d i ++
       (reference key idx d ⟨i,hi⟩).1 := by
   unfold rootsPrefix
-  rw [OrderedPrefix.prefix_succ _ _ _ hi]
+  rw [LeanCrypto.OrderedPrefix.prefix_succ _ _ _ hi]
   exact congrArg (fun row : Bytes × Bytes × List Bytes => _ ++ row.1)
     (Vector.getElem_ofFn (f := reference key idx d) (show i < Sphincs.forsTreeCount from hi))
 
@@ -96,7 +96,7 @@ theorem loop_spec (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usi
         have hend : 198*(i.val+1) = 198*i.val + (encoded (reference key idx d ⟨i.val,hi⟩)).length := by
           rw [hsizeRow]; omega
         have hfinal : asBytes buffer.val = encodedPrefix key idx d (i.val+1) ++ (asBytes output.val).drop (198*(i.val+1)) := by
-          rw [hb,hend,hbytes,OrderedPrefix.replace_next _ _ _ _ hpre,← encoded_succ,← hend]
+          rw [hb,hend,hbytes,LeanCrypto.OrderedPrefix.replace_next _ _ _ _ hpre,← encoded_succ,← hend]
         have hroot : asBytes rootBytes = asBytes roots ++ rootsPrefix key idx d (i.val+1) := by
           rw [hr,hroots,List.append_assoc,← roots_succ]
         dsimp only [invariant]
@@ -109,21 +109,21 @@ theorem loop_spec (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usi
   · change invariant key seed idx d output roots (address, output, roots, 0#usize)
     refine ⟨by scalar_tac, rfl, hframe, ?_, ?_⟩
     · change asBytes output.val = encodedPrefix key idx d 0 ++ (asBytes output.val).drop 0
-      simp only [encodedPrefix,OrderedPrefix.prefix_zero,List.nil_append,List.drop_zero]
+      simp only [encodedPrefix,LeanCrypto.OrderedPrefix.prefix_zero,List.nil_append,List.drop_zero]
     · change asBytes roots = asBytes roots ++ rootsPrefix key idx d 0
-      simp only [rootsPrefix,OrderedPrefix.prefix_zero,List.append_nil]
+      simp only [rootsPrefix,LeanCrypto.OrderedPrefix.prefix_zero,List.append_nil]
 
 theorem encoded_full (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :
     encodedPrefix key idx d 16 = (List.ofFn (fun t => encoded (reference key idx d t))).flatten := by
   unfold encodedPrefix
-  apply (OrderedPrefix.prefix_full (rows key idx d) (fun row => encoded row)).trans
+  apply (LeanCrypto.OrderedPrefix.prefix_full (rows key idx d) (fun row => encoded row)).trans
   simp only [rows, Vector.toList_ofFn, List.flatMap_def, List.map_ofFn,Function.comp_def]
   rfl
 
 theorem roots_full (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U8 32#usize) :
     rootsPrefix key idx d 16 = (List.ofFn (fun t => (reference key idx d t).1)).flatten := by
   unfold rootsPrefix
-  apply (OrderedPrefix.prefix_full (rows key idx d) (fun row => row.1)).trans
+  apply (LeanCrypto.OrderedPrefix.prefix_full (rows key idx d) (fun row => row.1)).trans
   simp only [rows, Vector.toList_ofFn, List.flatMap_def, List.map_ofFn, Function.comp_def]
   rfl
 

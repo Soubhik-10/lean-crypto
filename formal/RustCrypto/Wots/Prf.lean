@@ -67,14 +67,9 @@ theorem reader_zero (r : Implementation.Shake256.Reader) (h : r.offset = 0) :
 
 theorem secrets_length (P S : Sphincs.Bytes) (layer tree leaf : Nat) :
     (Sphincs.wotsSecrets (m := Id) LeanVM.Semantics.keccakF1600 P S layer tree leaf).length = 36 := by
-  let addr := Sphincs.address layer tree Sphincs.AddressType.wotsPrf leaf
-  have hs := Implementation.Shake256.read_length LeanVM.Semantics.keccakF1600
-    (Implementation.Shake256.finalize (P ++ addr ++ S)) (36*18)
-  simp only [Implementation.Shake256.read,Implementation.Shake256.finalize,Nat.zero_add,List.drop_zero] at hs
   simp only [Sphincs.wotsSecrets,Sphincs.secrets,Sphincs.chunks,Sphincs.shake,Functor.map,
     Sphincs.valueBytes,Sphincs.chainCount,List.length_map,List.length_range]
-  rw [show (HashSig.OverPermutation.shake256 (m := Id) LeanVM.Semantics.keccakF1600
-    (P ++ addr ++ S) (36*18)).length = 36*18 from hs]
+  rw [Implementation.Shake256.shake_length]
 
 theorem key_values (P S : Sphincs.Bytes) (layer tree leaf : Nat) (stop : Nat → Nat) :
     let starts := Sphincs.wotsSecrets (m := Id) LeanVM.Semantics.keccakF1600 P S layer tree leaf

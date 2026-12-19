@@ -22,13 +22,14 @@ abbrev topFrame (address : Address) (seed : Node) : Prop :=
 
 theorem value_zero (key : Sphincs.SigningKey) (index : Nat) :
     value key 0 index = Sphincs.wotsPublicKey (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed key.seed 2 0 index := by
-  rw [value, BuildRoot.merkleNode]
+  rw [value]
+  rfl
 
 theorem value_succ (key : Sphincs.SigningKey) (height index : Nat) :
     value key (height+1) index = Sphincs.treeNode (m := Id) LeanVM.Semantics.keccakF1600 key.publicSeed 2 0
       (height+1) index (value key height (2*index) ++ value key height (2*index+1)) := by
   unfold value
-  rw [BuildRoot.merkleNode]
+  rfl
 
 def levelValid (nodes : Nodes) (key : Sphincs.SigningKey) (height : Nat) : Prop :=
   ∀ index < width height, nativeNode (nodes[width height+index]!) = value key height index

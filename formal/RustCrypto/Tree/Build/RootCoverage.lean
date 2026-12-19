@@ -42,12 +42,7 @@ theorem patch_full_path (values : Nat → α) (height target : Nat) (original : 
     simp only [List.getElem_mapIdx,ite_eq_left hl,List.getElem_ofFn]
 
 theorem sibling_in_range (height level target : Nat) (hl : level < height) (ht : target < 2^height) :
-    siblingIndex target level < 2^(height-level) := by
-  apply Nat.xor_lt_two_pow
-  · apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).2
-    rw [← Nat.pow_add, Nat.sub_add_cancel (by omega)]
-    exact ht
-  · have h := Nat.pow_le_pow_right (n := 2) (by decide) (show 1 ≤ height-level by omega)
-    omega
+    siblingIndex target level < 2^(height-level) :=
+  LeanCrypto.Merkle.sibling_in_range height level target hl ht
 
 end RustCrypto.BuildRoot
