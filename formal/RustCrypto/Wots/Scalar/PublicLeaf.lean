@@ -37,7 +37,7 @@ def publicStep (address : Address) (reader : Reader) (chain : Nat) : Node × Add
     simpa only [hi, ha, publicStep, Nat.sub_zero] using node1_post
   rw [← hw]
   simp_all only [Aeneas.Std.Array.to_slice, Slice.from_val]
-  simp [Implementation.Shake256.read]
+  simp [Implementation.Shake256.read_cursor]
 
 @[irreducible] def publicCollect : Nat → Nat → Address → List U8 → Reader → Address × List U8
   | 0, _, address, ends, _ => (address, ends)

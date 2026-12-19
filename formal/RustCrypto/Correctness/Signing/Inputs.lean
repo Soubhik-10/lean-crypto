@@ -46,9 +46,8 @@ theorem generated_key (secret : SecretKey) :
   let key := KeyGen.derived secret
   change _ = key.publicSeed ++ key.root ∧ key.publicSeed.length = 18 ∧ key.root.length = 18
   obtain ⟨_,hseed,_,_,_,_,hroot,hpub⟩ := KeyGen.keygen_fields secret
-  have H (xs : Bytes) : (shake (m := Id) π xs 50).length = 50 := by
-    simpa only [shake,Implementation.Shake256.read,Implementation.Shake256.finalize,Nat.zero_add,List.drop_zero]
-      using Implementation.Shake256.read_length π (Implementation.Shake256.finalize xs) 50
+  have H (xs : Bytes) : (shake (m := Id) π xs 50).length = 50 :=
+    Implementation.Shake256.shake_length π xs 50
   have hp : key.publicSeed.length = 18 := by rw [hseed,List.length_take,H]; decide
   have hr : key.root.length = 18 := by
     rw [hroot,TopCache.canonicalRoot,TopCache.fold_next _ _ _ 7 (by decide)]

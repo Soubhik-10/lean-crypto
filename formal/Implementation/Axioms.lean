@@ -1,14 +1,12 @@
 import Implementation
-import Lean.Util.CollectAxioms
-import Lean.CoreM
+import LeanCrypto.Audit
 
 open Lean
 
 -- Require the documented public theorems individually: generated helper lemmas
 -- cannot stand in for a missing proof. Kernel checking remains enabled separately.
 private def audit : CoreM Unit := do
-  let env ← getEnv
-  let required : Array Name := #[
+  let required := [
     `Implementation.sequenceFin_id,
     `Implementation.indexBefore_eq,
     `Implementation.layer_indices,
@@ -23,22 +21,13 @@ private def audit : CoreM Unit := do
     `Implementation.wotsSignWithLimit_default,
     `Implementation.Shake256.take_shake256,
     `Implementation.Shake256.read_eq_slice,
+    `Implementation.Shake256.shake_length,
     `Implementation.Shake256.read_length,
+    `Implementation.Shake256.read_cursor,
     `Implementation.Shake256.read_expandKey,
     `Implementation.Shake256.read_secret]
-  for name in required do
-    let some info := env.find? name
-      | throwError "missing required implementation theorem {name}"
-    unless info.isTheorem do
-      throwError "required implementation declaration is not a theorem: {name}"
-  -- Keep checking every theorem, including all generated helpers and future additions.
-  for (name, info) in env.constants.toList do
-    if (`Implementation).isPrefixOf name && info.isTheorem then
-      let dependencies ← collectAxioms name
-      for dependency in dependencies do
-        unless #[`propext, `Classical.choice, `Quot.sound].contains dependency do
-          throwError "unexpected dependency {dependency} in {name}"
-      IO.println s!"checked {name}: {dependencies}"
+  let count ← LeanCrypto.audit [`Implementation, `LeanCrypto] required
+  IO.println s!"audited {count} implementation and shared declarations"
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)

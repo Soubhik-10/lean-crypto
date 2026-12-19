@@ -87,6 +87,9 @@ jobs:
           fi
       - name: Test the library and its public APIs
         run: cargo test --workspace --release --locked --features "$FEATURES"
+      - name: Test optional signature adapters
+        if: matrix.cpu.name == 'SSE2' && matrix.backend.name == 'RustCrypto'
+        run: cargo test -p lean-crypto --locked --release --no-default-features --features ml-dsa,slh-dsa --test dsa
       - name: Check experimental prover across the workspace
         if: matrix.cpu.name == 'AVX2' && matrix.backend.name == 'assembly'
         run: |
@@ -131,7 +134,7 @@ jobs:
       - name: Lint the workspace without std features
         run: cargo clippy --workspace --release --locked --all-targets --no-default-features -- -D warnings
       - name: Check the no_std workspace on ARM Cortex-M
-        run: cargo check --workspace --locked --lib --no-default-features --features v160 --target thumbv7em-none-eabi
+        run: cargo check --workspace --locked --lib --no-default-features --features v160,ml-dsa,slh-dsa --target thumbv7em-none-eabi
       - name: Check both ECDSA curves on ARM Cortex-M
         run: cargo check --locked -p lean-ecdsa --lib --all-features --target thumbv7em-none-eabi
 

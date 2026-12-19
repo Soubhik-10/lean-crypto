@@ -1,0 +1,45 @@
+[package]
+name = "lean-crypto"
+description = "Typed signing and verification for leanSPHINCS, ML-DSA and SLH-DSA"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+keywords = ["ethereum", "post-quantum", "sphincs", "cryptography", "no-std"]
+categories = ["cryptography", "no-std"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lean-ml-dsa = { workspace = true, optional = true }
+lean-slh-dsa = { workspace = true, optional = true }
+lean-sphincs = { workspace = true, optional = true }
+
+[dev-dependencies]
+chacha20 = { version = "0.10.2", default-features = false, features = ["rng"] }
+
+[features]
+default = ["sphincs"]
+ml-dsa = ["dep:lean-ml-dsa"]
+slh-dsa = ["dep:lean-slh-dsa"]
+sphincs = ["dep:lean-sphincs"]
+asm-keccak = ["lean-sphincs?/asm-keccak"]
+
+[[example]]
+name = "lean_sphincs"
+required-features = ["sphincs"]
+test = true
+harness = false
+
+[[bench]]
+name = "dsa"
+harness = false
+required-features = ["ml-dsa", "slh-dsa"]

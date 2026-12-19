@@ -11,6 +11,11 @@ name = "statement"
 path = "../.cache/leanVM/formal/Statement"
 
 [[lean_lib]]
+name = "LeanCrypto"
+srcDir = ".."
+roots = ["LeanCrypto", "LeanCrypto.Audit"]
+
+[[lean_lib]]
 name = "Implementation"
 srcDir = ".."
 roots = ["Implementation", "Implementation.Axioms"]
