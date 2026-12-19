@@ -7,7 +7,7 @@ import re
 PARAMETERS = {
     "MlDsa44": ("MlDsa44", False),
 
-    "MlDsa65": ("MlDsa65", False),
+    "MlDsa65": ("MlDsa65", True),
 
     "slh_dsa::hashes::shake::Shake<32, 47>": ("SlhDsaShake256s", False),
 
