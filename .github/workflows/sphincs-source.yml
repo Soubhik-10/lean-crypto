@@ -8,6 +8,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'formal/RustCrypto/**'
+      - 'formal/LeanCrypto/**'
+      - 'scripts/check_lean_library.py'
       - 'formal/Runtime/**'
       - 'formal/ethlib.json'
       - 'formal/upstream.json'

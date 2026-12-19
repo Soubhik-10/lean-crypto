@@ -1,10 +1,8 @@
-module
-import all Statement.LeanSphincs
-public meta import Lean.Util.CollectAxioms
-public meta import Lean.Elab.Command
-open Lean Elab Command
+import LeanCrypto.Audit
 
-run_cmd do
+open Lean
+
+private def audit : CoreM Unit := do
   let env ← getEnv
   let required : List Name := [
     `Batching.KeccakModel.keccak256_bytes,
@@ -126,7 +124,7 @@ run_cmd do
     `RustCrypto.ForsSigning.encoded_full,
     `RustCrypto.ForsSigning.roots_full,
     `RustCrypto.ForsSigning.sign_statement,
-    `RustCrypto.OrderedPrefix.replace_next,
+    `LeanCrypto.OrderedPrefix.replace_next,
     `RustCrypto.BuildRoot.tree_levels_root,
     `RustCrypto.BuildRoot.tree_levels_at,
     `RustCrypto.BuildRoot.build_xmss_with_path,
@@ -298,18 +296,15 @@ run_cmd do
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_sse2] else [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_scalar,
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_scalar]
-  for requiredName in (required ++ simdRequired ++ scalarRequired ++ wotsScalarRequired ++ wotsAvx2Required ++ recoverLayerRequired ++ wholeVerifierRequired ++ signingRequired) do
-    match env.find? requiredName with
-    | some (.thmInfo _) => pure ()
-    | _ => throwError "required correctness theorem missing: {requiredName}"
-  let mut count : Nat := 0
-  for (declName, info) in env.constants.toList do
-    if [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel].any (·.isPrefixOf declName) then
-      if info.isAxiom then throwError "unexpected dependency {declName}: declared assumption"
-      else
-        let dependencies ← collectAxioms declName
-        dependencies.forM fun dependency => do
-          unless [`propext, `Classical.choice, `Quot.sound].contains dependency do
-            throwError "unexpected dependency {dependency} in {declName}"
-        count := count + 1
-  logInfo m!"audited {count} source-derived declarations"
+  let count ← LeanCrypto.audit
+    [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel, `LeanCrypto]
+    (required ++ simdRequired ++ scalarRequired ++ wotsScalarRequired ++ wotsAvx2Required ++ recoverLayerRequired ++ wholeVerifierRequired ++ signingRequired)
+  IO.println s!"audited {count} source-derived declarations"
+
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  -- The source checker adds the exact proof modules for this configuration.
+  let modules := #[`Statement.LeanSphincs, `LeanCrypto.Bytes, `LeanCrypto.BigEndian, `LeanCrypto.Hash,
+    `LeanCrypto.Merkle, `LeanCrypto.OrderedPrefix, `LeanCrypto.Audit]
+  let env ← importModules (modules.map fun name => { module := name }) {}
+  audit.toIO' { fileName := "RustCrypto/Audit/Source.lean", fileMap := default } { env }
