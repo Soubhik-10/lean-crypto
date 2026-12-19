@@ -42,11 +42,12 @@ fn main() {
     use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
     use lean_crypto::{
         ml_dsa::{MlDsa44, MlDsa65, SigningKey},
-        slh_dsa::{self, Shake256f, Shake256s},
+        slh_dsa::{self, Shake128s, Shake256f, Shake256s},
     };
     measure(|| SigningKey::<MlDsa44>::from_seed(black_box(&[7; 32])), 32);
     measure(|| SigningKey::<MlDsa65>::from_seed(black_box(&[7; 32])), 32);
     let mut rng = ChaCha20Rng::from_seed([0x42; 32]);
     measure(|| slh_dsa::SigningKey::<Shake256s>::new(&mut rng), 1);
     measure(|| slh_dsa::SigningKey::<Shake256f>::new(&mut rng), 1);
+    measure(|| slh_dsa::SigningKey::<Shake128s>::new(&mut rng), 1);
 }

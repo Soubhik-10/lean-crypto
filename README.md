@@ -1,10 +1,13 @@
 # lean-crypto
 
-Rust crates for leanSPHINCS signatures and leanVM aggregate proofs, compatible
-with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
+Rust crates for ML-DSA, SLH-DSA, leanSPHINCS signatures and aggregate proofs.
+The leanSPHINCS and aggregation crates support [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
 
 | Crate | Purpose |
 | --- | --- |
+| [lean-crypto](crates/crypto) | Shared signing traits and optional signature adapters |
+| [lean-ml-dsa](crates/ml-dsa) | Pure ML-DSA-44 and ML-DSA-65 |
+| [lean-slh-dsa](crates/slh-dsa) | Pure SLH-DSA-SHAKE-128s, 256s and 256f |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
 | [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
 | [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |

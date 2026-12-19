@@ -90,7 +90,9 @@ mod ml_dsa {
 #[cfg(feature = "slh-dsa")]
 mod slh_dsa {
     use super::*;
-    use lean_crypto::slh_dsa::{Shake256f, Shake256s, SigningKey, SlhDsaParams, VerifyingKey};
+    use lean_crypto::slh_dsa::{
+        Shake128s, Shake256f, Shake256s, SigningKey, SlhDsaParams, VerifyingKey,
+    };
 
     const SHAKE256S: &[u8] = include_bytes!("vectors/shake256s.bin");
     const SHAKE256F: &[u8] = include_bytes!("vectors/shake256f.bin");
@@ -114,6 +116,30 @@ mod slh_dsa {
         let mut altered = signature.to_vec();
         altered[0] ^= 1;
         assert!(!public.verify_with_context(message, context, &altered));
+    }
+
+    #[test]
+    fn shake_128s() {
+        let mut rng = ChaCha20Rng::from_seed([7; 32]);
+        let key = SigningKey::<Shake128s>::new(&mut rng);
+        check_signer(&key, Scheme::SlhDsaShake128s, 32, 7856);
+        let public = key.verifying_key();
+        check_vector(&public, include_bytes!("vectors/shake128s.bin"), 7856, 0);
+        for other in [SHAKE256S, SHAKE256F] {
+            assert!(VerifyingKey::<Shake128s>::try_from(&other[64..128]).is_err());
+        }
+        assert!(!public.verify(b"message", &SHAKE256S[128..128 + 29792]));
+        assert!(!public.verify(b"message", &SHAKE256F[128..128 + 49856]));
+    }
+
+    #[test]
+    fn tempo_digest_is_a_pure_message() {
+        let (pk, signatures) = include_bytes!("vectors/shake128s-tempo.bin").split_at(32);
+        let (pure, prehashed) = signatures.split_at(7856);
+        let public = VerifyingKey::<Shake128s>::try_from(pk).unwrap();
+        let digest = [0x11; 32];
+        assert!(public.verify(&digest, pure));
+        assert!(!public.verify(&digest, prehashed));
     }
 
     #[test]
