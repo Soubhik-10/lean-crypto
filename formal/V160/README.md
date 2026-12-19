@@ -1,7 +1,7 @@
 # leanSPHINCS 160-v1
 
-The Lean proofs cover the **reference verifier and selected translated Rust operations**.
-The complete Rust source refinement and the successful-signature round trip remain open.
+The Lean proofs cover **reference signing and verification**, including successful
+signatures, and selected translated Rust operations. Full Rust source refinement remains open.
 
 ## Inputs
 
@@ -20,15 +20,21 @@ The translation checks reject a report for the other feature set.
 | [Semantics](Semantics.lean) | Running the specification with leanVM's forward Keccak permutation gives leanVM's hash, chain and path computations. |
 | [Encoding](Encoding.lean) | Public seed then root, all 40 message bytes after the frame, and concatenation of the 20-byte randomizer, 17 FORS openings and three layers reconstruct the original bytes. Each layer preserves the counter, chain values and path in order. |
 | [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.25 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
+| [Roots](Roots.lean), [Openings](Openings.lean) | For any in-range leaf, climbing the sibling path reaches the root of the constructed tree. The 17 FORS openings occupy 3,740 bytes and reconstruct the FORS public key signed by the bottom layer. |
+| [Chains](Chains.lean), [Layers](Layers.lean) | The signed WOTS+C chains resume at their encoded digits. Each lower layer recovers its rebuilt root. At the top, the kept subtree and ten right siblings recover the key-generation root. |
+| [Roundtrip](Roundtrip.lean) | `V160.sign_verify` proves that for every 32-byte seed and 40-byte message, every successful standard-profile `Spec.sign` result passes the v0.25 verifier with the generated public key. This uses the actual signature bytes and allows either bounded search to fail. |
 | [Source](Source.lean) | The translated constants match the standard profile. Seed expansion gives exactly the public seed and PRF bytes of `Spec.keygen`. The reader consumes complete fields. The public verifier rejects wrong signature lengths, passes the key and message through unchanged and compares a recovered root with the last 20 key bytes. |
 | [Hash](Hash.lean), [Index](Index.lean) | The translated Rust message digest and initial randomizer match the reference hash bytes. The translated index uses the low 25 bits of bytes 22–25 and the low five bits of byte 26. The 17 FORS positions use the first 170 bits and the corresponding tree offsets. |
 | [Wots](Wots.lean) | For a 32-byte digest and its 20-byte prefix, the translated decoder extracts the 40 high-order nibbles and accepts exactly at sum 375. The tree heights are 5, 5 and 20. |
-| [Signer](Signer.lean), [Source](Source.lean) | The reference generates a 40-byte standard-profile public key. Erasing the failure location from `signDetailed` recovers the specification's `Option` result. The translated cached and one-shot signers agree as computations, including all signature bytes or the exact Rust error and layer. |
+| [Randomizer](Randomizer.lean) | For the standard kept height and matching public bytes, the Rust search agrees with the reference for every limit, including 160-bit wraparound and exhaustion. A cached signer with the reference public bytes returns `RandomizerExhausted` when the reference search fails. |
+| [Counter](Counter.lean) | Given the reference seed and encoding address in the 42-byte hash prefix, the translated WOTS+C search preserves that prefix and agrees on the first counter, all digits and exhaustion for every limit up to 2³². |
+| [Signer](Signer.lean), [Source](Source.lean) | Erasing the failure location from `signDetailed` recovers the specification's `Option` result. The translated cached and one-shot signers agree as computations, including all signature bytes or the exact Rust error and layer. |
 
 The cached-signing theorem proves totality of seed expansion and identifies the shared
 prepared-signing call. It leaves totality and correctness of that call open. The
-specification only reports `none` on failure. Proving that the Rust searches fail
-at the corresponding sites requires a further proof of those searches.
+specification reports `none` on failure. The search proofs establish local
+agreement. Proving that every Rust caller supplies the reference state and
+propagates the right layer on failure still requires the tree and signing proofs.
 
 ## Reuse and trust
 
@@ -94,22 +100,23 @@ the parameter theorem.
 ## Local evidence for 160-v1 on 2026-12-19
 
 All five translations passed the kernel and assumption checks using Lean
-4.36.0. The scalar audit checked 948 declarations. SSE2, AVX2 and their
-assembly variants each checked 1,136. Changing the translated scalar target
-to 374 failed at `V160.Source.parameters`. Separate local probes rejected an
-injected assumption and a missing required theorem.
+4.36.0. The latest scalar audit checked 1,206 declarations. SSE2, AVX2 and their
+assembly variants each checked 1,394. Changing the translated scalar target
+to 374 failed at `V160.Source.parameters`. The combined audit also rejected an
+injected assumption and a missing required round-trip theorem.
 
-The final seed proof was checked incrementally. The recheck recompiled the
-source contracts, their dependent modules and the audit for every backend
-using the same checked Rust translations. Both stages rejected the changed
-target. The reproduction command above includes the final seed proof in
-one run.
+The seed proof and the subsequent round-trip and search proofs were checked
+incrementally using the same checked Rust translations. The last pass rebuilt
+all changed Lean modules and checked the combined audit for each backend.
+All three stages rejected the changed target. The reproduction command above
+builds the proofs together in one run.
 
 | Local artifact under `formal/.cache` | SHA-256 |
 | --- | --- |
 | `translation-runs/1797687193824319488/report.json` | `b0ad9da595102bacfb59040cabd7913ab1fb2115542877e66d909f038d846734` |
 | `v160-runs/1797688804012481300/evidence.json` | `3ec9125bd485245109307263609047bd78321bf324e19a00e06240762eecb336` |
 | `v160-runs/1797689343146893200/seed-evidence.json` | `1e8a454ca210c7c1de1a489a68f3071468564095cbecaf9e15f0d58d12c599e0` |
+| `v160/continue/final/evidence.json` | `aebae745150e0d92fa3c8b0bdaaa8bc93b7646fc795fdc95dbb418dbd9bb16b1` |
 
 The locked release tests passed with the `v160` feature
 (18 passed) and without it (12 passed). Each run excluded the two ignored
@@ -123,19 +130,18 @@ answer and nine independent vectors gave all four expected acceptances and
 six expected rejections. These are finite interoperability results.
 
 All 31 local Python tests passed. The default and v160 translation reports
-each passed only under their matching feature set. Existing CI for the pinned
-Rust commit passed the [144-bit source check](https://github.com/Soubhik-10/lean-crypto/actions/runs/50489874589)
-and [comparison jobs](https://github.com/Soubhik-10/lean-crypto/actions/runs/50489874622)
-before these local edits. The full 144-bit source certificate was not
+each passed only under their matching feature set. The [144-bit source check](https://github.com/Soubhik-10/lean-crypto/actions/runs/50498742013)
+passed on the preceding proof revision `d0cc8100`. The full 144-bit source certificate was not
 regenerated locally. The available 144-bit statement cache does not match
 the revision required by that gate.
 
 ## Open obligations
 
 Remaining proof obligations include Rust top-tree construction and key
-generation, bounded searches and exact failure sites, FORS and layer signing,
-cache and authentication path construction, internal verifier recovery
-(including grouped hashing), and the end-to-end successful-signature theorem.
+generation, FORS and layer signing, cache and authentication path construction,
+the inputs to the local search proofs, propagation of counter errors with the
+correct layer, and internal verifier recovery (including grouped hashing).
+The reference theorem does not establish an end-to-end Rust round trip.
 The pinned Rust source exposes `lean_sphincs::v160` directly. There is no
 separate Rust `lean-crypto` dispatcher in this snapshot to verify.
 The [aggregation prover](../../crates/aggregation/src/prover.rs) still selects
