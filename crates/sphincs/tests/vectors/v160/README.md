@@ -9,8 +9,10 @@ key and signature for `seed[i] = 37 * i + 11` and
 `message[i] = 7 * i + 3`, modulo 256. The 40-byte message has nonzero trailing
 bytes.
 
-`independent.hex` is the unchanged `python_key0_0 accept` line from upstream
-`reference.hex`. Upstream attributes these vectors to the independent
+`independent.hex` contains nine unchanged lines from upstream `reference.hex`.
+They cover a standard signature, a high counter, the maximum top leaf and
+digit sums one above and below the target at each layer.
+Upstream attributes these vectors to the independent
 leanSPHINCS implementation at `d06a1ad1e1173ff2a8fcdcfd7233e633ab85423f`.
 The fields are the case name, expected verdict, public key, message and signature.
 

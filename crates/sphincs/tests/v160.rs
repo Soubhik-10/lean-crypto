@@ -2,17 +2,24 @@
 
 #![cfg(feature = "v160")]
 
+mod common;
+
 use alloy_primitives::hex;
 use lean_sphincs::{B256, v160};
 
-#[test]
-fn matches_v25_vectors_and_authenticates_the_complete_encoding() {
+fn known_answer() -> (v160::PublicKey, v160::Message, Vec<u8>) {
     let mut lines = include_str!("vectors/v160/known_answer.hex").lines();
     let public_key = v160::PublicKey::from_slice(&hex::decode(lines.next().unwrap()).unwrap());
     let expected = hex::decode(lines.next().unwrap()).unwrap();
     assert!(lines.next().is_none());
-    let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
     let message = v160::Message::new(core::array::from_fn(|i| (7 * i + 3) as u8));
+    (public_key, message, expected)
+}
+
+#[test]
+fn signing_matches_v25_and_reuses_the_cached_tree() {
+    let (public_key, message, expected) = known_answer();
+    let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
     let signer = v160::SigningKey::from_seed(&seed);
 
     assert_eq!(v160::key_gen(&seed), public_key);
@@ -22,8 +29,22 @@ fn matches_v25_vectors_and_authenticates_the_complete_encoding() {
     assert_eq!(v160::sign(&seed, &message).unwrap(), signature);
     assert!(v160::verify(&public_key, &message, signature.as_slice()));
 
+    let mut second_message = message;
+    second_message[39] ^= 1;
+    let second_signature = signer.sign(&second_message).unwrap();
+    assert!(v160::verify(
+        &public_key,
+        &second_message,
+        second_signature.as_slice()
+    ));
+}
+
+#[test]
+fn every_key_message_and_signature_byte_is_authenticated() {
+    let (public_key, message, mut expected) = known_answer();
+    assert!(v160::verify(&public_key, &message, &expected));
     // The reference message includes nonzero bytes in every position after byte 31.
-    for offset in 0..40 {
+    for offset in 0..message.len() {
         let mut changed_key = public_key;
         changed_key[offset] ^= 1;
         assert!(
@@ -37,52 +58,51 @@ fn matches_v25_vectors_and_authenticates_the_complete_encoding() {
             "message {offset}"
         );
     }
-    let mut second_message = message;
-    second_message[39] ^= 1;
-    let second_signature = signer.sign(&second_message).unwrap();
-    assert_ne!(second_signature, signature);
-    assert!(v160::verify(
-        &public_key,
-        &second_message,
-        second_signature.as_slice()
-    ));
-
-    // Exercise the randomizer, FORS, counters, WOTS, paths and top-tree surrogates.
-    for offset in [
-        0, 19, 20, 239, 3759, 3760, 3763, 3764, 4563, 4564, 4663, 4664, 4667, 4668, 5467, 5468,
-        5567, 5568, 5571, 5572, 6371, 6372, 6571, 6572, 6771,
-    ] {
-        let mut changed = expected.clone();
-        changed[offset] ^= 1;
+    for offset in 0..expected.len() {
+        expected[offset] ^= 1;
         assert!(
-            !v160::verify(&public_key, &message, &changed),
+            !v160::verify(&public_key, &message, &expected),
             "signature {offset}"
         );
+        expected[offset] ^= 1;
     }
-    for length in [0, 19, 20, 3759, 3760, 4663, 4664, 5567, 5568, 6771] {
-        assert!(!v160::verify(&public_key, &message, &expected[..length]));
-    }
-    let mut extended = expected.clone();
-    extended.push(0);
-    assert!(!v160::verify(&public_key, &message, &extended));
+}
 
-    // The two supported versions have different typed encodings and wire lengths.
-    let mut old_lines = include_str!("vectors/known_answer.hex").lines();
-    let old_key =
-        lean_sphincs::PublicKey::from_slice(&hex::decode(old_lines.next().unwrap()).unwrap());
-    let old_signature = hex::decode(old_lines.next().unwrap()).unwrap();
-    let old_message = lean_sphincs::Message::new(core::array::from_fn(|i| (7 * i + 3) as u8));
+#[test]
+fn rejects_wrong_lengths_and_mismatched_formats() {
+    let (public_key, message, mut expected) = known_answer();
+    let (old_key, old_message, old_signature) = common::known_answer();
     assert!(!v160::verify(&public_key, &message, &old_signature));
     assert!(!lean_sphincs::verify(&old_key, &old_message, &expected));
     assert!(v160::PublicKey::try_from(old_key.as_slice()).is_err());
     assert!(v160::Message::try_from(old_message.as_slice()).is_err());
 
-    let mut fields = include_str!("vectors/v160/independent.hex").split_whitespace();
-    assert_eq!(fields.next(), Some("python_key0_0"));
-    assert_eq!(fields.next(), Some("accept"));
-    let key = v160::PublicKey::from_slice(&hex::decode(fields.next().unwrap()).unwrap());
-    let message = v160::Message::from_slice(&hex::decode(fields.next().unwrap()).unwrap());
-    let signature = hex::decode(fields.next().unwrap()).unwrap();
-    assert!(fields.next().is_none());
-    assert!(v160::verify(&key, &message, &signature));
+    assert!(!v160::verify(
+        &public_key,
+        &message,
+        &expected[..v160::SIGNATURE_BYTES - 1]
+    ));
+    expected.push(0);
+    assert!(!v160::verify(&public_key, &message, &expected));
+}
+
+#[test]
+fn independent_reference_verdicts() {
+    let cases = include_str!("vectors/v160/independent.hex");
+    assert_eq!(cases.lines().count(), 9);
+    for line in cases.lines() {
+        let mut fields = line.split_whitespace();
+        let name = fields.next().unwrap();
+        let accept = match fields.next().unwrap() {
+            "accept" => true,
+            "reject" => false,
+            _ => panic!("invalid verdict for {name}"),
+        };
+        let key = v160::PublicKey::from_slice(&hex::decode(fields.next().unwrap()).unwrap());
+        let message = v160::Message::from_slice(&hex::decode(fields.next().unwrap()).unwrap());
+        let signature = hex::decode(fields.next().unwrap()).unwrap();
+        assert!(fields.next().is_none());
+        assert_eq!(signature.len(), v160::SIGNATURE_BYTES, "{name}");
+        assert_eq!(v160::verify(&key, &message, &signature), accept, "{name}");
+    }
 }

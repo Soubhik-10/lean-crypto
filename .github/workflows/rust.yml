@@ -65,8 +65,8 @@ jobs:
           - { name: AVX2, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64-v3' }
           - { name: ARM64, runner: ubuntu-24.04-arm, flags: '-C target-cpu=generic' }
         backend:
-          - { name: RustCrypto, features: '' }
-          - { name: assembly, features: asm-keccak }
+          - { name: RustCrypto, features: v160 }
+          - { name: assembly, features: "asm-keccak,v160" }
     env:
       RUSTFLAGS: ${{ matrix.cpu.flags }}
       FEATURES: ${{ matrix.backend.features }}
@@ -131,7 +131,7 @@ jobs:
       - name: Lint the workspace without std features
         run: cargo clippy --workspace --release --locked --all-targets --no-default-features -- -D warnings
       - name: Check the no_std workspace on ARM Cortex-M
-        run: cargo check --workspace --locked --lib --no-default-features --target thumbv7em-none-eabi
+        run: cargo check --workspace --locked --lib --no-default-features --features v160 --target thumbv7em-none-eabi
 
   msrv:
     name: Minimum supported Rust (1.90)
@@ -146,4 +146,4 @@ jobs:
       - name: Check the no_std workspace at the minimum Rust version
         run: cargo +1.90.0 check --workspace --locked --lib --no-default-features
       - name: Check workspace native hash features at the minimum Rust version
-        run: cargo +1.90.0 check --workspace --locked --lib --no-default-features --features asm-keccak
+        run: cargo +1.90.0 check --workspace --locked --lib --no-default-features --features asm-keccak,v160

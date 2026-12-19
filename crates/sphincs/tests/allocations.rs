@@ -58,6 +58,7 @@ fn signature_operations_allocate_nothing() {
         let message = v160::Message::repeat_byte(0x42);
         let signer = v160::SigningKey::from_seed(&seed);
         let signature = signer.sign(&message).unwrap();
+        assert_eq!(v160::sign(&seed, &message).unwrap(), signature);
         assert_eq!(signer.public_key(), v160::key_gen(&seed));
         assert!(v160::verify(
             &signer.public_key(),
