@@ -174,6 +174,14 @@ class TranslationGuards(unittest.TestCase):
     def test_source_to_body_provenance_accepted(self):
         self.assertTrue(translation.load_translation(self.complete_translation_report())["translation_passed"])
 
+    def test_mixed_feature_sets_cannot_certify_either_profile(self):
+        self.manifest["variants"][0]["command"] = ["--features", "v160"]
+        self.save()
+        destination = self.complete_translation_report()
+        for v160 in (False, True):
+            with self.assertRaisesRegex(RuntimeError, "different SPHINCS feature set"):
+                translation.load_translation(destination, v160=v160)
+
     def test_edited_generated_body_rejected(self):
         destination = self.complete_translation_report()
         (destination / "sse2/Funs.lean").write_text("module\ndef function := 1\n")

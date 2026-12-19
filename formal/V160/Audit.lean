@@ -1,0 +1,54 @@
+module
+import all V160.Semantics
+import all V160.Encoding
+import all V160.Digest
+import all V160.Verify
+import all LeanSphincs.TypesExternal
+import all LeanSphincs.Types
+import all LeanSphincs.FunsExternal
+import all LeanSphincs.Funs
+import all LeanSphincs.Contracts
+import all LeanSphincs.Index
+import all LeanSphincs.Hash
+import all LeanSphincs.Signer
+import all LeanSphincs.Wots
+import all RustCrypto.Common.ByteBridge
+import all RustCrypto.Serialization.ReadBytes
+import all RustCrypto.Common.ByteRelations
+import all RustCrypto.Hash.Statement
+import all Batching.Keccak
+import all Implementation.Shake256
+import all RustCrypto.Models.Parser
+import all RustCrypto.Models.Simd
+import all RustCrypto.Models.Compat
+import all RustCrypto.Common.Chunks
+meta import Lean.Elab.Command
+meta import Lean.Util.CollectAxioms
+
+open Lean Elab Command
+
+run_cmd do
+  let env ← getEnv
+  let required : List Name := [
+    `V160.parameters, `V160.frame_eq, `V160.address_eq, `V160.position_eq,
+    `V160.key_roundtrip, `V160.message_roundtrip, `V160.signature_roundtrip,
+    `V160.layer_roundtrip, `V160.chunks_eq, `V160.digest_eq, `V160.fors_eq,
+    `V160.wots_eq, `V160.layer_eq, `V160.verify_slices,
+    `V160.keygen_fields, `V160.sign_erasure, `V160.Source.parameters, `V160.Source.read_field,
+    `V160.Source.digest_bytes, `V160.Source.randomizer_bytes, `V160.Source.codeword,
+    `V160.Source.digest_index, `V160.Source.fors_position, `V160.Source.expand_key,
+    `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
+  for declName in required do
+    match env.find? declName with
+    | some (.thmInfo _) => pure ()
+    | _ => throwError "missing required 160-v1 theorem {declName}"
+  let mut count : Nat := 0
+  for (declName, info) in env.constants.toList do
+    if [`V160, `lean_sphincs.v160, `Implementation.Shake256, `RustParser, `RustCrypto, `Batching.KeccakModel].any
+        (·.isPrefixOf (privateToUserName declName)) then
+      if info.isAxiom then throwError "unexpected assumption {declName}"
+      for dep in ← collectAxioms declName do
+        unless [`propext, `Classical.choice, `Quot.sound].contains dep do
+          throwError "unexpected dependency {dep} in {declName}"
+      count := count + 1
+  logInfo m!"audited {count} declarations for 160-v1"

@@ -1,5 +1,8 @@
 # Formal verification and conformance
 
+The [160-v1 guide](V160/README.md) covers the v0.25 reference verdict, the
+translated Rust operations checked so far and the remaining proof obligations.
+
 The maintained target is leanSPHINCS beta.3: 36-byte public keys/messages,
 5,646-byte signatures and the canonical scheme pinned in
 [`upstream.json`](upstream.json). Start with the
