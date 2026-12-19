@@ -1,0 +1,57 @@
+# DSA adapter proofs
+
+Run `python3 scripts/check_dsa.py` from the repository root with Python 3.11+,
+rustup's 1.97.1 toolchain and the Lean version in [lean-toolchain](../lean-toolchain).
+The command uses locked Cargo dependencies and builds fresh Lean modules in
+a temporary directory. It needs no Mathlib checkout.
+
+[The inventory](../../scripts/dsa_mir.py) marks the parameter sets required
+in this checkout. Each required module proves five claims.
+
+| Theorem | Claim |
+| --- | --- |
+| `layout` | Arithmetic for key and signature sizes in [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf) or [FIPS 205](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
+| `reject_other` | Reject the other supported signature widths within the same family. Both SHAKE-256 variants have 64-byte public keys, so the length cannot distinguish them. |
+| `roundtrip` | For every message and context, successful deterministic and randomized signatures verify after exporting and importing the key under the stated backend contracts. |
+| `traits` | Both scheme tags agree with the parameter set. Key derivation, signing and verification delegate unchanged, using an empty context. |
+| `signer_verifies` | A successful trait signature verifies with the corresponding trait public key under the correctness hypothesis. |
+
+## What connects to the Rust code
+
+The checker compiles [the trait implementations](../../crates/crypto/src/dsa.rs)
+with `--no-default-features --features ml-dsa,slh-dsa` in the dev profile.
+It reads the 25 expanded methods in rustc MIR. The small, trusted translator
+accepts only an enum return or a single direct call with the expected receiver,
+arguments and normal return blocks. A promoted byte array must have length
+zero. It emits `Dsa.Rust` for Lean to check against the family models.
+A compiler output format change may require updating this translator.
+
+The [ML-DSA](../../crates/ml-dsa/src/lib.rs) and
+[SLH-DSA](../../crates/slh-dsa/src/lib.rs) wrappers are **handwritten Lean models**.
+Their normalized source hashes and the locked versions of ml-dsa, slh-dsa and
+hybrid-array are checked for drift. Changing a pin requires reviewing the model
+and its assumptions. The hashes do not prove Rust-to-Lean equivalence.
+The pinned Aeneas toolchain could not translate the complete generic wrappers.
+
+| Methods | Modeled behavior |
+| --- | --- |
+| ML `from_seed`, `verifying_key`, `try_from`, `as_ref` | A 32-byte seed expands through the backend. The cached key matches its encoding. Import preserves every exact-width byte string and rejects other widths. |
+| SLH `new`, `to_bytes`, `verifying_key`, both `try_from` and `as_ref` implementations | Raw keys and signatures are fixed-width byte vectors. The public key is the last two fields of the secret. Secret import checks length only. The signing-key Debug model omits all fields. |
+| `sign_with_context`, `sign_randomized` | Pure framing, 255-byte context limit, encoding and returned errors. SLH requests exactly half the public-key width and skips the draw on an oversized context. ML models the mapped RNG result. |
+| `verify_with_context` | Wrong lengths, failed decoding and oversized contexts return false. Accepted encodings delegate with the original message and context. |
+
+## Assumptions and checks
+
+RustCrypto supplies the codecs, primitives, pure-mode framing inside the
+library and the specified randomizer behavior. The round-trip results assume
+backend correctness on successful signing. SLH requires generated keys or
+equivalent intact encodings. The proofs do not establish the validity of an
+arbitrary imported secret, cryptographic security, timing, zeroization,
+RNG quality or mutable RNG state. They cover normal returns.
+
+[Audit.lean](Audit.lean) requires the named theorems and checks the transitive
+axioms of the shared and DSA declarations, including private helpers. The only
+permitted axioms are `propext`, `Classical.choice` and `Quot.sound`.
+
+For independent runtime evidence, run the existing vectors with
+`cargo test --release --locked -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --test dsa`.
