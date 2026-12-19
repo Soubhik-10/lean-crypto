@@ -52,19 +52,23 @@ private theorem cache_paths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean
   simp only [pathValues,show ¬ (2 : Fin 3).val < Sphincs.topLayer by decide,ite_false,hh,hlevels,hsur]
   rfl
 
-@[step] theorem sign_with_limit_statement
-    (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
-    lean_sphincs.signing.sign_with_limit secret message limit ⦃ out =>
-      nativeResult out = signBounded (SigningBytes.statementSeed secret) (MessageHashBridge.asMessage message) limit.val ⦄ := by
+/-- The cached public key and top tree both correspond to the borrowed seed. -/
+def prepared (cached : lean_sphincs.signing.SigningKey) : Prop :=
+  let key := KeyGen.derived (SigningBytes.statementSeed cached.seed)
+  TopCache.valid cached.top key ∧
+    (native (MessageHashBridge.keySeed cached.public_key)).toList = key.publicSeed ∧
+    (native (MessageHashBridge.keyRoot cached.public_key)).toList = key.root
+
+@[step] theorem from_seed_statement (secret : Aeneas.Std.Array U8 32#usize) :
+    lean_sphincs.signing.SigningKey.from_seed secret ⦃ out => out.seed = secret ∧ prepared out ⦄ := by
   let key := KeyGen.derived (SigningBytes.statementSeed secret)
-  obtain ⟨hS,hP,hK,hh,hlevels,hsur,hrootKey,_⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed secret)
+  obtain ⟨hS,hP,_,_,_,_,hrootKey,_⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed secret)
   have hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.seed := by
     rw [hS]
     simp [SigningBytes.statementSeed]
-  unfold lean_sphincs.signing.sign_with_limit
+  unfold lean_sphincs.signing.SigningKey.from_seed
   step with SigningBytes.expand_key_spec secret as ⟨seed,prf,hpk,hprf⟩
   have hpk' : nativeNode seed = key.publicSeed := hpk.trans hP.symm
-  have hprf' : (native prf).toList = key.prfKey := hprf.trans hK.symm
   simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
     alloy_primitives.bits.fixed.FixedBytes.as_slice, lean_sphincs.params.NODE_BYTES,
     lean_sphincs.core.ops.index.IndexMutArray, Aeneas.Std.core.ops.index.IndexMutArray]
@@ -79,8 +83,6 @@ private theorem cache_paths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean
   step with TopCache.root_statement_spec cache key hvalid as ⟨root,hr⟩
   have tailLen : tail.length = root.to_slice.length := by rw [htailLen]; simp
   step as ⟨copiedRoot,hcopiedRoot⟩
-  step with MessageHashBridge.randomizer_statement_spec prf seed message as ⟨initial,hinit⟩
-  rw [hprf',show (native seed).toList = key.publicSeed from hpk'] at hinit
   have hb : (backTail copiedRoot).val = seed.val ++ root.val := by
     rw [hbackTail,hcopiedRoot,hbackHead,hcopied]
     simp [List.setSlice!,Aeneas.Std.Array.repeat_val,Aeneas.Std.Array.to_slice,List.take_of_length_le]
@@ -89,7 +91,34 @@ private theorem cache_paths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean
   have hroot : (native (MessageHashBridge.keyRoot (backTail copiedRoot))).toList = key.root := by
     rw [hrootKey]
     simpa [MessageHashBridge.keyRoot, native_list, hb, List.drop_append] using hr
-  step with Randomizer.find_randomizer_statement_spec (backTail copiedRoot) message initial limit key hs hroot hh as ⟨choice,hchoice,hbound⟩
+  simp only [WP.spec_ok]
+  exact ⟨rfl,hvalid,hs,hroot⟩
+
+@[step] theorem sign_prepared_statement (cached : lean_sphincs.signing.SigningKey)
+    (message : Aeneas.Std.Array U8 36#usize) (limit : U64) (hc : prepared cached) :
+    lean_sphincs.signing.sign_prepared cached.seed message limit cached.public_key cached.top ⦃ out =>
+      nativeResult out = signBounded (SigningBytes.statementSeed cached.seed) (MessageHashBridge.asMessage message) limit.val ⦄ := by
+  let secret := cached.seed
+  let cache := cached.top
+  let key := KeyGen.derived (SigningBytes.statementSeed secret)
+  obtain ⟨hvalid,hs,hroot⟩ := hc
+  obtain ⟨hS,hP,hK,hh,hlevels,hsur,_,_⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed secret)
+  have hsk : secret.val.map (fun b => UInt8.ofBitVec b.bv) = key.seed := by
+    rw [hS]
+    simp [SigningBytes.statementSeed]
+  unfold lean_sphincs.signing.sign_prepared
+  step with SigningBytes.expand_key_spec secret as ⟨seed,prf,hpk,hprf⟩
+  have hpk' : nativeNode seed = key.publicSeed := hpk.trans hP.symm
+  have hprf' : (native prf).toList = key.prfKey := hprf.trans hK.symm
+  have hp : cached.public_key.val.take 18 = seed.val :=
+    ByteBridge.native_list_injective _ _ (hs.trans hpk'.symm)
+  step with ContextFrame.context_frame_spec cached.public_key seed hp as ⟨a,ha⟩
+  step with MessageHashBridge.randomizer_statement_spec prf seed message as ⟨initial,hinit⟩
+  rw [hprf',show (native seed).toList = key.publicSeed from hpk'] at hinit
+  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
+    alloy_primitives.bits.fixed.FixedBytes.as_slice, lean_sphincs.params.NODE_BYTES,
+    lean_sphincs.core.ops.index.IndexMutArray, Aeneas.Std.core.ops.index.IndexMutArray]
+  step with Randomizer.find_randomizer_statement_spec cached.public_key message initial limit key hs hroot hh as ⟨choice,hchoice,hbound⟩
   change nativeNode initial = _ at hinit
   rw [show (native initial).toList = _ from hinit] at hchoice
   change _ ⦃ result => nativeResult result = signFromKey key (MessageHashBridge.asMessage message) limit.val ⦄
@@ -125,7 +154,7 @@ private theorem cache_paths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean
     have rhoLen : outRho.length = rho.to_slice.length := by rw [hrhoLen]; simp
     step as ⟨copiedRho,hcopiedRho⟩
     rw [ht']
-    have hset := ContextFrame.set_tree_frame_spec top seed 0 (Sphincs.position i.val 0).1 (ContextFrame.tree_seed _ _ _ _ htop)
+    have hset := ContextFrame.set_tree_frame_spec a seed 0 (Sphincs.position i.val 0).1 ha
     rw [show stepWord 0 = 0#u32 from rfl] at hset
     step with hset as ⟨af,hf⟩
     step with fors_size_spec as ⟨count,hcount⟩
@@ -163,5 +192,14 @@ private theorem cache_paths (key : Sphincs.SigningKey) (idx : Nat) (cache : lean
       as ⟨result,hresult⟩
     rw [hresult,hpacked,hnode]
     exact (found_stages key _ _ _ _ _ hchoice.symm).symm
+
+@[step] theorem sign_with_limit_statement
+    (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) (limit : U64) :
+    lean_sphincs.signing.sign_with_limit secret message limit ⦃ out =>
+      nativeResult out = signBounded (SigningBytes.statementSeed secret) (MessageHashBridge.asMessage message) limit.val ⦄ := by
+  unfold lean_sphincs.signing.sign_with_limit
+  step with from_seed_statement secret as ⟨cached,hseed,hc⟩
+  rw [← hseed]
+  exact sign_prepared_statement cached message limit hc
 
 end RustCrypto.FullSign

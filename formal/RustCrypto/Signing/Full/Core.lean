@@ -6,6 +6,33 @@ namespace RustCrypto.FullSign
 open RustCrypto.AddressBridge
 local notation "π" => LeanVM.Semantics.keccakF1600
 
+theorem signing_key_debug (cached : lean_sphincs.signing.SigningKey) (f : core.fmt.Formatter) :
+    lean_sphincs.signing.SigningKey.Insts.CoreFmtDebug.fmt cached f =
+      core.fmt.Formatter.write_str f (toStr "SigningKey { .. }") := rfl
+
+@[step] theorem cached_public_key_statement (cached : lean_sphincs.signing.SigningKey) (hc : prepared cached) :
+    lean_sphincs.signing.SigningKey.impl.public_key cached ⦃ out =>
+      (native out).toList = (Sphincs.keygen (m := Id) π (SigningBytes.statementSeed cached.seed)).1.bytes.toList ⦄ := by
+  let key := KeyGen.derived (SigningBytes.statementSeed cached.seed)
+  obtain ⟨_,hs,hroot⟩ := hc
+  obtain ⟨_,_,_,_,_,_,_,hpub⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed cached.seed)
+  have hbytes : (native cached.public_key).toList = key.publicSeed ++ key.root := by
+    rw [native_list, MessageHashBridge.public_key_parts cached.public_key, List.map_append]
+    exact congrArg₂ List.append hs hroot
+  simp only [lean_sphincs.signing.SigningKey.impl.public_key, WP.spec_ok]
+  rw [hpub, ← hbytes, KeyGen.pk_bytes]
+
+@[step] theorem cached_sign_statement (cached : lean_sphincs.signing.SigningKey)
+    (message : Aeneas.Std.Array U8 36#usize) (hc : prepared cached) :
+    lean_sphincs.signing.SigningKey.sign cached message ⦃ out =>
+      nativeResult out = signBounded (SigningBytes.statementSeed cached.seed) (MessageHashBridge.asMessage message)
+        Sphincs.attemptLimit ⦄ := by
+  unfold lean_sphincs.signing.SigningKey.sign
+  step with counter_limit_spec as ⟨limit,hl⟩
+  step with sign_prepared_statement cached message limit hc as ⟨result,hr⟩
+  have he : limit.val = Sphincs.attemptLimit := hl
+  exact he ▸ hr
+
 @[step] theorem sign_statement (secret : Aeneas.Std.Array U8 32#usize) (message : Aeneas.Std.Array U8 36#usize) :
     lean_sphincs.signing.sign secret message ⦃ out =>
       nativeResult out = signBounded (SigningBytes.statementSeed secret) (MessageHashBridge.asMessage message)

@@ -6,15 +6,16 @@ use sha3::{
     digest::{ExtendableOutput, Update, XofReader},
 };
 
-use crate::{Message, Node, PublicKey};
+use super::{Message, Node, PublicKey};
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[path = "hash/batch.rs"]
 mod batch;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 pub(crate) use batch::WIDTH as VERIFY_BATCH_WIDTH;
 
-use crate::params::{CONTEXT, DIGEST_BYTES, NODE_BYTES};
+use super::params::{CONTEXT, DIGEST_BYTES, NODE_BYTES};
 const PREFIX_BYTES: usize = NODE_BYTES + 22;
 const NODE_INPUT_BYTES: usize = PREFIX_BYTES + NODE_BYTES;
 const PARENT_INPUT_BYTES: usize = PREFIX_BYTES + 2 * NODE_BYTES;
@@ -170,13 +171,13 @@ pub(crate) fn message_digest(
     message: &Message,
     randomizer: &[u8; NODE_BYTES],
 ) -> [u8; DIGEST_BYTES] {
-    let mut input = [0; 3 * NODE_BYTES + 2 + CONTEXT.len() + crate::MESSAGE_BYTES];
+    let mut input = [0; 3 * NODE_BYTES + 2 + CONTEXT.len() + super::MESSAGE_BYTES];
     input[..NODE_BYTES].copy_from_slice(randomizer);
     input[NODE_BYTES..3 * NODE_BYTES].copy_from_slice(public_key.as_slice());
     input[3 * NODE_BYTES + 1] = CONTEXT.len() as u8;
     input[3 * NODE_BYTES + 2..3 * NODE_BYTES + 2 + CONTEXT.len()].copy_from_slice(CONTEXT);
     let message_start = 3 * NODE_BYTES + 2 + CONTEXT.len();
-    input[message_start..message_start + crate::MESSAGE_BYTES].copy_from_slice(message.as_slice());
+    input[message_start..message_start + super::MESSAGE_BYTES].copy_from_slice(message.as_slice());
     keccak256_uncached(input).0
 }
 

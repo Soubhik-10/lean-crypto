@@ -21,11 +21,11 @@ impl<'a> Reader<'a> {
 
 // Serialize exactly the complete output chunks, retaining any partial tail.
 // As with zip(chunks_exact_mut, nodes), a shorter side ends the traversal.
-pub(crate) fn write_nodes<const N: usize>(output: &mut [u8], nodes: &[crate::Node; N]) {
+pub(crate) fn write_nodes<const N: usize>(output: &mut [u8], nodes: &[super::Node; N]) {
     let mut i = 0;
-    while i < N && i < output.len() / crate::params::NODE_BYTES {
-        let at = i * crate::params::NODE_BYTES;
-        output[at..at + crate::params::NODE_BYTES].copy_from_slice(nodes[i].as_slice());
+    while i < N && i < output.len() / super::params::NODE_BYTES {
+        let at = i * super::params::NODE_BYTES;
+        output[at..at + super::params::NODE_BYTES].copy_from_slice(nodes[i].as_slice());
         i += 1;
     }
 }

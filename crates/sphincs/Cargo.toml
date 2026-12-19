@@ -31,4 +31,5 @@ serde_json.workspace = true
 
 [features]
 default = []
+v160 = []
 asm-keccak = ["alloy-primitives/asm-keccak"]

@@ -1,6 +1,6 @@
 //! Signature verification across the FORS key and three hypertree layers.
 
-use crate::{
+use super::{
     Message, Node, PublicKey,
     fors::recover_fors,
     hash::{HashContext, message_digest},
@@ -22,7 +22,7 @@ pub(super) fn recover_root(
     let digest = message_digest(public_key, message, reader.take()?);
     let mut index = digest_index(&digest);
     let mut bottom_tree = index;
-    let leaf = crate::params::take_layer(&mut bottom_tree, LAYER_HEIGHTS[0]);
+    let leaf = super::params::take_layer(&mut bottom_tree, LAYER_HEIGHTS[0]);
     let mut address = HashContext::new(public_key);
     address.set_tree(0, bottom_tree);
     let mut node = recover_fors(&mut address, &mut reader, &digest, leaf)?;
@@ -65,7 +65,7 @@ fn recover_layer(
     height: u32,
     node: Node,
 ) -> Option<Node> {
-    let leaf = crate::params::take_layer(index, height);
+    let leaf = super::params::take_layer(index, height);
     address.set_tree(layer, *index);
     let node = recover_wots(address, reader, leaf, node)?;
     address.set_domain(HYPERTREE, 0);

@@ -12,6 +12,10 @@ with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc81
 Start with the [signing example](crates/sphincs/README.md). leanSPHINCS signs
 36-byte messages and produces 5,646-byte signatures. Callers must track the
 limit of 340,000 distinct messages per key.
+The `lean_sphincs::v160` API additionally supports leanVM v0.25.0 with 40-byte
+messages and keys and 6,772-byte signatures. Count all requests toward its
+130,687 limit, including repeats and failures. See the [crate guide](crates/sphincs)
+for feature selection. Aggregate formats remain on beta.3.
 
 All crates support `no_std` on Rust 1.90. Aggregation claims and the independent
 verifier require `alloc`. The reference prover requires `std` and Rust 1.97.1.
@@ -43,7 +47,7 @@ cargo fmt --all --check
 ```
 
 - [Differential tests](testing/README.md) and [fuzzing](fuzz/README.md)
-- The [source certificate](formal/README.md) covers only `lean-sphincs`.
+- The [source certificate](formal/README.md) covers the recorded 144-bit sources.
 - The [release workflow](.github/workflows/release.yml) publishes only `lean-sphincs`.
 
 ## License

@@ -27,10 +27,10 @@ theorem loop_spec (key : Sphincs.SigningKey) (idx : Nat) (seed : Node) (secret :
     (serialized : Aeneas.Std.Array U8 5646#usize) (node : Node) (hi : sourceIndex.val = idx)
     (hpk : nativeNode seed = key.publicSeed) (hsk : nativeBytes secret.val = key.seed)
     (hf : address.val.take 18 = seed.val) (htop : cachePaths key idx cache) :
-    lean_sphincs.signing.sign_with_limit_loop secret limit address cache sourceIndex serialized node 3186#usize 0#usize ⦃ res =>
+    lean_sphincs.signing.sign_prepared_loop secret limit cache address sourceIndex serialized node 3186#usize 0#usize ⦃ res =>
       nativeResult res = runStages key idx limit.val [0,1,2] (nativeNode node) ((native serialized).toList.take 3186) ⦄ := by
   let expected := runStages key idx limit.val [0,1,2] (nativeNode node) ((native serialized).toList.take 3186)
-  unfold lean_sphincs.signing.sign_with_limit_loop
+  unfold lean_sphincs.signing.sign_prepared_loop
   apply loop.spec_decr_nat (fun s : State => 3-s.2.2.2.2.2.val) (invariant key idx seed limit.val expected)
   · rintro ⟨a,i,buf,msg,off,stage⟩ ⟨count,ho,hindex,hframe,hmodel⟩
     dsimp only at count ho hindex hframe hmodel ⊢
@@ -63,7 +63,7 @@ theorem loop_spec (key : Sphincs.SigningKey) (idx : Nat) (seed : Node) (secret :
           · rw [hm' ht]
             simpa only [Option.map_some,ite_eq_right ht] using hmodel
     · have hc : stage.val = 3 := by omega
-      unfold lean_sphincs.signing.sign_with_limit_loop.body
+      unfold lean_sphincs.signing.sign_prepared_loop.body
       simp only [lift,bind_ok]
       have hstop : ¬stage < Slice.len (Aeneas.Std.Array.to_slice lean_sphincs.params.LAYER_HEIGHTS) := by
         simp [Slice.len,Aeneas.Std.Array.to_slice,Slice.from_val,RustIndex.layer_heights_eq]

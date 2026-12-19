@@ -1,6 +1,6 @@
 //! Deterministic signing and public-key derivation from a 32-byte secret seed.
 
-use crate::{
+use super::{
     Message, Node, PublicKey, Signature, fors,
     hash::{HashContext, message_digest, truncate},
     params::{
@@ -40,6 +40,64 @@ impl fmt::Display for SignError {
 
 impl core::error::Error for SignError {}
 
+/// A borrowed signing seed with its public key and cached public tree.
+///
+/// Reuse the key across messages to avoid rebuilding the top tree. The caller
+/// must track this parameter set's [`super::SIGNATURE_LIMIT`] across all uses of
+/// the seed, following the accounting described by that constant.
+///
+/// The public tree is stored inline. A stack-allocated key needs additional
+/// space for construction and signing. Check peak stack usage on the target
+/// before signing on a small stack.
+pub struct SigningKey<'a> {
+    seed: &'a B256,
+    public_key: PublicKey,
+    top: TopTree,
+}
+
+impl fmt::Debug for SigningKey<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SigningKey { .. }")
+    }
+}
+
+impl<'a> SigningKey<'a> {
+    /// Borrows a uniformly random secret seed and builds the public tree once.
+    pub fn from_seed(seed: &'a B256) -> Self {
+        let (pk_seed, _) = expand_key(seed);
+        let mut public_key = PublicKey::ZERO;
+        public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
+        let mut address = HashContext::new(&public_key);
+        let top = TopTree::new(&mut address, seed);
+        public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+        Self {
+            seed,
+            public_key,
+            top,
+        }
+    }
+
+    /// Returns the cached public key.
+    pub const fn public_key(&self) -> PublicKey {
+        self.public_key
+    }
+
+    /// Signs a domain-separated message using the prepared tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same search exhaustion errors as [`sign`].
+    pub fn sign(&self, message: &Message) -> Result<Signature, SignError> {
+        sign_prepared(
+            self.seed,
+            message,
+            COUNTER_LIMIT,
+            &self.public_key,
+            &self.top,
+        )
+    }
+}
+
 /// Derives a public key, encoded as `PK.seed || PK.root`, from a secret seed.
 ///
 /// The caller must generate the seed from 32 uniformly random bytes and keep it
@@ -57,13 +115,13 @@ pub fn key_gen(secret_seed: &B256) -> PublicKey {
     public_key
 }
 
-/// Signs an exact 36-byte message using a secret seed.
+/// Signs an exact typed message using a secret seed.
 ///
-/// Signing is deterministic. The caller supplies the signing domain and must
-/// limit each seed to at most `340,000` distinct messages, including attestations.
+/// Signing is deterministic. The caller supplies the signing domain and tracks
+/// this parameter set's [`super::SIGNATURE_LIMIT`] across all uses of the seed.
 /// This function does not track that budget or generate randomness. The top tree
-/// is built once and reused for its root and authentication path. Its cache
-/// occupies approximately 36 KiB of stack memory; no heap allocation is needed.
+/// is built once and reused for its root and authentication path. The cache is
+/// stored on the stack, and no heap allocation is needed.
 ///
 /// # Errors
 ///
@@ -85,7 +143,7 @@ fn expand_key(seed: &B256) -> (Node, B256) {
 }
 
 fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
-    let mut input = [0; 32 + NODE_BYTES + 2 + CONTEXT.len() + crate::MESSAGE_BYTES];
+    let mut input = [0; 32 + NODE_BYTES + 2 + CONTEXT.len() + super::MESSAGE_BYTES];
     input[..32].copy_from_slice(sk_prf.as_slice());
     input[32..32 + NODE_BYTES].copy_from_slice(pk_seed.as_slice());
     let frame_start = 32 + NODE_BYTES;
@@ -95,7 +153,7 @@ fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
     truncate(keccak256_uncached(input))
 }
 
-// Increment the 144-bit randomizer as a big-endian integer, wrapping at zero.
+// Increment the randomizer as a big-endian integer, wrapping at zero.
 fn next_randomizer(mut rho: Node) -> Node {
     let mut i = NODE_BYTES;
     while i > 0 {
@@ -113,7 +171,7 @@ fn find_randomizer(
     message: &Message,
     mut rho: Node,
     limit: u64,
-) -> Option<(Node, [u8; crate::params::DIGEST_BYTES], u64)> {
+) -> Option<(Node, [u8; super::params::DIGEST_BYTES], u64)> {
     let mut attempt = 0;
     while attempt < limit {
         let digest = message_digest(public_key, message, &rho.0);
@@ -132,18 +190,25 @@ fn sign_with_limit(
     message: &Message,
     counter_limit: u64,
 ) -> Result<Signature, SignError> {
-    let (pk_seed, sk_prf) = expand_key(seed);
-    let mut public_key = PublicKey::ZERO;
-    public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
-    let mut address = HashContext::new(&public_key);
-    let top = TopTree::new(&mut address, seed);
-    public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+    let key = SigningKey::from_seed(seed);
+    sign_prepared(seed, message, counter_limit, &key.public_key, &key.top)
+}
 
+fn sign_prepared(
+    seed: &B256,
+    message: &Message,
+    counter_limit: u64,
+    public_key: &PublicKey,
+    top: &TopTree,
+) -> Result<Signature, SignError> {
+    // Re-derive the PRF key per message so the cache holds only public data.
+    let (pk_seed, sk_prf) = expand_key(seed);
+    let mut address = HashContext::new(public_key);
     let initial = randomizer(&sk_prf, &pk_seed, message);
-    let (rho, digest, mut index) = find_randomizer(&public_key, message, initial, counter_limit)
+    let (rho, digest, mut index) = find_randomizer(public_key, message, initial, counter_limit)
         .ok_or(SignError::RandomizerExhausted)?;
     let mut tree_index = index;
-    let bottom_leaf = crate::params::take_layer(&mut tree_index, LAYER_HEIGHTS[0]);
+    let bottom_leaf = super::params::take_layer(&mut tree_index, LAYER_HEIGHTS[0]);
     let mut serialized = Signature::ZERO;
     serialized[..NODE_BYTES].copy_from_slice(rho.as_slice());
     address.set_tree(0, tree_index);
@@ -158,7 +223,7 @@ fn sign_with_limit(
     let mut layer = 0;
     while layer < LAYER_HEIGHTS.len() {
         let height = LAYER_HEIGHTS[layer];
-        let leaf = crate::params::take_layer(&mut index, height);
+        let leaf = super::params::take_layer(&mut index, height);
         address.set_tree(layer as u32, index);
         let layer_bytes = WOTS_BYTES + height as usize * NODE_BYTES;
         let output = &mut serialized[offset..offset + layer_bytes];
@@ -183,7 +248,7 @@ fn sign_with_limit(
                 &mut path[..height as usize],
             );
         }
-        crate::signature::write_nodes(&mut output[WOTS_BYTES..], &path);
+        super::signature::write_nodes(&mut output[WOTS_BYTES..], &path);
         offset += layer_bytes;
         layer += 1;
     }
