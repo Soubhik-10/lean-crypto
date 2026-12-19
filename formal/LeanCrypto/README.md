@@ -51,9 +51,9 @@ parameters it records.
    branches. For ECDSA, specify the curve, message or digest boundary and
    signature encoding explicitly. For a new hash supply the output length and,
    for XOF slice equivalence, prefix stability. These laws imply no security bound.
-3. Add direct `import all` lines and the required public theorems to
-   [Adapters/Audit.lean](../Adapters/Audit.lean). Direct imports expose theorem
-   bodies to Lean's module system. The audit rejects missing theorems, definitions
+3. Add the module and its required public theorems to
+   [Adapters/Audit.lean](../Adapters/Audit.lean). The standalone audit loads
+   compiled modules with their proof bodies. It rejects missing theorems, definitions
    substituted for theorems and dependencies outside `propext`, `Classical.choice`
    and `Quot.sound`. Add a negative control for any new failure boundary.
 4. For source verification, pin the Rust snapshot, parameters, toolchains and

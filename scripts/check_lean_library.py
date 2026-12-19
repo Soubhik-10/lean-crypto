@@ -2,6 +2,7 @@
 """Check the standalone Lean library and adapter models, without a Rust backend claim."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,14 +13,18 @@ FORMAL = ROOT / "formal"
 
 
 def check_proof(path, data):
-    if re.search(rb"\b(?:sorry|sorryAx|admit|axiom|native_decide)\b|skipKernelTC|ofReduceBool|implemented_by", data):
+    if re.search(rb"\b(?:sorry|sorryAx|admit|axiom|native_decide|run_cmd)\b|skipKernelTC|ofReduceBool|implemented_by", data):
         raise RuntimeError("unproved model or proof escape: " + str(path))
 
 
-def reject(path, expected, log, cwd, env=None):
-    command = ["lean", "-DwarningAsError=true", str(path)]
+def reject(path, expected, log, cwd, env=None, *, run=False):
+    command = ["lean", "-DwarningAsError=true"]
     if env is None:
         command = ["lake", "env", *command]
+    if run:
+        command.append("--run")
+        env = dict(os.environ, LEAN_PATH=str(path.parent))
+    command.append(str(path))
     with log.open("w", encoding="utf-8") as stream:
         result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode == 0 or expected not in log.read_text(encoding="utf-8"):
@@ -32,23 +37,32 @@ def mutate(text, site, replacement):
     return text.replace(site, replacement)
 
 
-def audit_controls(audit, namespace, logs, cwd, env=None):
+def audit_controls(audit, namespace, logs, cwd, env=None, *, standalone=False):
     """Exercise the actual audit for this scheme, with its own imports and namespace."""
     bad = namespace + ".Control.bad"
     missing = namespace + ".Control.missing_contract"
     injection = (f"public axiom {bad} : False\n"
                  f"public theorem {namespace}.Control.rejected : False := {bad}\n")
+    if standalone:
+        # The standalone audit reads compiled modules in a fresh environment.
+        injected = logs / "Injected.lean"
+        injected.write_text("module\n" + injection, encoding="utf-8")
+        subprocess.run(["lake", "env", "lean", "-R", str(logs), "-o", str(injected.with_suffix(".olean")),
+                        str(injected)], cwd=cwd, check=True)
+        site = "let modules := #["
+        assumption = mutate(audit, site, site + "`Injected,")
+    else:
+        assumption = mutate(audit, "run_cmd do", injection + "run_cmd do")
     site = "let required : List Name := ["
     cases = [
-        ("negativeAssumption", mutate(audit, "run_cmd do", injection + "run_cmd do"),
-         "unexpected dependency " + bad),
+        ("negativeAssumption", assumption, "unexpected dependency " + bad),
         ("negativeMissingContract", mutate(audit, site, site + "`" + missing + ","),
          "required correctness theorem missing: " + missing),
     ]
     for name, source, diagnostic in cases:
         path = logs / (name + ".lean")
         path.write_text(source, encoding="utf-8")
-        reject(path, diagnostic, path.with_suffix(".log"), cwd, env)
+        reject(path, diagnostic, path.with_suffix(".log"), cwd, env, run=standalone)
 
 
 def snapshot():
@@ -76,7 +90,10 @@ def main():
             check_proof(name, (ROOT / name).read_bytes())
     subprocess.run(["lake", "build", "LeanCrypto", "Adapters"], cwd=FORMAL, check=True)
     adapters = FORMAL / "Adapters"
-    audit_controls((adapters / "Audit.lean").read_text(encoding="utf-8"), "Adapters", logs, FORMAL)
+    audit = adapters / "Audit.lean"
+    subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", "--run", str(audit)],
+                   cwd=FORMAL, check=True)
+    audit_controls(audit.read_text(encoding="utf-8"), "Adapters", logs, FORMAL, standalone=True)
     for module, site, replacement in [
         ("MlDsa44", "k (frame m.context m.text) raw", "k (frame [] m.text) raw"),
         ("V160", "xs.length == 6772", "xs.length == 6771"),

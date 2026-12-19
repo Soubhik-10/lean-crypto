@@ -1,19 +1,8 @@
-module
+import LeanCrypto.Audit
 
-import all LeanCrypto.Bytes
-import all LeanCrypto.BigEndian
-import all LeanCrypto.OrderedPrefix
-import all LeanCrypto.Hash
-import all LeanCrypto.Merkle
-import all LeanCrypto.Signature
-import all Adapters.MlDsa44
-import all Adapters.V160
-meta import all LeanCrypto.Audit
-meta import Lean.Elab.Command
+open Lean
 
-open Lean Elab Command
-
-run_cmd do
+private def audit : CoreM Unit := do
   let required : List Name := [
     `LeanCrypto.parse_iff, `LeanCrypto.parse_wrong_length,
     `LeanCrypto.chunks_flatten, `LeanCrypto.OrderedPrefix.replace_next,
@@ -26,5 +15,11 @@ run_cmd do
     `Adapters.V160.digest_input, `Adapters.V160.verify_slice, `Adapters.V160.signed_verifies,
     `Adapters.MlDsa44.context_limit, `Adapters.MlDsa44.sign_failure,
     `Adapters.MlDsa44.malformed, `Adapters.MlDsa44.wrong_length, `Adapters.MlDsa44.verify_encoded, `Adapters.MlDsa44.signed_verifies]
-  let count ← liftCoreM <| LeanCrypto.audit [`LeanCrypto, `Adapters] required
-  logInfo m!"audited {count} shared and adapter declarations"
+  let count ← LeanCrypto.audit [`LeanCrypto, `Adapters] required
+  IO.println s!"audited {count} shared and adapter declarations"
+
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  let modules := #[`LeanCrypto, `LeanCrypto.Audit, `Adapters.MlDsa44, `Adapters.V160]
+  let env ← importModules (modules.map fun name => { module := name }) {}
+  audit.toIO' { fileName := "Adapters/Audit.lean", fileMap := default } { env }
