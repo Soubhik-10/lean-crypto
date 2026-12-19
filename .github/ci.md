@@ -7,7 +7,9 @@ consumers. Jobs that are unrelated to the change are skipped.
 
 | Change | Selected checks |
 | --- | --- |
-| ML-DSA or SLH-DSA | The affected crate and `lean-crypto`; no SPHINCS or VM proofs |
+| ML-DSA | The affected crate and `lean-crypto`, plus the shared Lean library and conditional adapter models |
+| SLH-DSA | The affected crate and `lean-crypto`; no SPHINCS or VM proofs |
+| ECDSA or experimental Keccak | The affected crate; no unrelated signature proofs |
 | `lean-crypto` | Facade checks; no dependency proofs |
 | SPHINCS production code or dependencies | SPHINCS and consumer checks, its Lean models and source verification, fuzzing and benchmarks |
 | SPHINCS test vectors | Rust and model conformance checks; no source extraction |
@@ -15,7 +17,8 @@ consumers. Jobs that are unrelated to the change are skipped.
 | A Lean proof directory | Its proof group: SPHINCS models, SPHINCS source verification, or VM verification |
 | Root documentation | Selection checks only |
 
-The ML-DSA and SLH-DSA adapters do not currently have Lean proof jobs.
+The shared library checks conditional ML-DSA-44 and leanSPHINCS 160-v1 adapter
+models separately from the SPHINCS source certificate. SLH-DSA has no Lean target.
 
 New crates, shared configuration, selection logic changes and unmapped files run
 the full suite. An unavailable or invalid comparison also selects the full suite;

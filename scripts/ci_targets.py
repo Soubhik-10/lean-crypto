@@ -13,13 +13,13 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = {"lean-sphincs", "lean-aggregation", "lean-verifier"}
-ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa"}
-GATES = ("quality", "core", "adapters", "rust", "public_types", "sphincs_proofs",
+ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa", "lean-keccak"}
+GATES = ("quality", "core", "adapters", "rust", "public_types", "library_proofs", "sphincs_proofs",
          "sphincs_source", "verifier_proofs", "security", "aggregate_fuzz",
          "benchmark_checks", "benchmarks")
 WORKFLOWS = {
     "rust.yml": {"quality", "rust"},
-    "formal.yml": {"sphincs_proofs", "verifier_proofs"},
+    "formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
     "sphincs-source.yml": {"sphincs_source"},
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
@@ -27,6 +27,7 @@ WORKFLOWS = {
     "codspeed.yml": {"benchmarks"},
 }
 SCRIPTS = {
+    "check_lean_library.py": {"library_proofs", "sphincs_proofs", "sphincs_source"},
     "check_sphincs_spec.py": {"sphincs_proofs", "sphincs_source"},
     "prepare_formal.py": {"sphincs_proofs"},
     "run_formal.py": {"sphincs_proofs"},
@@ -174,7 +175,8 @@ class Plan:
             return ",".join(f"{name}/{feature}" for name in names
                             for feature in sorted(snapshot.packages[name]["features"] & wanted))
 
-        native = {"v160"}
+        native = {"v160", "fast-keccak"}
+        adapters = {"ml-dsa", "slh-dsa", "p384", "p521", "asm"}
         out = {gate: str(gate in self.gates).lower() for gate in GATES}
         out.update(
             packages="--workspace" if self.whole_workspace else " ".join(f"-p {name}" for name in packages),
@@ -182,8 +184,8 @@ class Plan:
                 f"-p {name}" for name in packages if name not in CORE),
             native_features=features(native),
             assembly_features=features(native | {"asm-keccak"}),
-            no_std_features=features(native | {"ml-dsa", "slh-dsa"}),
-            adapter_features=features({"ml-dsa", "slh-dsa"}, [name for name in packages if name not in CORE]),
+            no_std_features=features({"v160"} | (adapters - {"asm"})),
+            adapter_features=features(adapters, [name for name in packages if name not in CORE]),
             prover_features=features({"asm-keccak", "experimental-prover"}),
         )
         return out
@@ -232,6 +234,10 @@ def select(paths, before, after, force=False):
             continue
         elif path.startswith("formal/Verifier/"):
             plan.gates.add("verifier_proofs")
+        elif path.startswith("formal/Adapters/"):
+            plan.gates.add("library_proofs")
+        elif path == "formal/LeanCrypto.lean" or path.startswith("formal/LeanCrypto/"):
+            plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source"})
         elif path.startswith(("formal/RustCrypto/", "formal/Runtime/", "formal/Batching/")):
             plan.gates.add("sphincs_source")
         elif path.startswith(("formal/Implementation", "formal/Current/")) or path in {
@@ -239,6 +245,8 @@ def select(paths, before, after, force=False):
             "formal/lean-toolchain", "formal/lakefile.toml", "formal/lake-manifest.json",
         }:
             plan.gates.update({"sphincs_proofs", "sphincs_source"})
+            if path in {"formal/lean-toolchain", "formal/lakefile.toml", "formal/lake-manifest.json"}:
+                plan.gates.add("library_proofs")
         elif path.startswith("scripts/") and path.removeprefix("scripts/") in SCRIPTS:
             plan.gates.update(SCRIPTS[path.removeprefix("scripts/")])
         elif path.startswith("testing/public-types/"):
@@ -263,7 +271,9 @@ def select(paths, before, after, force=False):
     if plan.packages & ADAPTERS:
         plan.gates.add("adapters")
     if "lean-sphincs" in production:
-        plan.gates.update({"sphincs_proofs", "sphincs_source", "security", "benchmarks"})
+        plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source", "security", "benchmarks"})
+    if "lean-ml-dsa" in production:
+        plan.gates.add("library_proofs")
     if "lean-sphincs" in tested:
         plan.gates.update({"sphincs_proofs", "security"})
     if production & CORE:

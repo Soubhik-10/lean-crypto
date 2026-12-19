@@ -19,6 +19,8 @@ def snapshot(extra=None):
         "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa"},
         "lean-ml-dsa": {"ml-dsa"},
         "lean-slh-dsa": {"slh-dsa"},
+        "lean-ecdsa": {"p384", "p521"},
+        "lean-keccak": {"wide"},
     }
     packages = {name: {"path": f"crates/{name.removeprefix('lean-')}/",
                        "dependencies": deps, "production": deps,
@@ -26,13 +28,14 @@ def snapshot(extra=None):
                 for name, deps in dependencies.items()}
     packages["lean-verifier"]["production"] = set()
     packages["lean-sphincs"]["production"] = {"sha3"}
+    packages["lean-ecdsa"]["features"] = {"p384", "p521"}
     if extra:
         packages.update(extra)
     lock = {"version": 4, "package": [
         {"name": name, "version": "0.1.0", "dependencies": sorted(deps)}
         for name, deps in dependencies.items()
     ] + [{"name": name, "version": "1.0.0", "source": "registry+test", "checksum": "old"}
-         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa")]}
+         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa", "p384", "p521", "wide")]}
     return Snapshot(packages, lock)
 
 
@@ -46,7 +49,22 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(family=family):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
+                expected = {"quality", "rust", "adapters"}
+                if family == "ml-dsa":
+                    expected.add("library_proofs")
+                self.assertEqual(plan.gates, expected)
+
+    def test_independent_curves_and_keccak_do_not_run_signature_proofs(self):
+        for crate in ("ecdsa", "keccak"):
+            with self.subTest(crate=crate):
+                state = snapshot()
+                plan = select([f"crates/{crate}/src/lib.rs"], state, state)
+                self.assertEqual(plan.packages, {f"lean-{crate}"})
                 self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+                if crate == "ecdsa":
+                    out = plan.outputs(state)
+                    self.assertEqual(out["no_std_features"], "lean-ecdsa/p384,lean-ecdsa/p521")
+                    self.assertEqual(out["adapter_features"], out["no_std_features"])
 
     def test_facade_does_not_reprove_unchanged_dependencies(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
@@ -77,7 +95,9 @@ class SelectionTests(unittest.TestCase):
         cases = {
             "formal/Verifier/Axioms.lean": {"verifier_proofs"},
             "formal/RustCrypto/Hash/Keccak/Loop.lean": {"sphincs_source"},
-            ".github/workflows/formal.yml": {"sphincs_proofs", "verifier_proofs"},
+            "formal/LeanCrypto/Bytes.lean": {"library_proofs", "sphincs_proofs", "sphincs_source"},
+            "formal/Adapters/MlDsa44.lean": {"library_proofs"},
+            ".github/workflows/formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
             ".github/workflows/security-tests.yml": {"security"},
             "scripts/check_verifier_conformance.py": {"verifier_proofs"},
         }

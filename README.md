@@ -1,6 +1,6 @@
 # lean-crypto
 
-Rust crates for ML-DSA, SLH-DSA, leanSPHINCS signatures and aggregate proofs.
+Rust crates for ML-DSA, SLH-DSA, leanSPHINCS, ECDSA signatures and aggregate proofs.
 Aggregate formats remain compatible with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
 
 | Crate | Purpose |
@@ -9,6 +9,7 @@ Aggregate formats remain compatible with [leanVM beta.3](https://github.com/lean
 | [lean-ml-dsa](crates/ml-dsa) | Pure ML-DSA-44 and ML-DSA-65 |
 | [lean-slh-dsa](crates/slh-dsa) | Pure SLH-DSA-SHAKE-128s, 256s and 256f |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
+| [lean-ecdsa](crates/ecdsa) | P-384/SHA-384 and P-521/SHA-512 key generation, signing and verification |
 | [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
 | [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |
 
@@ -25,6 +26,8 @@ Sizes are raw encoded bytes. A seed is the secret input accepted by the signing 
 | [SLH-DSA-SHAKE-128s](crates/slh-dsa) | NIST category 1 | 32 | 64 | 7,856 |
 | SLH-DSA-SHAKE-256s | NIST category 5 | 64 | 128 | 29,792 |
 | SLH-DSA-SHAKE-256f | NIST category 5 | 64 | 128 | 49,856 |
+| [ECDSA P-384/SHA-384](crates/ecdsa) | 192-bit classical | 49 / 97 (SEC1) | 48 | 96 |
+| ECDSA P-521/SHA-512 | 256-bit classical | 67 / 133 (SEC1) | 66 | 132 |
 
 NIST categories and standardized sizes follow [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=25)
 and [FIPS 205](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=53).
@@ -32,6 +35,8 @@ The leanSPHINCS numbers identify its parameter profiles. Expanded ML-DSA secret
 key encodings are 2,560 / 4,032 bytes; this API takes 32-byte seeds instead.
 The shared signing API enables ML-DSA and SLH-DSA with its optional
 `ml-dsa` and `slh-dsa` features. Both use pure mode.
+ECDSA public-key sizes list compressed / uncompressed SEC1 encodings; the
+classical security designations follow [NIST's comparable-strength table](https://csrc.nist.gov/csrc/media/projects/cryptographic-module-validation-program/documents/fips140-2/fips1402ig.pdf#page=126).
 
 Start with the [leanSPHINCS signing example](crates/sphincs/README.md).
 The default API signs exact 36-byte messages; callers must track its limit of
@@ -42,6 +47,11 @@ repeats and failures.
 
 All crates support `no_std` on Rust 1.90. Aggregation claims and the independent
 verifier require `alloc`. The reference prover requires `std` and Rust 1.97.1.
+
+`lean-ecdsa` supports P-384 with SHA-384 and P-521 with SHA-512. Their prehash
+inputs are 48 and 64 bytes; raw `r || s` signatures are 96 and 132 bytes.
+Both accept compressed or uncompressed SEC1 public keys. See the
+[ECDSA guide](crates/ecdsa) for encoding sizes and the reference benchmark setup.
 
 ## Benchmarks
 

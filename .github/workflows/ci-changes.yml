@@ -13,6 +13,8 @@ on:
         value: ${{ jobs.select.outputs.rust }}
       public_types:
         value: ${{ jobs.select.outputs.public_types }}
+      library_proofs:
+        value: ${{ jobs.select.outputs.library_proofs }}
       sphincs_proofs:
         value: ${{ jobs.select.outputs.sphincs_proofs }}
       sphincs_source:
@@ -55,6 +57,7 @@ jobs:
       adapters: ${{ steps.plan.outputs.adapters }}
       rust: ${{ steps.plan.outputs.rust }}
       public_types: ${{ steps.plan.outputs.public_types }}
+      library_proofs: ${{ steps.plan.outputs.library_proofs }}
       sphincs_proofs: ${{ steps.plan.outputs.sphincs_proofs }}
       sphincs_source: ${{ steps.plan.outputs.sphincs_source }}
       verifier_proofs: ${{ steps.plan.outputs.verifier_proofs }}

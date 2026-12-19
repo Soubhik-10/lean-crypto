@@ -123,7 +123,7 @@ jobs:
   adapters:
     needs: changes
     if: needs.changes.outputs.adapters == 'true'
-    name: Signature adapters and features
+    name: Additional crates and features
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
