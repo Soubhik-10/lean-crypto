@@ -3,6 +3,11 @@ import all V160.Semantics
 import all V160.Encoding
 import all V160.Digest
 import all V160.Verify
+import all V160.Roots
+import all V160.Chains
+import all V160.Openings
+import all V160.Layers
+import all V160.Roundtrip
 import all LeanSphincs.TypesExternal
 import all LeanSphincs.Types
 import all LeanSphincs.FunsExternal
@@ -12,6 +17,8 @@ import all LeanSphincs.Index
 import all LeanSphincs.Hash
 import all LeanSphincs.Signer
 import all LeanSphincs.Wots
+import all LeanSphincs.Counter
+import all LeanSphincs.Randomizer
 import all RustCrypto.Common.ByteBridge
 import all RustCrypto.Serialization.ReadBytes
 import all RustCrypto.Common.ByteRelations
@@ -34,9 +41,12 @@ run_cmd do
     `V160.key_roundtrip, `V160.message_roundtrip, `V160.signature_roundtrip,
     `V160.layer_roundtrip, `V160.chunks_eq, `V160.digest_eq, `V160.fors_eq,
     `V160.wots_eq, `V160.layer_eq, `V160.verify_slices,
-    `V160.keygen_fields, `V160.sign_erasure, `V160.Source.parameters, `V160.Source.read_field,
+    `V160.climb_path, `V160.wots_roundtrip, `V160.fors_roundtrip, `V160.signed_layer,
+    `V160.sign_verify, `V160.keygen_fields, `V160.sign_erasure,
+    `V160.Source.parameters, `V160.Source.read_field,
     `V160.Source.digest_bytes, `V160.Source.randomizer_bytes, `V160.Source.codeword,
     `V160.Source.digest_index, `V160.Source.fors_position, `V160.Source.expand_key,
+    `V160.Source.find_encoding, `V160.Source.find_randomizer, `V160.Source.randomizer_exhausted,
     `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
   for declName in required do
     match env.find? declName with

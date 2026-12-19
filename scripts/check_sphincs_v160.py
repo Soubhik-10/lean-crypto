@@ -96,7 +96,7 @@ def main():
                    "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks"):
         path = f"{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
-    for module in ("Semantics", "Encoding", "Digest", "Verify"):
+    for module in ("Semantics", "Encoding", "Digest", "Verify", "Roots", "Chains", "Openings", "Layers", "Roundtrip"):
         path = f"V160/{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
     contracts = {
@@ -109,6 +109,8 @@ def main():
         "LeanSphincs/Index": PROFILE / "Index.lean",
         "LeanSphincs/Hash": PROFILE / "Hash.lean",
         "LeanSphincs/Wots": PROFILE / "Wots.lean",
+        "LeanSphincs/Counter": PROFILE / "Counter.lean",
+        "LeanSphincs/Randomizer": PROFILE / "Randomizer.lean",
         "LeanSphincs/Signer": PROFILE / "Signer.lean",
         "Audit": PROFILE / "Audit.lean",
     }
@@ -127,7 +129,7 @@ def main():
         (run / path).write_bytes(data)
         check(run, path.removesuffix(".lean"), env)
     evidence = {
-        "scope": "160-v1 reference verifier and partial Rust source contracts",
+        "scope": "160-v1 reference round trip, verifier and partial Rust source contracts",
         "complete_source_refinement": False,
         "lean": version, "pins": pin, "translation_report_sha256": sha((translated / "report.json").read_bytes()),
         "proof_inputs": {p: sha(data) for p, data in {**common, **models}.items()},
