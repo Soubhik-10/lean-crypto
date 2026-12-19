@@ -6,8 +6,12 @@
     doc = "Signing traits and scheme identifiers."
 )]
 
+#[cfg(any(feature = "ml-dsa", feature = "slh-dsa"))]
+mod dsa;
 #[cfg(feature = "ml-dsa")]
-pub mod ml_dsa;
+pub use lean_ml_dsa as ml_dsa;
+#[cfg(feature = "slh-dsa")]
+pub use lean_slh_dsa as slh_dsa;
 #[cfg(feature = "sphincs")]
 pub mod sphincs;
 mod traits;
@@ -24,9 +28,6 @@ pub enum Scheme {
     MlDsa44,
     /// ML-DSA-65 (FIPS 204).
     MlDsa65,
-}
-
-#[cfg(feature = "ml-dsa")]
-trait ParameterSet {
-    const SCHEME: Scheme;
+    /// SLH-DSA-SHAKE-256s (FIPS 205).
+    SlhDsaShake256s,
 }

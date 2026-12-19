@@ -1,6 +1,6 @@
 //! Pure-mode interoperability and the shared signing traits.
 
-#![cfg(feature = "ml-dsa")]
+#![cfg(any(feature = "ml-dsa", feature = "slh-dsa"))]
 
 use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
 use lean_crypto::{Scheme, Signer, Verifier};
@@ -19,6 +19,7 @@ fn check_signer(key: &impl Signer<Message = [u8]>, scheme: Scheme, pk_len: usize
     assert!(!public.verify(&message, &bytes[1..]));
 }
 
+#[cfg(feature = "ml-dsa")]
 mod ml_dsa {
     use super::*;
     use lean_crypto::ml_dsa::{MlDsa44, MlDsa65, MlDsaParams, SigningKey, VerifyingKey};
@@ -83,5 +84,46 @@ mod ml_dsa {
         assert!(public.verify_with_context(b"message", &context, &sig));
         assert!(key.sign_with_context(b"message", &[1; 256]).is_err());
         assert!(!public.verify_with_context(b"message", &[1; 256], &sig));
+    }
+}
+
+#[cfg(feature = "slh-dsa")]
+mod slh_dsa {
+    use super::*;
+    use lean_crypto::slh_dsa::{Shake256s, SigningKey, SlhDsaParams, VerifyingKey};
+
+    const SHAKE256S: &[u8] = include_bytes!("vectors/shake256s.bin");
+
+    fn check_vector<P: SlhDsaParams>(
+        wrong: &VerifyingKey<P>,
+        vector: &[u8],
+        sig_len: usize,
+        ctx_len: usize,
+    ) {
+        let (sk, rest) = vector.split_at(2 * wrong.as_ref().len());
+        let (signature, rest) = rest.split_at(sig_len);
+        let (context, message) = rest.split_at(ctx_len);
+        let key = SigningKey::<P>::try_from(sk).unwrap();
+        let actual = key.sign_with_context(message, context).unwrap();
+        assert_eq!(actual.as_ref(), signature);
+        let public = VerifyingKey::<P>::try_from(&sk[sk.len() / 2..]).unwrap();
+        assert!(public.verify_with_context(message, context, signature));
+        assert!(!public.verify_with_context(message, b"other", signature));
+        assert!(!wrong.verify_with_context(message, context, signature));
+        let mut altered = signature.to_vec();
+        altered[0] ^= 1;
+        assert!(!public.verify_with_context(message, context, &altered));
+    }
+
+    #[test]
+    fn shake_256s() {
+        let mut rng = ChaCha20Rng::from_seed([7; 32]);
+        let key = SigningKey::<Shake256s>::new(&mut rng);
+        check_signer(&key, Scheme::SlhDsaShake256s, 64, 29792);
+        let public = key.verifying_key();
+        check_vector(&public, SHAKE256S, 29792, 255);
+        assert!(!public.verify(b"message", &[0; 49856]));
+        assert!(key.sign_with_context(b"message", &[0; 256]).is_err());
+        assert!(!public.verify_with_context(b"message", &[0; 256], &SHAKE256S[128..128 + 29792]));
     }
 }

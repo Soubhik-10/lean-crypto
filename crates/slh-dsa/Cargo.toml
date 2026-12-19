@@ -1,0 +1,19 @@
+[package]
+name = "lean-slh-dsa"
+description = "Pure SLH-DSA signing and verification with SHAKE for no_std"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+keywords = ["slh-dsa", "post-quantum", "shake", "cryptography", "no-std"]
+categories = ["cryptography", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]
+hybrid-array = { version = "0.4", default-features = false }
+slh-dsa = { version = "0.2.0", default-features = false, features = ["zeroize"] }
