@@ -34,6 +34,25 @@ reference = importlib.util.module_from_spec(reference_spec)
 reference_spec.loader.exec_module(reference)
 
 
+library_spec = importlib.util.spec_from_file_location("check_lean_library", ROOT / "scripts/check_lean_library.py")
+library = importlib.util.module_from_spec(library_spec)
+library_spec.loader.exec_module(library)
+
+
+# Compile the target-independent part of the 144-bit proof once, in dependency order.
+SHARED = [ROOT / "formal/LeanCrypto" / (name + ".lean")
+          for name in ("Bytes", "BigEndian", "Hash", "Merkle", "OrderedPrefix", "Audit")]
+
+
+def proof_sources():
+    formal = ROOT / "formal"
+    return [formal / "Implementation/Algorithms.lean", formal / "Implementation/Shake256.lean",
+            formal / "Batching/Keccak.lean", formal / "Batching/Constants.lean",
+            *SHARED,
+            *sorted((formal / "Runtime").rglob("*.lean")),
+            *sorted((formal / "RustCrypto").rglob("*.lean"))]
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
@@ -75,21 +94,17 @@ def main():
     if tree_hashes(backend) != tree_hashes(runtime / "packages/aeneas"):
         raise RuntimeError("Aeneas runtime differs from the pinned backend")
     stdlib_model = runtime_models.validate_stdlib_model(runtime, backend)
-    proof_files = [ROOT / "formal/Implementation/Algorithms.lean", ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
-                   *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
-                   *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
+    proof_files = proof_sources()
     proof_contents = {p: p.read_bytes() for p in proof_files}
     before = {p.relative_to(ROOT).as_posix(): hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
               for p, data in proof_contents.items()}
     pipeline_files = [ROOT / "scripts" / name for name in
                       ["extract_sphincs.py", "translate_sphincs.py", "check_sphincs_source.py",
-                       "prepare_rust_runtime.py", "prepare_batching.py"]]
+                       "prepare_rust_runtime.py", "prepare_batching.py", "check_lean_library.py"]]
     pipeline_files += [ROOT / "formal" / name for name in ["upstream.json", "ethlib.json", "extractor.json", "lean-toolchain", "lakefile.toml"]]
     pipeline_before = {p.relative_to(ROOT).as_posix(): digest(p) for p in pipeline_files}
-    for path in proof_files:
-        if re.search(r"\b(?:sorry|admit|axiom|native_decide)\b|skipKernelTC|ofReduceBool|implemented_by",
-                     proof_contents[path].decode("utf-8")):
-            raise RuntimeError("unproved model or proof escape: " + str(path))
+    for path, data in proof_contents.items():
+        library.check_proof(path, data)
     output = ROOT / "formal/.cache/source-runs" / str(time.time_ns())
     output.mkdir(parents=True)
     workspace = workspace / output.name
@@ -127,6 +142,13 @@ def main():
         checked(["lean", "-R", deps, "-DwarningAsError=true", target, "-o", target.with_suffix(".olean")],
                 runtime, target.with_suffix(".log"), reference_env)
 
+    (deps / "LeanCrypto").mkdir()
+    for source in SHARED:
+        target = deps / "LeanCrypto" / source.name
+        target.write_bytes(proof_contents[source])
+        checked(["lean", "-R", deps, "-DwarningAsError=true", target, "-o", target.with_suffix(".olean")],
+                runtime, target.with_suffix(".log"), reference_env)
+
     def check_variant(variant):
         env = base_env.copy()
         controls = {}
@@ -147,6 +169,8 @@ def main():
         for name in body_hashes:
             (folder / "LeanSphincs" / name).write_bytes(inputs[name])
         for file in proof_files:
+            if file in SHARED:
+                continue
             target = folder / file.relative_to(ROOT / "formal")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(proof_contents[file])
@@ -249,18 +273,17 @@ def main():
                    "RustCrypto/Tree/Primitives", "RustCrypto/Fors/Positions", "RustCrypto/Tree/ClimbBridge", "RustCrypto/Fors/Climb",
                    "RustCrypto/Fors/Digest", "RustCrypto/Fors/DigestBridge", "RustCrypto/Fors/Batch/Leaf", "RustCrypto/Fors/Batch/Bridge", "RustCrypto/Fors/OpeningBytes",
                    "RustCrypto/Fors/Forest/Model", "RustCrypto/Fors/Forest/Prefix", "RustCrypto/Fors/Primitives", "RustCrypto/Serialization/Layout/ForsSimd", "RustCrypto/Tree/Build/Root", "RustCrypto/Tree/Build/RootBridge", "RustCrypto/Fors/Signing/Nodes", "RustCrypto/Fors/Signing/Opening", "RustCrypto/Tree/Build/FinishPath", "RustCrypto/Tree/Build/Coverage", "RustCrypto/Tree/Build/PathPatch", "RustCrypto/Tree/Build/Path", "RustCrypto/Tree/Build/RootCoverage",
-                   "RustCrypto/Common/OrderedPrefix", "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
+                   "RustCrypto/Fors/Signing/Core", "RustCrypto/Fors/Signing/Loop", "RustCrypto/Fors/Signing/Full",
                    "RustCrypto/Fors/Scalar/Bytes", "RustCrypto/Fors/Scalar/Layout", "RustCrypto/Tree/ClimbShort",
                    "RustCrypto/Wots/Recovery/Model", "RustCrypto/Wots/Recovery/Layout", "RustCrypto/Wots/Recovery/Canonical",
                    "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Surrogates", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
                    "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Randomizer", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/Signing/Inputs", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
-                   *variant_proofs, "RustCrypto/Audit/Source"]
-        # Lean hides transitive theorem bodies. Import the selected modules directly for the axiom audit.
+                   *variant_proofs]
         audit_file = folder / "RustCrypto/Audit/Source.lean"
-        imports = "".join("import all " + module.replace("/", ".") + "\n"
-                          for module in modules if module != "RustCrypto/Audit/Source")
-        audit = audit_file.read_text(encoding="utf-8").replace("module\n", "module\n" + imports, 1)
+        imports = "".join("`" + module.replace("/", ".") + ",\n    " for module in modules)
+        site = "let modules := #["
+        audit = library.mutate(audit_file.read_text(encoding="utf-8"), site, site + imports)
         audit_file.write_text(audit, encoding="utf-8")
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
         # Order the selected proofs after applying each backend's source substitutions.
@@ -274,6 +297,8 @@ def main():
             checked(["lean", "-R", folder, "-DwarningAsError=true", folder / (module + ".lean"),
                      "-o", folder / (module + ".olean")], runtime,
                     logs / (module.replace("/", "-") + ".log"), env)
+        checked(["lean", "-DwarningAsError=true", "--run", audit_file],
+                runtime, logs / "RustCrypto-Audit-Source.log", env)
         if label == "sse2":
             raw = inputs["Funs.lean"].decode("utf-8")
             body = raw.split("def signature.write_nodes_loop.body", 1)[1].split("/--", 1)[0]
@@ -292,27 +317,8 @@ def main():
                 raise RuntimeError("writer mutation site changed")
             control_file = logs / "negativeWriter.lean"
             control_file.write_text(positive.replace(site, "let i4 ← i + 2#usize"), encoding="utf-8")
-            def reject(path, expected, log):
-                with log.open("w", encoding="utf-8") as stream:
-                    failed = subprocess.run(["lean", "-DwarningAsError=true", str(path)], cwd=runtime,
-                                            env=env, stdout=stream, stderr=subprocess.STDOUT)
-                if failed.returncode == 0 or expected not in log.read_text(encoding="utf-8"):
-                    raise RuntimeError("negative control did not fail as expected: " + str(log))
-            reject(control_file, "unsolved goals", logs / "negativeWriter.log")
-            audit = (folder / "RustCrypto/Audit/Source.lean").read_text(encoding="utf-8")
-            injection = ("public axiom lean_sphincs.Control.bad : False\n"
-                         "public theorem lean_sphincs.Control.rejected : False := lean_sphincs.Control.bad\n")
-            control_file = logs / "negativeAssumption.lean"
-            control_file.write_text(audit.replace("run_cmd do", injection + "run_cmd do"), encoding="utf-8")
-            reject(control_file, "unexpected dependency lean_sphincs.Control.bad", logs / "negativeAssumption.log")
-            required_site = "let required : List Name := ["
-            if audit.count(required_site) != 1:
-                raise RuntimeError("required-contract guard changed")
-            control_file = logs / "negativeMissingContract.lean"
-            control_file.write_text(audit.replace(required_site,
-                required_site + "`lean_sphincs.Control.missing_contract,"), encoding="utf-8")
-            reject(control_file, "required correctness theorem missing: lean_sphincs.Control.missing_contract",
-                   logs / "negativeMissingContract.log")
+            library.reject(control_file, "unsolved goals", logs / "negativeWriter.log", runtime, env)
+            library.audit_controls(audit, "lean_sphincs", logs, runtime, env)
             rotation_site = "let ux7 ← hash.batch.rotate 44#u32 ux6"
             if raw.count(rotation_site) != 1:
                 raise RuntimeError("SIMD rotation mutation site changed")
@@ -393,7 +399,7 @@ def main():
             raise RuntimeError("worker proof sources changed during checking: " + label)
         item = {"variant": label, "local_functions": len(local), "kernel_checked": True,
                          "generated_bodies": body_hashes, "variant_proofs": variant_proofs,
-                         "audit_source_sha256": digest(folder / "RustCrypto/Audit/Source.lean"),
+                         "audit_source_sha256": digest(audit_file),
                          "checked_sources": checked_sources,
                          "variant_proof_sha256": {module: digest(folder / (module + ".lean"))
                                                    for module in variant_proofs}}
@@ -414,12 +420,15 @@ def main():
     reference.prepare(offline=True)
     if stdlib_model != runtime_models.validate_stdlib_model(runtime, backend):
         raise RuntimeError("standard-library model changed during checking")
-    current_files = [ROOT / "formal/Implementation/Algorithms.lean", ROOT / "formal/Implementation/Shake256.lean", ROOT / "formal/Batching/Keccak.lean", ROOT / "formal/Batching/Constants.lean",
-                     *sorted((ROOT / "formal/Runtime").rglob("*.lean")),
-                     *sorted((ROOT / "formal/RustCrypto").rglob("*.lean"))]
-    if snapshot != extraction.source_snapshot() or before != {p.relative_to(ROOT).as_posix(): digest(p) for p in current_files}:
+    if snapshot != extraction.source_snapshot() or before != {p.relative_to(ROOT).as_posix(): digest(p) for p in proof_sources()}:
         raise RuntimeError("source or proof files changed during checking")
-    result = {"scope": "complete deterministic source functional refinement: key generation, bounded/default signing, decoding/public verification, successful-signature roundtrip, all production scalar/SIMD paths, and observable SignError methods under the documented standard-library/external models", "full_crate_formally_verified": True,
+    if any(digest(deps / "LeanCrypto" / p.name) != before[p.relative_to(ROOT).as_posix()] for p in SHARED):
+        raise RuntimeError("shared proof inputs changed during checking")
+    result = {"parameter_set": "leanSPHINCS 144-bit beta.3",
+              "scope": "Deterministic 144-bit source refinement for key generation, bounded/default signing, "
+                       "decoding/public verification, successful-signature roundtrip, all five configurations "
+                       "and observable SignError methods under the documented standard-library/external models",
+              "full_crate_formally_verified": False,
               "source_functional_refinement_complete": True,
               "sources": snapshot, "proof_sources": before, "toolchain": pin,
               "stdlib_model": stdlib_model, "pipeline_sources": pipeline_before,

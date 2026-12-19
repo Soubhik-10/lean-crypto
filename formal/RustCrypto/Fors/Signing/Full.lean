@@ -76,8 +76,8 @@ private theorem canonical (key : SigningKey) (idx : Nat) (d : Aeneas.Std.Array U
   have h := release_rows key idx (Implementation.digestFields (native d).toList).2
   dsimp only at h
   rw [rows_eq] at h
-  have hr := OrderedPrefix.prefix_full (rows key idx d) Prod.fst
-  have hs := OrderedPrefix.prefix_full (rows key idx d) encoded
+  have hr := LeanCrypto.OrderedPrefix.prefix_full (rows key idx d) Prod.fst
+  have hs := LeanCrypto.OrderedPrefix.prefix_full (rows key idx d) encoded
   exact h.trans (congrArg₂ Prod.mk (congrArg _ hr.symm) hs.symm)
 
 attribute [local irreducible] encoded reference encodedPrefix Sphincs.forsSign in

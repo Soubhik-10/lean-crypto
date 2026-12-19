@@ -56,7 +56,7 @@ private theorem subtree_stream (n : Nat) (address : Address) (seed : Aeneas.Std.
     apply WP.spec_mono (finish_spec next kind path height index target leaf selected (by scalar_tac))
     intro out hout
     constructor
-    · simpa only [hout.2.2, Nat.pow_zero, Nat.mul_one, Implementation.Shake256.read] using hleaf.2
+    · simpa only [hout.2.2, Nat.pow_zero, Nat.mul_one, Implementation.Shake256.read_cursor] using hleaf.2
     · intro base hoff htarget
       have he : index = target := UScalar.eq_of_val_eq (by simpa using htarget.symm)
       have hr : {reader with offset := base + 18 * target.val} = reader := by
