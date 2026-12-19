@@ -30,4 +30,6 @@ pub enum Scheme {
     MlDsa65,
     /// SLH-DSA-SHAKE-256s (FIPS 205).
     SlhDsaShake256s,
+    /// SLH-DSA-SHAKE-256f (FIPS 205).
+    SlhDsaShake256f,
 }
