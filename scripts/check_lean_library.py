@@ -23,7 +23,8 @@ def reject(path, expected, log, cwd, env=None, *, run=False):
         command = ["lake", "env", *command]
     if run:
         command.append("--run")
-        env = dict(os.environ, LEAN_PATH=str(path.parent))
+        env = (os.environ if env is None else env).copy()
+        env["LEAN_PATH"] = os.pathsep.join(filter(None, [str(path.parent), env.get("LEAN_PATH")]))
     command.append(str(path))
     with log.open("w", encoding="utf-8") as stream:
         result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
@@ -33,26 +34,24 @@ def reject(path, expected, log, cwd, env=None, *, run=False):
 
 def mutate(text, site, replacement):
     if text.count(site) != 1:
-        raise RuntimeError("negative control site changed: " + site)
+        raise RuntimeError("expected one occurrence of: " + site)
     return text.replace(site, replacement)
 
 
-def audit_controls(audit, namespace, logs, cwd, env=None, *, standalone=False):
+def audit_controls(audit, namespace, logs, cwd, env=None):
     """Exercise the actual audit for this scheme, with its own imports and namespace."""
     bad = namespace + ".Control.bad"
     missing = namespace + ".Control.missing_contract"
     injection = (f"public axiom {bad} : False\n"
                  f"public theorem {namespace}.Control.rejected : False := {bad}\n")
-    if standalone:
-        # The standalone audit reads compiled modules in a fresh environment.
-        injected = logs / "Injected.lean"
-        injected.write_text("module\n" + injection, encoding="utf-8")
-        subprocess.run(["lake", "env", "lean", "-R", str(logs), "-o", str(injected.with_suffix(".olean")),
-                        str(injected)], cwd=cwd, check=True)
-        site = "let modules := #["
-        assumption = mutate(audit, site, site + "`Injected,")
-    else:
-        assumption = mutate(audit, "run_cmd do", injection + "run_cmd do")
+    # Load the injected assumption alongside the same compiled modules as the real audit.
+    injected = logs / "Injected.lean"
+    injected.write_text("module\n" + injection, encoding="utf-8")
+    lean = ["lake", "env", "lean"] if env is None else ["lean"]
+    subprocess.run([*lean, "-R", str(logs), "-o", str(injected.with_suffix(".olean")),
+                    str(injected)], cwd=cwd, env=env, check=True)
+    site = "let modules := #["
+    assumption = mutate(audit, site, site + "`Injected,")
     site = "let required : List Name := ["
     cases = [
         ("negativeAssumption", assumption, "unexpected dependency " + bad),
@@ -62,7 +61,7 @@ def audit_controls(audit, namespace, logs, cwd, env=None, *, standalone=False):
     for name, source, diagnostic in cases:
         path = logs / (name + ".lean")
         path.write_text(source, encoding="utf-8")
-        reject(path, diagnostic, path.with_suffix(".log"), cwd, env, run=standalone)
+        reject(path, diagnostic, path.with_suffix(".log"), cwd, env, run=True)
 
 
 def snapshot():
@@ -93,7 +92,7 @@ def main():
     audit = adapters / "Audit.lean"
     subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", "--run", str(audit)],
                    cwd=FORMAL, check=True)
-    audit_controls(audit.read_text(encoding="utf-8"), "Adapters", logs, FORMAL, standalone=True)
+    audit_controls(audit.read_text(encoding="utf-8"), "Adapters", logs, FORMAL)
     for module, site, replacement in [
         ("MlDsa44", "k (frame m.context m.text) raw", "k (frame [] m.text) raw"),
         ("V160", "xs.length == 6772", "xs.length == 6771"),

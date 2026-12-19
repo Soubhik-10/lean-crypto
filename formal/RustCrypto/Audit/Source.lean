@@ -1,15 +1,8 @@
-module
-import all Statement.LeanSphincs
-import all LeanCrypto.Bytes
-import all LeanCrypto.BigEndian
-import all LeanCrypto.Hash
-import all LeanCrypto.Merkle
-import all LeanCrypto.OrderedPrefix
-meta import all LeanCrypto.Audit
-public meta import Lean.Elab.Command
-open Lean Elab Command
+import LeanCrypto.Audit
 
-run_cmd do
+open Lean
+
+private def audit : CoreM Unit := do
   let env ← getEnv
   let required : List Name := [
     `Batching.KeccakModel.keccak256_bytes,
@@ -303,7 +296,15 @@ run_cmd do
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_sse2] else [
     `RustCrypto.CanonicalCorrectness.sign_with_limit_roundtrip_scalar,
     `RustCrypto.CanonicalCorrectness.sign_roundtrip_scalar]
-  let count ← liftCoreM <| LeanCrypto.audit
+  let count ← LeanCrypto.audit
     [`lean_sphincs, `RustCrypto, `RustParser, `RustIndex, `Batching.KeccakModel, `LeanCrypto]
     (required ++ simdRequired ++ scalarRequired ++ wotsScalarRequired ++ wotsAvx2Required ++ recoverLayerRequired ++ wholeVerifierRequired ++ signingRequired)
-  logInfo m!"audited {count} source-derived declarations"
+  IO.println s!"audited {count} source-derived declarations"
+
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  -- The source checker adds the exact proof modules for this configuration.
+  let modules := #[`Statement.LeanSphincs, `LeanCrypto.Bytes, `LeanCrypto.BigEndian, `LeanCrypto.Hash,
+    `LeanCrypto.Merkle, `LeanCrypto.OrderedPrefix, `LeanCrypto.Audit]
+  let env ← importModules (modules.map fun name => { module := name }) {}
+  audit.toIO' { fileName := "RustCrypto/Audit/Source.lean", fileMap := default } { env }

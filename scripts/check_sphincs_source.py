@@ -279,12 +279,11 @@ def main():
                    "RustCrypto/Wots/Encoding/CounterBytes", "RustCrypto/Wots/Encoding/Read", "RustCrypto/Wots/Backend", "RustCrypto/Wots/Entry", "RustCrypto/Hash/ContextFrame", "RustCrypto/Keygen/KeyGen", "RustCrypto/Tree/Cache/Surrogates", "RustCrypto/Tree/Cache/Model", "RustCrypto/Tree/Cache/Leaf", "RustCrypto/Tree/Cache/LeafLoop", "RustCrypto/Tree/Cache/ParentBody", "RustCrypto/Tree/Cache/Update", "RustCrypto/Tree/Cache/ParentLoop", "RustCrypto/Tree/Cache/LevelsBody", "RustCrypto/Tree/Cache/LevelsLoop", "RustCrypto/Tree/Cache/New", "RustCrypto/Tree/Cache/PathIndex", "RustCrypto/Tree/Cache/Path", "RustCrypto/Verification/Message/Bridge", "RustCrypto/Verification/Message/Full", "RustCrypto/Verification/Message/IndexBridge", "RustCrypto/Verification/Message/IndexMachine", "RustCrypto/Verification/Layer/Input", "RustCrypto/Verification/Layer/Index", "RustCrypto/Verification/Layer/Model", "RustCrypto/Verification/Layer/Short",
                    "RustCrypto/Formatting/Numeric", "RustCrypto/Formatting/Laws", "RustCrypto/Formatting/Template", "RustCrypto/Formatting/Source", "RustCrypto/Formatting/Output", "RustCrypto/Correctness/Merkle", "RustCrypto/Correctness/Trees", "RustCrypto/Verification/Model", "RustCrypto/Verification/Index", "RustCrypto/Verification/Compare", "RustCrypto/Verification/Api", "RustCrypto/Verification/Decoded", "RustCrypto/Verification/Root/Model",
                    "RustCrypto/Signing/Full/Path", "RustCrypto/Signing/Full/Constants", "RustCrypto/Signing/Full/Model", "RustCrypto/Signing/Full/Buffer", "RustCrypto/Signing/Full/Failure", "RustCrypto/Signing/Full/SelectPath", "RustCrypto/Signing/Full/Success", "RustCrypto/Signing/Full/Loop", "RustCrypto/Signing/Randomizer", "RustCrypto/Signing/Full/Public", "RustCrypto/Signing/Full/Core", "RustCrypto/Correctness/Wots", "RustCrypto/Correctness/Signing/Inputs", "RustCrypto/Correctness/Signing/Core", "RustCrypto/Correctness/Signing/Success", "RustCrypto/Correctness/Signing/Api",
-                   *variant_proofs, "RustCrypto/Audit/Source"]
-        # Lean hides transitive theorem bodies. Import the selected modules directly for the axiom audit.
+                   *variant_proofs]
         audit_file = folder / "RustCrypto/Audit/Source.lean"
-        imports = "".join("import all " + module.replace("/", ".") + "\n"
-                          for module in modules if module != "RustCrypto/Audit/Source")
-        audit = audit_file.read_text(encoding="utf-8").replace("module\n", "module\n" + imports, 1)
+        imports = "".join("`" + module.replace("/", ".") + ",\n    " for module in modules)
+        site = "let modules := #["
+        audit = library.mutate(audit_file.read_text(encoding="utf-8"), site, site + imports)
         audit_file.write_text(audit, encoding="utf-8")
         checked_sources = {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*.lean")}
         # Order the selected proofs after applying each backend's source substitutions.
@@ -298,6 +297,8 @@ def main():
             checked(["lean", "-R", folder, "-DwarningAsError=true", folder / (module + ".lean"),
                      "-o", folder / (module + ".olean")], runtime,
                     logs / (module.replace("/", "-") + ".log"), env)
+        checked(["lean", "-DwarningAsError=true", "--run", audit_file],
+                runtime, logs / "RustCrypto-Audit-Source.log", env)
         if label == "sse2":
             raw = inputs["Funs.lean"].decode("utf-8")
             body = raw.split("def signature.write_nodes_loop.body", 1)[1].split("/--", 1)[0]
@@ -398,7 +399,7 @@ def main():
             raise RuntimeError("worker proof sources changed during checking: " + label)
         item = {"variant": label, "local_functions": len(local), "kernel_checked": True,
                          "generated_bodies": body_hashes, "variant_proofs": variant_proofs,
-                         "audit_source_sha256": digest(folder / "RustCrypto/Audit/Source.lean"),
+                         "audit_source_sha256": digest(audit_file),
                          "checked_sources": checked_sources,
                          "variant_proof_sha256": {module: digest(folder / (module + ".lean"))
                                                    for module in variant_proofs}}
