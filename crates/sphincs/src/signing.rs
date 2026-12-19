@@ -66,10 +66,7 @@ impl<'a> SigningKey<'a> {
     pub fn from_seed(seed: &'a B256) -> Self {
         let (pk_seed, _) = expand_key(seed);
         let mut public_key = PublicKey::ZERO;
-        public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
-        let mut address = HashContext::new(&public_key);
-        let top = TopTree::new(&mut address, seed);
-        public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+        let top = build_top(seed, &pk_seed, &mut public_key);
         Self {
             seed,
             public_key,
@@ -88,12 +85,15 @@ impl<'a> SigningKey<'a> {
     ///
     /// Returns the same search exhaustion errors as [`sign`].
     pub fn sign(&self, message: &Message) -> Result<Signature, SignError> {
+        // Derive the PRF key on demand so the cache contains only public data.
+        let (pk_seed, sk_prf) = expand_key(self.seed);
         sign_prepared(
             self.seed,
             message,
             COUNTER_LIMIT,
             &self.public_key,
             &self.top,
+            randomizer(&sk_prf, &pk_seed, message),
         )
     }
 }
@@ -130,6 +130,15 @@ pub fn key_gen(secret_seed: &B256) -> PublicKey {
 /// layer are exhausted. No partial signature is returned.
 pub fn sign(secret_seed: &B256, message: &Message) -> Result<Signature, SignError> {
     sign_with_limit(secret_seed, message, COUNTER_LIMIT)
+}
+
+// Write the public key separately to avoid moving the entire tree through a tuple.
+fn build_top(seed: &B256, pk_seed: &Node, public_key: &mut PublicKey) -> TopTree {
+    public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
+    let mut address = HashContext::new(public_key);
+    let top = TopTree::new(&mut address, seed);
+    public_key[NODE_BYTES..].copy_from_slice(top.root().as_slice());
+    top
 }
 
 fn expand_key(seed: &B256) -> (Node, B256) {
@@ -190,8 +199,11 @@ fn sign_with_limit(
     message: &Message,
     counter_limit: u64,
 ) -> Result<Signature, SignError> {
-    let key = SigningKey::from_seed(seed);
-    sign_prepared(seed, message, counter_limit, &key.public_key, &key.top)
+    let (pk_seed, sk_prf) = expand_key(seed);
+    let mut public_key = PublicKey::ZERO;
+    let top = build_top(seed, &pk_seed, &mut public_key);
+    let initial = randomizer(&sk_prf, &pk_seed, message);
+    sign_prepared(seed, message, counter_limit, &public_key, &top, initial)
 }
 
 fn sign_prepared(
@@ -200,11 +212,9 @@ fn sign_prepared(
     counter_limit: u64,
     public_key: &PublicKey,
     top: &TopTree,
+    initial: Node,
 ) -> Result<Signature, SignError> {
-    // Re-derive the PRF key per message so the cache holds only public data.
-    let (pk_seed, sk_prf) = expand_key(seed);
     let mut address = HashContext::new(public_key);
-    let initial = randomizer(&sk_prf, &pk_seed, message);
     let (rho, digest, mut index) = find_randomizer(public_key, message, initial, counter_limit)
         .ok_or(SignError::RandomizerExhausted)?;
     let mut tree_index = index;

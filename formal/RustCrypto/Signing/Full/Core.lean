@@ -10,7 +10,8 @@ theorem signing_key_debug (cached : lean_sphincs.signing.SigningKey) (f : core.f
     lean_sphincs.signing.SigningKey.Insts.CoreFmtDebug.fmt cached f =
       core.fmt.Formatter.write_str f (toStr "SigningKey { .. }") := rfl
 
-@[step] theorem cached_public_key_statement (cached : lean_sphincs.signing.SigningKey) (hc : prepared cached) :
+@[step] theorem cached_public_key_statement (cached : lean_sphincs.signing.SigningKey)
+    (hc : prepared cached.seed cached.public_key cached.top) :
     lean_sphincs.signing.SigningKey.impl.public_key cached ⦃ out =>
       (native out).toList = (Sphincs.keygen (m := Id) π (SigningBytes.statementSeed cached.seed)).1.bytes.toList ⦄ := by
   let key := KeyGen.derived (SigningBytes.statementSeed cached.seed)
@@ -18,18 +19,26 @@ theorem signing_key_debug (cached : lean_sphincs.signing.SigningKey) (f : core.f
   obtain ⟨_,_,_,_,_,_,_,hpub⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed cached.seed)
   have hbytes : (native cached.public_key).toList = key.publicSeed ++ key.root := by
     rw [native_list, MessageHashBridge.public_key_parts cached.public_key, List.map_append]
+    simp only [native_list] at hs hroot
     exact congrArg₂ List.append hs hroot
   simp only [lean_sphincs.signing.SigningKey.impl.public_key, WP.spec_ok]
   rw [hpub, ← hbytes, KeyGen.pk_bytes]
 
 @[step] theorem cached_sign_statement (cached : lean_sphincs.signing.SigningKey)
-    (message : Aeneas.Std.Array U8 36#usize) (hc : prepared cached) :
+    (message : Aeneas.Std.Array U8 36#usize) (hc : prepared cached.seed cached.public_key cached.top) :
     lean_sphincs.signing.SigningKey.sign cached message ⦃ out =>
       nativeResult out = signBounded (SigningBytes.statementSeed cached.seed) (MessageHashBridge.asMessage message)
         Sphincs.attemptLimit ⦄ := by
   unfold lean_sphincs.signing.SigningKey.sign
+  let key := KeyGen.derived (SigningBytes.statementSeed cached.seed)
+  obtain ⟨_,hP,hK,_,_,_,_,_⟩ := KeyGen.keygen_fields (SigningBytes.statementSeed cached.seed)
+  step with SigningBytes.expand_key_spec cached.seed as ⟨seed,prf,hpk,hprf⟩
+  have hpk' : (native seed).toList = key.publicSeed := hpk.trans hP.symm
+  have hprf' : (native prf).toList = key.prfKey := hprf.trans hK.symm
+  step with MessageHashBridge.randomizer_statement_spec prf seed message as ⟨initial,hinit⟩
+  rw [hprf',hpk'] at hinit
   step with counter_limit_spec as ⟨limit,hl⟩
-  step with sign_prepared_statement cached message limit hc as ⟨result,hr⟩
+  step with sign_prepared_statement cached.seed message limit cached.public_key cached.top initial hc hinit as ⟨result,hr⟩
   have he : limit.val = Sphincs.attemptLimit := hl
   exact he ▸ hr
 

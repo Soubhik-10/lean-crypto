@@ -11,6 +11,7 @@ run_cmd do
     `RustCrypto.tree_leaf_fors_stream,
     `RustCrypto.ForsStream.subtree_cursor,
     `RustCrypto.ForsStream.build_tree_secret,
+    `RustCrypto.FullSign.build_top_statement,
     `RustCrypto.FullSign.from_seed_statement,
     `RustCrypto.FullSign.signing_key_debug,
     `RustCrypto.FullSign.cached_public_key_statement,
