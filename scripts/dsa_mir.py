@@ -9,7 +9,7 @@ PARAMETERS = {
 
     "MlDsa65": ("MlDsa65", False),
 
-    "slh_dsa::hashes::shake::Shake<32, 47>": ("SlhDsaShake256s", False),
+    "slh_dsa::hashes::shake::Shake<32, 47>": ("SlhDsaShake256s", True),
 
     "slh_dsa::hashes::shake::Shake<32, 49>": ("SlhDsaShake256f", False),
 
