@@ -6,6 +6,7 @@ with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc81
 | Crate | Purpose |
 | --- | --- |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
+| [lean-ecdsa](crates/ecdsa) | P-384/SHA-384 and P-521/SHA-512 key generation, signing and verification |
 | [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
 | [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |
 
