@@ -1,10 +1,11 @@
 module
+public import LeanCrypto.Merkle
 public import RustCrypto.Tree.Build.FinishPath
 @[expose] public section
 namespace RustCrypto.BuildRoot
 set_option maxHeartbeats 2000000
 
-def siblingIndex (target level : Nat) : Nat := (target/2^level) ^^^ 1
+export LeanCrypto.Merkle (siblingIndex)
 
 def covered (height index target level : Nat) : Prop :=
   level ≤ height ∧ siblingIndex target level / 2^(height-level) = index

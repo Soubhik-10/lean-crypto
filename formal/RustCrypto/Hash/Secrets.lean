@@ -45,6 +45,6 @@ theorem secret_reader_take_digest (P S addr : Sphincs.Bytes) (count : Nat) (i : 
       UInt8.ofBitVec_toBitVec,List.map_id_fun',id_eq]
       using Implementation.Shake256.read_secret LeanVM.Semantics.keccakF1600 P S addr count i
   · rw [hn]
-    simp [Implementation.Shake256.read,Nat.mul_add]
+    simp [Implementation.Shake256.read_cursor,Nat.mul_add]
 
 end RustCrypto
