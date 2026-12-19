@@ -7,10 +7,11 @@
 //! are outside these functions.
 
 pub use p384_backend::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p384_backend::elliptic_curve::Generate;
 use signature::{
     Error, RandomizedSigner, Verifier,
     hazmat::{PrehashVerifier, RandomizedPrehashSigner},
-    rand_core::CryptoRngCore,
+    rand_core::CryptoRng,
 };
 
 /// Size of a SHA-384 digest.
@@ -23,8 +24,8 @@ pub const PUBLIC_KEY_BYTES: usize = 97;
 pub const SIGNATURE_BYTES: usize = 96;
 
 /// Generates a private key using caller-supplied cryptographic randomness.
-pub fn key_gen(rng: &mut impl CryptoRngCore) -> SigningKey {
-    SigningKey::random(rng)
+pub fn key_gen(rng: &mut impl CryptoRng) -> SigningKey {
+    SigningKey::generate_from_rng(rng)
 }
 
 /// Signs a message with SHA-384 and caller-supplied nonce randomness.
@@ -35,7 +36,7 @@ pub fn key_gen(rng: &mut impl CryptoRngCore) -> SigningKey {
 pub fn sign(
     key: &SigningKey,
     message: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Signature, Error> {
     key.try_sign_with_rng(rng, message)
 }
@@ -48,7 +49,7 @@ pub fn sign(
 pub fn sign_prehash(
     key: &SigningKey,
     digest: &[u8; DIGEST_BYTES],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Signature, Error> {
     key.sign_prehash_with_rng(rng, digest)
 }

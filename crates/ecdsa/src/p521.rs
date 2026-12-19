@@ -8,10 +8,11 @@
 use signature::{
     RandomizedSigner, Verifier,
     hazmat::{PrehashVerifier, RandomizedPrehashSigner},
-    rand_core::CryptoRngCore,
+    rand_core::CryptoRng,
 };
 
 pub use p521_backend::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p521_backend::elliptic_curve::Generate;
 
 /// Size of a SHA-512 digest.
 pub const DIGEST_BYTES: usize = 64;
@@ -23,8 +24,8 @@ pub const PUBLIC_KEY_BYTES: usize = 133;
 pub const SIGNATURE_BYTES: usize = 132;
 
 /// Generates a private key using the caller's cryptographic RNG.
-pub fn key_gen(rng: &mut impl CryptoRngCore) -> SigningKey {
-    SigningKey::random(rng)
+pub fn key_gen(rng: &mut impl CryptoRng) -> SigningKey {
+    SigningKey::generate_from_rng(rng)
 }
 
 /// Hashes `message` once with SHA-512 and signs it using the caller's RNG.
@@ -35,7 +36,7 @@ pub fn key_gen(rng: &mut impl CryptoRngCore) -> SigningKey {
 pub fn sign(
     key: &SigningKey,
     message: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Signature, signature::Error> {
     key.try_sign_with_rng(rng, message)
 }
@@ -48,7 +49,7 @@ pub fn sign(
 pub fn sign_prehash(
     key: &SigningKey,
     digest: &[u8; DIGEST_BYTES],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Signature, signature::Error> {
     key.sign_prehash_with_rng(rng, digest)
 }

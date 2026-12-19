@@ -36,10 +36,10 @@ fn published_vector_and_signing_preserve_hashing_and_leading_zeroes() {
     let key = SigningKey::from_slice(&secret).unwrap();
     let verifying_key = VerifyingKey::from(&key);
     assert_eq!(&key.to_bytes()[..], secret);
-    assert_eq!(verifying_key.to_encoded_point(false).as_bytes(), public_key);
+    assert_eq!(verifying_key.to_sec1_point(false).as_bytes(), public_key);
     assert_eq!(expected.len(), p521::SIGNATURE_BYTES);
     assert!(p521::verify_prehash(&public_key, &digest, &expected));
-    let compressed = verifying_key.to_encoded_point(true);
+    let compressed = verifying_key.to_sec1_point(true);
     assert!(p521::verify_prehash(
         compressed.as_bytes(),
         &digest,
@@ -72,7 +72,7 @@ fn published_vector_and_signing_preserve_hashing_and_leading_zeroes() {
         &signed.to_bytes()
     ));
     let other = p521::key_gen(&mut rng);
-    let other_key = VerifyingKey::from(&other).to_encoded_point(false);
+    let other_key = VerifyingKey::from(&other).to_sec1_point(false);
     assert!(!p521::verify(
         other_key.as_bytes(),
         message,

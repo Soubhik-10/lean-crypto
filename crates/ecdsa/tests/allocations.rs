@@ -49,7 +49,7 @@ fn signature_operations_allocate_nothing() {
             use lean_ecdsa::$curve as curve;
             let digest: [u8; curve::DIGEST_BYTES] = <$hash>::digest(message).into();
             let key = curve::key_gen(&mut rng);
-            let public_key = curve::VerifyingKey::from(&key).to_encoded_point(false);
+            let public_key = curve::VerifyingKey::from(&key).to_sec1_point(false);
             let signature = curve::sign(&key, message, &mut rng).unwrap();
             assert!(curve::verify(
                 public_key.as_bytes(),

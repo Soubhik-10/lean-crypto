@@ -1,7 +1,8 @@
 # lean-crypto
 
-Rust crates for leanSPHINCS signatures and leanVM aggregate proofs, compatible
-with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
+Rust crates for leanSPHINCS and ECDSA signatures and leanVM aggregate proofs.
+The aggregate backend is pinned to
+[leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
 
 | Crate | Purpose |
 | --- | --- |
@@ -20,6 +21,11 @@ for feature selection. Aggregate formats remain on beta.3.
 
 All crates support `no_std` on Rust 1.90. Aggregation claims and the independent
 verifier require `alloc`. The reference prover requires `std` and Rust 1.97.1.
+
+`lean-ecdsa` supports P-384 with SHA-384 and P-521 with SHA-512. Their prehash
+inputs are 48 and 64 bytes; raw `r || s` signatures are 96 and 132 bytes.
+Both accept compressed or uncompressed SEC1 public keys. See the
+[ECDSA guide](crates/ecdsa) for encoding sizes and the reference benchmark setup.
 
 ## Benchmarks
 

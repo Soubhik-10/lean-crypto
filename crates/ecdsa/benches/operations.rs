@@ -1,50 +1,102 @@
-//! Key generation, signing and verification timings for both ECDSA curves.
+//! Compare the public API with direct calls to the same RustCrypto backend.
 
 use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
+use signature::{RandomizedSigner, Verifier};
 use std::{hint::black_box, time::Instant};
 
+fn batch<T>(operation: &mut impl FnMut() -> T) -> u128 {
+    let start = Instant::now();
+    for _ in 0..32 {
+        black_box(operation());
+    }
+    start.elapsed().as_nanos() / 32
+}
+
+fn compare<T, U>(
+    curve: &str,
+    operation: &str,
+    mut wrapped: impl FnMut() -> T,
+    mut reference: impl FnMut() -> U,
+) {
+    let mut samples = [[0u128; 2]; 7];
+    for (sample, times) in samples.iter_mut().enumerate() {
+        if sample % 2 == 0 {
+            times[0] = batch(&mut wrapped);
+            times[1] = batch(&mut reference);
+        } else {
+            times[1] = batch(&mut reference);
+            times[0] = batch(&mut wrapped);
+        }
+    }
+    for (index, backend) in ["lean-ecdsa", "RustCrypto"].into_iter().enumerate() {
+        let mut times = samples.map(|times| times[index]);
+        times.sort();
+        println!("{curve} {operation} {backend} median {} ns", times[3]);
+    }
+}
+
 macro_rules! measure {
-    ($curve:ident) => {{
+    ($curve:ident, $backend:ident) => {{
         use lean_ecdsa::$curve as curve;
+        use $backend::{
+            ecdsa::{Signature, SigningKey, VerifyingKey},
+            elliptic_curve::Generate,
+        };
         let mut rng = ChaCha20Rng::from_seed([0x42; 32]);
+        let mut reference_rng = rng.clone();
         let key = curve::key_gen(&mut rng);
-        let public_key = curve::VerifyingKey::from(&key).to_encoded_point(false);
+        let reference_key = SigningKey::generate_from_rng(&mut reference_rng);
+        assert_eq!(key.to_bytes(), reference_key.to_bytes());
+        let public_key = curve::VerifyingKey::from(&key).to_sec1_point(false);
         let message = b"ECDSA operation benchmark";
         let signature = curve::sign(&key, message, &mut rng).unwrap().to_bytes();
+        let reference_signature: Signature = reference_key
+            .try_sign_with_rng(&mut reference_rng, message)
+            .unwrap();
+        assert_eq!(signature, reference_signature.to_bytes());
         assert!(curve::verify(public_key.as_bytes(), message, &signature));
-        let mut samples = [[0u128; 7]; 3];
-        for sample in 0..7 {
-            let start = Instant::now();
-            for _ in 0..32 {
-                black_box(curve::key_gen(&mut rng));
-            }
-            samples[0][sample] = start.elapsed().as_nanos() / 32;
-            let start = Instant::now();
-            for _ in 0..32 {
-                black_box(curve::sign(&key, black_box(message), &mut rng).unwrap());
-            }
-            samples[1][sample] = start.elapsed().as_nanos() / 32;
-            let start = Instant::now();
-            for _ in 0..32 {
+        compare(
+            stringify!($curve),
+            "key generation",
+            || curve::key_gen(&mut rng),
+            || SigningKey::generate_from_rng(&mut reference_rng),
+        );
+        compare(
+            stringify!($curve),
+            "signing",
+            || curve::sign(&key, black_box(message), &mut rng).unwrap(),
+            || {
+                let signed: Signature = reference_key
+                    .try_sign_with_rng(&mut reference_rng, black_box(message))
+                    .unwrap();
+                signed
+            },
+        );
+        compare(
+            stringify!($curve),
+            "verification",
+            || {
                 assert!(curve::verify(
-                    public_key.as_bytes(),
+                    black_box(public_key.as_bytes()),
                     black_box(message),
-                    &signature
+                    black_box(&signature)
                 ));
-            }
-            samples[2][sample] = start.elapsed().as_nanos() / 32;
-        }
-        for (name, mut times) in ["key generation", "signing", "verification"]
-            .into_iter()
-            .zip(samples)
-        {
-            times.sort();
-            println!("{} {} median {} ns", stringify!($curve), name, times[3]);
-        }
+            },
+            || {
+                let parsed_key =
+                    VerifyingKey::from_sec1_bytes(black_box(public_key.as_bytes())).unwrap();
+                let parsed_signature = Signature::from_slice(black_box(&signature)).unwrap();
+                assert!(
+                    parsed_key
+                        .verify(black_box(message), &parsed_signature)
+                        .is_ok()
+                );
+            },
+        );
     }};
 }
 
 fn main() {
-    measure!(p384);
-    measure!(p521);
+    measure!(p384, p384_backend);
+    measure!(p521, p521_backend);
 }

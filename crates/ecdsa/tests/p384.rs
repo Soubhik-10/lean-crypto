@@ -32,10 +32,10 @@ fn published_vector_and_randomized_signing_preserve_the_message_contract() {
     let key = p384::SigningKey::from_slice(&secret).unwrap();
     assert_eq!(&key.to_bytes()[..], secret);
     assert_eq!(
-        key.verifying_key().to_encoded_point(false).as_bytes(),
+        key.verifying_key().to_sec1_point(false).as_bytes(),
         public_key
     );
-    let compressed = key.verifying_key().to_encoded_point(true);
+    let compressed = key.verifying_key().to_sec1_point(true);
     for encoded in [public_key.as_slice(), compressed.as_bytes()] {
         assert!(p384::verify(encoded, message, &expected));
         assert!(p384::verify_prehash(encoded, &digest, &expected));
@@ -63,7 +63,7 @@ fn published_vector_and_randomized_signing_preserve_the_message_contract() {
 
     let other_key = p384::key_gen(&mut rng);
     assert!(!p384::verify(
-        other_key.verifying_key().to_encoded_point(false).as_bytes(),
+        other_key.verifying_key().to_sec1_point(false).as_bytes(),
         message,
         &expected
     ));
