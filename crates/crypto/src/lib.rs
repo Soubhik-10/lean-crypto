@@ -22,6 +22,8 @@ pub enum Scheme {
     LeanSphincs,
     /// ML-DSA-44 (FIPS 204).
     MlDsa44,
+    /// ML-DSA-65 (FIPS 204).
+    MlDsa65,
 }
 
 #[cfg(feature = "ml-dsa")]

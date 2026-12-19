@@ -44,4 +44,5 @@ public key. Both use an empty context. Timings are host-specific.
 
 | Parameter set | Key generation (us) | Deterministic signing (us) | Verification (us) |
 | --- | ---: | ---: | ---: |
-| ML-DSA-44 | 110.1 | 347.4 | 47.7 |
+| ML-DSA-44 | 126.1 | 329.7 | 30.3 |
+| ML-DSA-65 | 134.8 | 551.1 | 48.4 |

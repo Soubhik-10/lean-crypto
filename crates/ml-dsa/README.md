@@ -6,6 +6,7 @@ The optional `ml-dsa` feature of `lean-crypto` reexports this API as `ml_dsa`.
 | Parameter set | Raw public key | Signature |
 | --- | ---: | ---: |
 | `MlDsa44` | 1,312 bytes | 2,420 bytes |
+| `MlDsa65` | 1,952 bytes | 3,309 bytes |
 
 Generate a fresh 32-byte seed with a cryptographic random number generator.
 Use `SigningKey::<MlDsa44>::from_seed(&seed)` to expand it once. Store the seed
@@ -18,7 +19,8 @@ Public keys and signatures use the raw FIPS encodings without DER headers.
 Pass the original message bytes and a context of 0 to 255 bytes. The backend
 applies the pure-mode framing and hashing. A supplied digest is itself the
 message. HashML-DSA, transaction hashing and address derivation are outside
-this API.
+this API. To verify a Tempo ML-DSA-65 signature, pass its 32-byte digest
+as the message with an empty context.
 
 Prefer `sign_randomized(message, context, rng)` for hedged signing, especially
 where side channels or fault attacks are a concern. It requires a cryptographic

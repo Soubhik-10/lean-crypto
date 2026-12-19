@@ -7,6 +7,10 @@ impl ParameterSet for MlDsa44 {
     const SCHEME: Scheme = Scheme::MlDsa44;
 }
 
+impl ParameterSet for MlDsa65 {
+    const SCHEME: Scheme = Scheme::MlDsa65;
+}
+
 impl<P: MlDsaParams + ParameterSet> Signer for SigningKey<P> {
     type Message = [u8];
     type Signature = Signature<P>;

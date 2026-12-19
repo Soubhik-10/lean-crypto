@@ -3,7 +3,7 @@
 #![doc = include_str!("../README.md")]
 
 pub use ml_dsa::{
-    EncodedSignature as Signature, Error, MlDsa44, MlDsaParams, signature::rand_core,
+    EncodedSignature as Signature, Error, MlDsa44, MlDsa65, MlDsaParams, signature::rand_core,
 };
 use ml_dsa::{EncodedVerifyingKey, Keypair};
 

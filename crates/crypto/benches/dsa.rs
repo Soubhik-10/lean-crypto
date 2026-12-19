@@ -39,6 +39,7 @@ fn measure<S: lean_crypto::Signer<Message = [u8]>>(mut generate: impl FnMut() ->
 }
 
 fn main() {
-    use lean_crypto::ml_dsa::{MlDsa44, SigningKey};
+    use lean_crypto::ml_dsa::{MlDsa44, MlDsa65, SigningKey};
     measure(|| SigningKey::<MlDsa44>::from_seed(black_box(&[7; 32])), 32);
+    measure(|| SigningKey::<MlDsa65>::from_seed(black_box(&[7; 32])), 32);
 }
