@@ -1,0 +1,38 @@
+[package]
+name = "lean-ecdsa"
+description = "ECDSA signing and verification for P-384 with SHA-384 and P-521 with SHA-512"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+keywords = ["ecdsa", "p384", "p521", "cryptography", "no-std"]
+categories = ["cryptography", "no-std"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p384_backend = { package = "p384", version = "0.14.0", default-features = false, features = ["ecdsa"], optional = true }
+p521_backend = { package = "p521", version = "0.14.1", default-features = false, features = ["ecdsa"], optional = true }
+signature = { version = "3.0", default-features = false, features = ["rand_core"], optional = true }
+
+[dev-dependencies]
+hex-literal = "0.4"
+rand_chacha = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+
+[features]
+default = ["p384", "p521"]
+p384 = ["dep:p384_backend", "dep:signature"]
+p521 = ["dep:p521_backend", "dep:signature"]
+
+[[bench]]
+name = "operations"
+harness = false
+required-features = ["p384", "p521"]
