@@ -1,5 +1,7 @@
 module
 public import V160.Verify
+import LeanCrypto.Bytes
+import LeanCrypto.Merkle
 @[expose] public section
 
 namespace V160
@@ -12,13 +14,8 @@ set_option maxHeartbeats 500000
 def Fixed (n : Nat) (xs : List Bytes) := ∀ x ∈ xs, x.length = n
 
 theorem Fixed.length {xs : List Bytes} {n : Nat} (h : Fixed n xs) :
-    xs.flatten.length = n * xs.length := by
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [Fixed, List.forall_mem_cons] at h
-    rw [List.flatten_cons, List.length_append, h.1, ih h.2, List.length_cons,
-      Nat.mul_succ, Nat.add_comm]
+    xs.flatten.length = n * xs.length :=
+  LeanCrypto.fields_length xs n h
 
 theorem take_field {a : Bytes} {n : Nat} (h : a.length = n) (b : Bytes) :
     (a ++ b).take n = a := h ▸ List.take_left
@@ -29,11 +26,12 @@ theorem drop_field {a : Bytes} {n : Nat} (h : a.length = n) (b : Bytes) :
 theorem Fixed.decode {xs : List Bytes} {n : Nat} (h : Fixed n xs) (hn : 0 < n) :
     Spec.chunks xs.flatten n = xs := by
   rw [chunks_eq _ n xs.length h.length.symm hn]
-  induction xs with
-  | nil => simp [chunks]
-  | cons x xs ih =>
-    simp only [Fixed, List.forall_mem_cons] at h
-    rw [List.length_cons, chunks_succ, List.flatten_cons, take_field h.1, drop_field h.1, ih h.2]
+  have hc : (xs.flatten.length + n - 1) / n = xs.length := by
+    rw [h.length, show n * xs.length + n - 1 = n * xs.length + (n-1) by omega,
+      Nat.mul_add_div hn, Nat.div_eq_of_lt (by omega), Nat.add_zero]
+  have fields := LeanCrypto.chunks_flatten xs n hn h
+  rw [LeanCrypto.chunks, hc] at fields
+  exact fields
 
 theorem th_length (p a x : Bytes) : (run (Spec.th p a x)).length = 20 := by
   rw [run_th, th, List.length_take, keccak_length]
@@ -111,52 +109,48 @@ private theorem row_fixed (hu : Fixed 20 leaves)
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
     exact hf _ _ _
 
-private theorem climb_row (i h : Nat) (hi : i < leaves.length) (hl : leaves.length = 2^h)
-    (z : Nat) (hz : z ≤ h) :
-    run (Spec.climb f (leaves.getD i []) i (path (run (Spec.merkle f h leaves)) i z)) =
-      (row f leaves z).getD (i / 2^z) [] := by
-  induction z with
-  | zero => simp [Spec.climb, path, run_pure, row]
+private theorem row_node (z i : Nat) (hi : i < (row f leaves z).length) :
+    (row f leaves z).getD i [] = LeanCrypto.Merkle.node
+      (fun j => leaves.getD j []) (· ++ ·) (fun a b x => run (f a b x)) z i := by
+  induction z generalizing i with
+  | zero => rfl
   | succ z ih =>
-    have hp : i / 2^(z+1) = i / 2^z / 2 := by rw [Nat.pow_succ, ← Nat.div_div_eq_div_mul]
-    have hj : i / 2^z / 2 < (row f leaves z).length / 2 := by
-      rw [row_len, ← hp, Nat.div_div_eq_div_mul, ← Nat.pow_succ, hl,
-          ← Nat.pow_sub_mul_pow 2 hz, Nat.mul_div_cancel _ (Nat.two_pow_pos _)]
-      apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
-      rw [← Nat.pow_add, Nat.sub_add_cancel hz]
-      omega
-    specialize ih (by omega)
-    rw [run_climb, climb, path] at ih ⊢
-    rw [List.range_succ, List.map_append, List.zipIdx_append, List.foldl_append, ih]
-    simp only [List.length_map, List.length_range, Nat.zero_add, List.map_cons, List.map_nil,
-      List.zipIdx_cons, List.zipIdx_nil, List.foldl_cons, List.foldl_nil, hp, get_row f leaves h z (by omega)]
-    conv => rhs; rw [row, read_at _ _ _ (by simpa using hj), List.getElem_map, List.getElem_range]
-    generalize i / 2^z = j
-    have hd : (j ^^^ 1) / 2 = j / 2 := by simp [Nat.xor_div_two]
-    have hm : (j ^^^ 1) % 2 = 1 ↔ j % 2 ≠ 1 := by simp
-    split
-    · rw [show j ^^^ 1 = 2*(j/2)+1 by omega, show 2*(j/2) = j by omega]
-    · rw [show j ^^^ 1 = 2*(j/2) by omega, show 2*(j/2)+1 = j by omega]
+    rw [row] at hi ⊢
+    rw [read_at _ _ _ hi, List.getElem_map, List.getElem_range, LeanCrypto.Merkle.node]
+    simp only [List.length_map, List.length_range] at hi
+    rw [ih (2*i) (by omega), ih (2*i+1) (by omega)]
 
 theorem climb_path (i h : Nat) (hi : i < 2^h) (hl : leaves.length = 2^h)
     (hu : Fixed 20 leaves) (hf : ∀ a b x, (run (f a b x)).length = 20) :
     let rows := run (Spec.merkle f h leaves)
     Fixed 20 (path rows i h) ∧
       run (Spec.climb f (leaves.getD i []) i (path rows i h)) = (rows.getD h []).getD 0 [] := by
+  have bound (z : Nat) (hz : z < h) :
+      LeanCrypto.Merkle.siblingIndex i z < (row f leaves z).length := by
+    rw [row_len, hl, ← Nat.pow_sub_mul_pow 2 hz.le, Nat.mul_div_cancel _ (Nat.two_pow_pos _)]
+    exact LeanCrypto.Merkle.sibling_in_range h z i hz hi
   constructor
   · intro x hx
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
     have lt := List.mem_range.mp hz
     rw [get_row f leaves h z lt.le]
-    apply (row_fixed f leaves hu hf z).get
-    rw [row_len, hl, ← Nat.pow_sub_mul_pow 2 lt.le, Nat.mul_div_cancel _ (Nat.two_pow_pos _)]
-    apply Nat.xor_lt_two_pow
-    · apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
-      rw [← Nat.pow_add, Nat.sub_add_cancel lt.le]
-      exact hi
-    · have := Nat.pow_le_pow_right (n := 2) (by decide) (show 1 ≤ h-z by omega)
-      omega
-  · rw [climb_row f leaves i h (by omega) hl h le_rfl, get_row f leaves h h le_rfl, Nat.div_eq_of_lt hi]
+    exact (row_fixed f leaves hu hf z).get _ (bound z lt)
+  · let leaf := fun j => leaves.getD j []
+    let parent := fun a b x => run (f a b x)
+    have siblings : path (run (Spec.merkle f h leaves)) i h =
+        (List.range h).map (fun z =>
+          LeanCrypto.Merkle.node leaf (· ++ ·) parent z (LeanCrypto.Merkle.siblingIndex i z)) := by
+      apply List.map_congr_left
+      intro z hz
+      have lt := List.mem_range.mp hz
+      rw [get_row f leaves h z lt.le]
+      exact row_node f leaves z _ (bound z lt)
+    rw [run_climb, siblings, get_row f leaves h h le_rfl, row_node _ _ _ _
+      (by rw [row_len, hl, Nat.div_self (Nat.two_pow_pos _)]; decide)]
+    have hc := LeanCrypto.Merkle.climb_path leaf (· ++ ·) parent i h
+    rw [Nat.div_eq_of_lt hi] at hc
+    rw [climb, List.foldl_eq_foldlM]
+    exact hc
 
 end
 end V160

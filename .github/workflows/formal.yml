@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '12 4 * * 1'
   workflow_dispatch:
     inputs:
       verifier_only:
@@ -23,8 +25,39 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    uses: ./.github/workflows/ci-changes.yml
+
+  library:
+    needs: changes
+    if: needs.changes.outputs.library_proofs == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
+    name: Shared Lean library and adapter models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: formal
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-github-cache: false
+          use-mathlib-cache: false
+      - name: Check the shared library and typed adapters
+        run: python3 -I scripts/check_lean_library.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: lean-library-evidence
+          include-hidden-files: true
+          path: formal/.cache/library-evidence/
+          if-no-files-found: error
+
   proofs:
-    if: github.event_name != 'workflow_dispatch' || !inputs.verifier_only
+    needs: changes
+    if: needs.changes.outputs.sphincs_proofs == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
     name: Kernel-check SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -63,7 +96,7 @@ jobs:
               config = (reference / package / 'lakefile.toml').read_text()
               assert 'skipKernelTC' not in config and 'debug.' not in config
           PY
-          python3 -I "$reference/tools/escape-scan.py" "$reference/Statement" "$reference/common" "$reference/lean_sphincs" formal/Implementation.lean formal/Implementation
+          python3 -I "$reference/tools/escape-scan.py" "$reference/Statement" "$reference/common" "$reference/lean_sphincs" formal/Implementation.lean formal/Implementation formal/LeanCrypto.lean formal/LeanCrypto formal/Adapters
       - name: Restore the pinned proof build
         id: lake-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -73,7 +106,7 @@ jobs:
             !formal/.cache/leanVM/formal/lean_sphincs/.lake/packages/mathlib/.lake
             formal/.cache/leanVM/formal/common/.lake/build
             formal/.cache/leanVM/formal/Statement/.lake/build
-          key: sphincs-proofs-2-${{ runner.os }}-${{ runner.arch }}-${{ steps.upstream.outputs.revision }}-${{ hashFiles('formal/Implementation.lean', 'formal/Implementation/**/*.lean', 'scripts/prepare_formal.py') }}
+          key: sphincs-proofs-2-${{ runner.os }}-${{ runner.arch }}-${{ steps.upstream.outputs.revision }}-${{ hashFiles('formal/LeanCrypto.lean', 'formal/LeanCrypto/**/*.lean', 'formal/Implementation.lean', 'formal/Implementation/**/*.lean', 'scripts/prepare_formal.py') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           lake-package-directory: formal/.cache/leanVM/formal/lean_sphincs
@@ -133,6 +166,8 @@ jobs:
           include-hidden-files: true
           path: |
             formal/upstream.json
+            formal/LeanCrypto.lean
+            formal/LeanCrypto/
             formal/Implementation.lean
             formal/Implementation/
             formal/.cache/implementation-sources.json
@@ -143,8 +178,9 @@ jobs:
           retention-days: 30
 
   conformance:
+    if: needs.changes.outputs.sphincs_proofs == 'true'
     name: Rust versus Lean (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
-    needs: proofs
+    needs: [changes, proofs]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -205,6 +241,8 @@ jobs:
           retention-days: 30
 
   verifier-proofs:
+    needs: changes
+    if: needs.changes.outputs.verifier_proofs == 'true'
     name: Kernel-check pinned VM proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -305,8 +343,9 @@ jobs:
           retention-days: 30
 
   verifier-conformance:
+    if: needs.changes.outputs.verifier_proofs == 'true'
     name: Aggregate verifier versus Lean (${{ matrix.backend.name }})
-    needs: verifier-proofs
+    needs: [changes, verifier-proofs]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:

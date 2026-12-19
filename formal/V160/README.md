@@ -7,7 +7,7 @@ signatures, and selected translated Rust operations. Full Rust source refinement
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `44ad95de83ab8f6c257b0042219a3d408c55ee7e` and the
+the Rust source snapshot at `b3804f7145cce713aec12544ef239c017e3f2abc` and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
 The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
@@ -20,6 +20,7 @@ The translation checks reject a report for the other feature set.
 | [Semantics](Semantics.lean) | Running the specification with leanVM's forward Keccak permutation gives leanVM's hash, chain and path computations. |
 | [Encoding](Encoding.lean) | Public seed then root, all 40 message bytes after the frame, and concatenation of the 20-byte randomizer, 17 FORS openings and three layers reconstruct the original bytes. Each layer preserves the counter, chain values and path in order. |
 | [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.25 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
+| [Adapter](Adapter.lean) | With leanVM recovery, the [shared 160-v1 adapter](../Adapters/V160.lean) agrees with the reference verifier for every signature slice. Its input to the message digest preserves all 40 message bytes. |
 | [Roots](Roots.lean), [Openings](Openings.lean) | For any in-range leaf, climbing the sibling path reaches the root of the constructed tree. The 17 FORS openings occupy 3,740 bytes and reconstruct the FORS public key signed by the bottom layer. |
 | [Chains](Chains.lean), [Layers](Layers.lean) | The signed WOTS+C chains resume at their encoded digits. Each lower layer recovers its rebuilt root. At the top, the kept subtree and ten right siblings recover the key-generation root. |
 | [Roundtrip](Roundtrip.lean) | `V160.sign_verify` proves that for every 32-byte seed and 40-byte message, every successful standard-profile `Spec.sign` result passes the v0.25 verifier with the generated public key. This uses the actual signature bytes and allows either bounded search to fail. |
@@ -38,7 +39,9 @@ propagates the right layer on failure still requires the tree and signing proofs
 
 ## Reuse and trust
 
-The check reuses the [byte relations](../RustCrypto/Common/ByteRelations.lean),
+The check uses the shared [field](../LeanCrypto/Bytes.lean),
+[big-endian](../LeanCrypto/BigEndian.lean) and [Merkle](../LeanCrypto/Merkle.lean)
+proofs. It reuses the [byte relations](../RustCrypto/Common/ByteRelations.lean),
 [parser](../RustCrypto/Models/Parser.lean), [chunk model](../RustCrypto/Common/Chunks.lean)
 and [Keccak bridge](../RustCrypto/Hash/Statement.lean). The v0.25 lane proof is
 compiled under the bridge's existing import name. No 144-bit definition of
@@ -100,16 +103,20 @@ the parameter theorem.
 ## Local evidence for 160-v1 on 2026-12-19
 
 All five translations passed the kernel and assumption checks using Lean
-4.36.0. The latest scalar audit checked 1,206 declarations. SSE2, AVX2 and their
-assembly variants each checked 1,394. Changing the translated scalar target
+4.36.0. The latest scalar audit checked 1,330 declarations. SSE2, AVX2 and their
+assembly variants each checked 1,518. Changing the translated scalar target
 to 374 failed at `V160.Source.parameters`. The combined audit also rejected an
-injected assumption and a missing required round-trip theorem.
+injected assumption and a missing adapter theorem.
 
 The seed proof and the subsequent round-trip and search proofs were checked
 incrementally using the same checked Rust translations. The last pass rebuilt
 all changed Lean modules and checked the combined audit for each backend.
-All three stages rejected the changed target. The reproduction command above
-builds the proofs together in one run.
+The adapter pass used the shared Lean modules from the pinned workspace.
+The earlier translations used `44ad95de`. Only the workspace `Cargo.toml` and
+`Cargo.lock` changed among the extraction inputs. All 14 Rust source hashes
+and the crate manifest match. The adapter pass reused those translations and
+did not re-extract under the new lockfile. The commands above require a new
+translation report for the updated pins. All stages rejected the changed target.
 
 | Local artifact under `formal/.cache` | SHA-256 |
 | --- | --- |
@@ -117,6 +124,7 @@ builds the proofs together in one run.
 | `v160-runs/1797688804012481300/evidence.json` | `3ec9125bd485245109307263609047bd78321bf324e19a00e06240762eecb336` |
 | `v160-runs/1797689343146893200/seed-evidence.json` | `1e8a454ca210c7c1de1a489a68f3071468564095cbecaf9e15f0d58d12c599e0` |
 | `v160/continue/final/evidence.json` | `aebae745150e0d92fa3c8b0bdaaa8bc93b7646fc795fdc95dbb418dbd9bb16b1` |
+| `v160/continue/merge/evidence.json` | `0aa9844b9f84aac81f1bba5cd30ff692f0ed9b705cf0a856c7dba66893ce40d8` |
 
 The locked release tests passed with the `v160` feature
 (18 passed) and without it (12 passed). Each run excluded the two ignored
@@ -142,9 +150,7 @@ generation, FORS and layer signing, cache and authentication path construction,
 the inputs to the local search proofs, propagation of counter errors with the
 correct layer, and internal verifier recovery (including grouped hashing).
 The reference theorem does not establish an end-to-end Rust round trip.
-The pinned Rust source exposes `lean_sphincs::v160` directly. There is no
-separate Rust `lean-crypto` dispatcher in this snapshot to verify.
-The [aggregation prover](../../crates/aggregation/src/prover.rs) still selects
-the 36-byte API. The [feature-gated entry point](../../crates/sphincs/src/v160/mod.rs)
-directly invokes v160 recovery. A model parameterized by a recovery function
-cannot establish dispatch in a separate adapter.
+The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 36-byte
+API. Its [manifest](../../crates/crypto/Cargo.toml) does not enable v160.
+The shared Lean adapter proof uses concrete leanVM recovery. It cannot
+certify Rust dispatch until the wrapper exposes that variant.

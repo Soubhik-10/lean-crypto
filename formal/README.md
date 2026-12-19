@@ -1,9 +1,14 @@
 # Formal verification and conformance
 
-The [160-v1 guide](V160/README.md) covers the v0.25 reference verdict, the
-translated Rust operations checked so far and the remaining proof obligations.
+The [shared Lean library](LeanCrypto/README.md) contains the proof inventory,
+typed adapters and instructions for adding a scheme. Run
+`python3 -I scripts/check_lean_library.py` from the repository root to check
+the library and the 160-v1 and ML-DSA-44 adapter models with the pinned Lean toolchain.
 
-The maintained target is leanSPHINCS beta.3: 36-byte public keys/messages,
+The [160-v1 guide](V160/README.md) covers the reference round trip, the
+shared adapter with leanVM recovery and the translated Rust proof obligations.
+
+The 144-bit source target is leanSPHINCS beta.3: 36-byte public keys/messages,
 5,646-byte signatures and the canonical scheme pinned in
 [`upstream.json`](upstream.json). Start with the
 [current verification guide](Current/README.md) for its contracts, executable

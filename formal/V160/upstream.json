@@ -22,7 +22,7 @@
     }
   },
   "rust": {
-    "revision": "44ad95de83ab8f6c257b0042219a3d408c55ee7e",
+    "revision": "b3804f7145cce713aec12544ef239c017e3f2abc",
     "sources": {
       "crates/sphincs/src/formal_tests.rs": "171e63102de25e6ac9963faec28319865d180cc390839ac3770767572c2540b6",
       "crates/sphincs/src/fors.rs": "e01a39ec4e98af94b36d4e0eb3e5fb8145a1ce6c9dfcb44754c0c1ba9fffbed0",
@@ -38,8 +38,8 @@
       "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
       "crates/sphincs/src/wots/core.rs": "c5f673caceb297549e93d2e023fe30118234ab94293c53c2873afb1ea6ea20a5",
       "crates/sphincs/src/wots.rs": "275f9208f8fafa95ba371780ade00a68450164f8a822ab5991139f1f028efde4",
-      "Cargo.toml": "75a7544151af1cccd3d0c0197ae4255e4e5b1bf56c42e7fd9d0a550ed665631d",
-      "Cargo.lock": "839ef14fad4495fa48587b2ada86226784a1bc694dae00dfeacda5f5c4bfc4fc",
+      "Cargo.toml": "37d86f6d18acf56da2db33c7a42305663cb3efaa6c3474068e5c73f216a19dd0",
+      "Cargo.lock": "f31fec364a33c5a978a61272655cec850b7669208a087ff8c3e39d612b9bcd4c",
       "crates/sphincs/Cargo.toml": "2e1180c9a28538b0a81dadc39118ba12f11d7319c18108907390efccc0ad66ce"
     }
   },

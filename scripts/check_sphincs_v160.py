@@ -93,10 +93,13 @@ def main():
     common = reference_sources(pin)
     common["Implementation/Shake256.lean"] = (PROFILE / "Shake256.lean").read_bytes()
     for module in ("Batching/Keccak", "RustCrypto/Hash/Statement", "RustCrypto/Models/Simd",
-                   "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks"):
+                   "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks",
+                   "LeanCrypto/Bytes", "LeanCrypto/BigEndian", "LeanCrypto/Merkle",
+                   "LeanCrypto/Signature", "Adapters/V160"):
         path = f"{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
-    for module in ("Semantics", "Encoding", "Digest", "Verify", "Roots", "Chains", "Openings", "Layers", "Roundtrip"):
+    for module in ("Semantics", "Encoding", "Digest", "Verify", "Roots", "Chains",
+                   "Openings", "Layers", "Roundtrip", "Adapter"):
         path = f"V160/{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
     contracts = {
