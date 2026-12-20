@@ -1,10 +1,9 @@
 {
-  "Cargo.toml": "5c6ba2142af36deb430ce8f71d0fbf85aaf38ed3c890a399c904da7a3e20194e",
+  "Cargo.toml": "f564a7ec726353e08b3854f48719b2267318b07b4c8342c1f3025be8a8241865",
   "src/algorithm/hash.rs": "cdf1123af95a338c984df9700b5649ae93fbbd7aa3508e76b908de70a1dc3a4f",
   "src/algorithm/tree.rs": "e02f049aa9f745d98f784e145dbda191dd08a02b629e2a5eaf0f4b9e25ce50b7",
   "src/algorithm/wots.rs": "15b5da950a7aa71a19f7c673e20db20bab14d2a25e337d2cfe983daf2d1f82ea",
-  "src/algorithm.rs": "5e741f92c66eaf9976dfc50719250df2e932a201c1453bfa2e6cc84ea74b1c3a",
-  "src/legacy.rs": "a17b3ae9890aa4696dacd071eb7a233bfb23cc03c71c05993052b8ac4de40e23",
-  "src/lib.rs": "18ef8e20cde1a2f35447b744966300fcedf5a550022a72a58530b43c61961145",
-  "src/params.rs": "0bb69be91515b03d89edd572269f6a84c3cdf3ecfaa65b4d0eb5256034a43678"
+  "src/algorithm.rs": "9db6f39a25659a73843c1f842e5a51d198f0b8beedf76b06c48156750374ac4b",
+  "src/lib.rs": "58699b4fa82fb76f50271ad242afbc829b122ce827bc9445b6d8d896be866165",
+  "src/params.rs": "bd23b2de580132f817c674e7f38cd903c8e50fd9289cb5fb06f739d42c42583b"
 }

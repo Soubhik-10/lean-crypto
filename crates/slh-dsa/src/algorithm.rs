@@ -34,6 +34,13 @@ pub(crate) const SHAKE256S: Params<32> = Params {
     fors_height: 14,
 };
 
+pub(crate) const SHAKE256F: Params<32> = Params {
+    layers: 17,
+    xmss_height: 4,
+    fors_trees: 35,
+    fors_height: 9,
+};
+
 struct Indices {
     fors: [usize; 35],
     tree: u64,
