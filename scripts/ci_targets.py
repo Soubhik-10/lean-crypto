@@ -27,6 +27,8 @@ WORKFLOWS = {
     "codspeed.yml": {"benchmarks"},
 }
 SCRIPTS = {
+    "check_dsa.py": {"library_proofs"},
+    "dsa_mir.py": {"library_proofs"},
     "check_lean_library.py": {"library_proofs", "sphincs_proofs", "sphincs_source"},
     "check_sphincs_spec.py": {"sphincs_proofs", "sphincs_source"},
     "prepare_formal.py": {"sphincs_proofs"},
@@ -234,7 +236,7 @@ def select(paths, before, after, force=False):
             continue
         elif path.startswith("formal/Verifier/"):
             plan.gates.add("verifier_proofs")
-        elif path.startswith("formal/Adapters/"):
+        elif path.startswith(("formal/Adapters/", "formal/Dsa/")):
             plan.gates.add("library_proofs")
         elif path == "formal/LeanCrypto.lean" or path.startswith("formal/LeanCrypto/"):
             plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source"})

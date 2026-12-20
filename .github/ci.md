@@ -7,8 +7,8 @@ consumers. Jobs that are unrelated to the change are skipped.
 
 | Change | Selected checks |
 | --- | --- |
-| ML-DSA | The affected crate and `lean-crypto`, plus the shared Lean library and conditional adapter models |
-| SLH-DSA | The affected crate and `lean-crypto`; no SPHINCS or VM proofs |
+| ML-DSA | The affected crate and `lean-crypto`, plus the shared Lean library and DSA adapter proofs |
+| SLH-DSA | The affected crate and `lean-crypto`, plus DSA adapter proofs; no SPHINCS or VM proofs |
 | ECDSA or experimental Keccak | The affected crate; no unrelated signature proofs |
 | `lean-crypto` | Facade checks; no dependency proofs |
 | SPHINCS production code or dependencies | SPHINCS and consumer checks, its Lean models and source verification, fuzzing and benchmarks |
@@ -18,7 +18,9 @@ consumers. Jobs that are unrelated to the change are skipped.
 | Root documentation | Selection checks only |
 
 The shared library checks conditional ML-DSA-44 and leanSPHINCS 160-v1 adapter
-models separately from the SPHINCS source certificate. SLH-DSA has no Lean target.
+models separately from the SPHINCS source certificate. The DSA checker covers
+both ML-DSA variants and all three supported SLH-DSA variants, including Rust trait
+delegation. Family wrapper models remain conditional on explicit backend contracts.
 
 New crates, shared configuration, selection logic changes and unmapped files run
 the full suite. An unavailable or invalid comparison also selects the full suite;
