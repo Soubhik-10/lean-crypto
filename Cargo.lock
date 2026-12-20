@@ -552,7 +552,11 @@ dependencies = [
 name = "lean-ml-dsa"
 version = "0.1.0"
 dependencies = [
+ "hybrid-array",
  "ml-dsa",
+ "shake",
+ "signature",
+ "zeroize",
 ]
 
 [[package]]
