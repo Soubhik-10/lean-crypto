@@ -5,6 +5,7 @@ use crate::{
     point::{Curve, Point},
 };
 use core::fmt;
+use der::{Encode, SliceWriter, asn1::UintRef};
 use signature::{Error, rand_core::CryptoRng};
 use subtle::ConditionallySelectable;
 use zeroize::Zeroize;
@@ -61,7 +62,46 @@ fn reduce_once<const N: usize>(x: Uint<N>, modulus: Uint<N>) -> Uint<N> {
     Uint::conditional_select(&reduced, &x, subtle::Choice::from(u8::from(borrow)))
 }
 
-/// FIPS 186-5 A.2.2/A.3.2 rejection sampling, discarding unused high bits.
+/// DER-encoded ECDSA signature bytes, stored inline.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DerSignature {
+    // Two 66-byte integers, up to two sign octets, and seven header octets.
+    bytes: [u8; 141],
+    len: usize,
+}
+
+impl DerSignature {
+    pub(crate) fn new(r: &[u8], s: &[u8]) -> Self {
+        let r = UintRef::new(r).expect("bounded ECDSA integer");
+        let s = UintRef::new(s).expect("bounded ECDSA integer");
+        let content_len = (r.encoded_len().expect("bounded ECDSA integer")
+            + s.encoded_len().expect("bounded ECDSA integer"))
+        .expect("bounded ECDSA sequence");
+        let mut bytes = [0; 141];
+        let mut writer = SliceWriter::new(&mut bytes);
+        writer
+            .sequence(content_len, |writer| {
+                r.encode(writer)?;
+                s.encode(writer)
+            })
+            .expect("buffer fits either ECDSA curve");
+        let len = writer.finish().expect("complete DER signature").len();
+        Self { bytes, len }
+    }
+
+    /// Borrows the complete DER encoding.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl AsRef<[u8]> for DerSignature {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+/// FIPS 186-5 A.2.2 rejection sampling, discarding unused high bits.
 pub(crate) fn random_scalar<const N: usize>(
     curve: &Curve<N>,
     rng: &mut impl CryptoRng,
@@ -78,18 +118,34 @@ pub(crate) fn random_scalar<const N: usize>(
     }
 }
 
-/// FIPS 186-5 6.4.1. These two digests need no left truncation.
+/// FIPS 186-5 bits2int. The fixed-width message APIs provide shorter digests.
+fn digest_scalar<const N: usize>(curve: &Curve<N>, digest: &[u8]) -> Uint<N> {
+    let digest = &digest[..digest.len().min(curve.bytes)];
+    let mut value: Uint<N> = Uint::from_be_bytes(digest);
+    let shift = (digest.len() * 8).saturating_sub(curve.bits);
+    if shift != 0 {
+        let mut high = 0;
+        for limb in value.0.iter_mut().rev() {
+            let low = *limb << (64 - shift);
+            *limb = (*limb >> shift) | high;
+            high = low;
+        }
+    }
+    reduce_once(value, curve.order.modulus)
+}
+
+/// FIPS 186-5 6.4.1, with nonces supplied by the hedged RFC 6979 generator.
 pub(crate) fn sign_digest<const N: usize>(
     curve: &Curve<N>,
     private: &Secret<N>,
     digest: &[u8],
-    rng: &mut impl CryptoRng,
+    mut next_nonce: impl FnMut() -> Secret<N>,
 ) -> Result<(Uint<N>, Uint<N>), Error> {
     let order = &curve.order;
-    let e = Secret(order.to_mont(reduce_once(Uint::from_be_bytes(digest), order.modulus)));
+    let e = Secret(order.to_mont(digest_scalar(curve, digest)));
     let d = Secret(order.to_mont(private.0));
     loop {
-        let nonce = random_scalar(curve, rng);
+        let nonce = next_nonce();
         let mut point = curve.generator().mul(nonce.0, curve);
         let affine = point.to_affine(curve);
         point.zeroize();
@@ -113,22 +169,15 @@ pub(crate) fn verify_digest<const N: usize>(
     r: Uint<N>,
     s: Uint<N>,
 ) -> bool {
-    if !valid_scalar(&r, curve) || !valid_scalar(&s, curve) {
-        return false;
-    }
     let order = &curve.order;
     let inverse = order.invert(order.to_mont(s));
-    let e = order.to_mont(reduce_once(Uint::from_be_bytes(digest), order.modulus));
+    let e = order.to_mont(digest_scalar(curve, digest));
     let u = order.from_mont(order.mul(e, inverse));
     let v = order.from_mont(order.mul(order.to_mont(r), inverse));
-    let result = curve
+    curve
         .generator()
-        .mul(u, curve)
-        .add(&point.mul(v, curve), curve);
-    let Some((x, _)) = result.to_affine(curve) else {
-        return false;
-    };
-    bool::from(reduce_once(x, order.modulus).ct_eq(&r))
+        .mul_add_public(u, point, v, curve)
+        .has_signature_x(r, curve)
 }
 
 fn sqrt_exponent<const N: usize>(modulus: Uint<N>) -> Uint<N> {
@@ -171,7 +220,7 @@ pub(crate) fn decode_point<const N: usize>(
                 field.sub(x3, field.add(field.add(xm, xm), xm)),
                 field.to_mont(curve.b),
             );
-            let ym = field.pow(rhs, sqrt_exponent(field.modulus));
+            let ym = field.pow_public(rhs, sqrt_exponent(field.modulus));
             if !bool::from(field.square(ym).ct_eq(&rhs)) {
                 return None;
             }
@@ -191,12 +240,17 @@ pub(crate) fn decode_point<const N: usize>(
 }
 
 macro_rules! curve_api {
-    ($limbs:literal, $hash:ty) => {
+    ($limbs:literal, $hash:ty, $nonce_uint:ty, $nonce_bytes:literal) => {
         use crate::api::{self, Secret};
         use crate::arithmetic::Uint;
+        use der::{Reader, SliceReader, asn1::UintRef};
         use sha2::Digest;
-        use signature::{Error, rand_core::CryptoRng};
-        use zeroize::Zeroize;
+        use signature::{
+            Error, RandomizedSigner,
+            hazmat::RandomizedPrehashSigner,
+            rand_core::{CryptoRng, TryCryptoRng},
+        };
+        use zeroize::{Zeroize, Zeroizing};
 
         /// An owned compressed or uncompressed SEC1 public-key encoding.
         #[derive(Clone, Debug, Eq, PartialEq)]
@@ -232,6 +286,35 @@ macro_rules! curve_api {
                     return Err(Error::new());
                 }
                 Ok(Self(bytes))
+            }
+            /// Parses an ASN.1 DER signature, enforcing canonical integers and scalar bounds.
+            ///
+            /// # Errors
+            /// Returns an error for a malformed encoding or an out-of-range component.
+            pub fn from_der(bytes: &[u8]) -> Result<Self, Error> {
+                let decode = || -> Result<_, der::Error> {
+                    let mut reader = SliceReader::new(bytes)?;
+                    let (r, s) = reader.sequence(|reader| {
+                        Ok::<_, der::Error>((
+                            reader.decode::<UintRef<'_>>()?,
+                            reader.decode::<UintRef<'_>>()?,
+                        ))
+                    })?;
+                    reader.finish()?;
+                    Ok((r.as_bytes(), s.as_bytes()))
+                };
+                let (r, s) = decode().map_err(|_| Error::new())?;
+                if r.len() > SECRET_KEY_BYTES || s.len() > SECRET_KEY_BYTES {
+                    return Err(Error::new());
+                }
+                let mut raw = [0; SIGNATURE_BYTES];
+                raw[SECRET_KEY_BYTES - r.len()..SECRET_KEY_BYTES].copy_from_slice(r);
+                raw[SIGNATURE_BYTES - s.len()..].copy_from_slice(s);
+                Self::from_slice(&raw)
+            }
+            /// Encodes this signature as an ASN.1 DER sequence of integers.
+            pub fn to_der(&self) -> api::DerSignature {
+                api::DerSignature::new(&self.0[..SECRET_KEY_BYTES], &self.0[SECRET_KEY_BYTES..])
             }
             /// Returns the fixed-width raw signature, preserving leading zeroes.
             pub const fn to_bytes(&self) -> [u8; SIGNATURE_BYTES] {
@@ -343,12 +426,58 @@ macro_rules! curve_api {
             }
         }
 
+        impl RandomizedSigner<Signature> for SigningKey {
+            fn try_sign_with_rng<R: TryCryptoRng + ?Sized>(
+                &self,
+                rng: &mut R,
+                message: &[u8],
+            ) -> Result<Signature, Error> {
+                self.sign_prehash_with_rng(rng, &<$hash>::digest(message))
+            }
+        }
+
+        impl RandomizedPrehashSigner<Signature> for SigningKey {
+            fn sign_prehash_with_rng<R: TryCryptoRng + ?Sized>(
+                &self,
+                rng: &mut R,
+                digest: &[u8],
+            ) -> Result<Signature, Error> {
+                if digest.is_empty() {
+                    return Err(Error::new());
+                }
+
+                let mut entropy = Zeroizing::new([0; SECRET_KEY_BYTES]);
+                rng.try_fill_bytes(entropy.as_mut())
+                    .map_err(|_| Error::new())?;
+                let private = Zeroizing::new(self.to_bytes());
+                let mut order_bytes = [0; $nonce_bytes];
+                CURVE.order.modulus.write_be_bytes(&mut order_bytes);
+                let order = <$nonce_uint>::from_be_slice(&order_bytes);
+                let mut nonces = rfc6979::KGenerator::<$hash, _>::new(
+                    private.as_ref(),
+                    digest,
+                    entropy.as_ref(),
+                    &order,
+                );
+                let mut nonce_bytes = Zeroizing::new([0; SECRET_KEY_BYTES]);
+                let (r, s) = api::sign_digest(&CURVE, &self.scalar, digest, || {
+                    nonces.fill_next_k(nonce_bytes.as_mut());
+                    Secret(Uint::from_be_bytes(nonce_bytes.as_ref()))
+                })?;
+
+                let mut raw = [0; SIGNATURE_BYTES];
+                r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);
+                s.write_be_bytes(&mut raw[SECRET_KEY_BYTES..]);
+                Ok(Signature(raw))
+            }
+        }
+
         /// Generates a private key from caller-supplied cryptographic randomness.
         pub fn key_gen(rng: &mut impl CryptoRng) -> SigningKey {
             SigningKey::from_scalar(api::random_scalar(&CURVE, rng))
                 .expect("nonzero scalar on a prime-order curve")
         }
-        /// Hashes a message once and signs it with a fresh caller-supplied nonce.
+        /// Hashes a message once and signs it with RFC 6979 and caller-supplied entropy.
         ///
         /// # Errors
         /// Returns an error if the internal point computation fails.
@@ -357,7 +486,7 @@ macro_rules! curve_api {
             message: &[u8],
             rng: &mut impl CryptoRng,
         ) -> Result<Signature, Error> {
-            sign_prehash(key, &<$hash>::digest(message).into(), rng)
+            key.try_sign_with_rng(rng, message)
         }
         /// Signs an exact-width digest without hashing it again.
         ///
@@ -368,16 +497,18 @@ macro_rules! curve_api {
             digest: &[u8; DIGEST_BYTES],
             rng: &mut impl CryptoRng,
         ) -> Result<Signature, Error> {
-            let (r, s) = api::sign_digest(&CURVE, &key.scalar, digest, rng)?;
-            let mut bytes = [0; SIGNATURE_BYTES];
-            r.write_be_bytes(&mut bytes[..SECRET_KEY_BYTES]);
-            s.write_be_bytes(&mut bytes[SECRET_KEY_BYTES..]);
-            Ok(Signature(bytes))
+            key.sign_prehash_with_rng(rng, digest)
         }
         /// Hashes the message once and verifies a raw fixed-width signature.
         /// Malformed keys or signatures return false.
         pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-            verify_prehash(public_key, &<$hash>::digest(message).into(), signature)
+            let Ok(signature) = Signature::from_slice(signature) else {
+                return false;
+            };
+            let Ok(key) = VerifyingKey::from_sec1_bytes(public_key) else {
+                return false;
+            };
+            signature::Verifier::verify(&key, message, &signature).is_ok()
         }
         /// Verifies an exact-width digest without hashing it again.
         /// Malformed keys or signatures return false.
@@ -386,10 +517,10 @@ macro_rules! curve_api {
             digest: &[u8; DIGEST_BYTES],
             signature: &[u8],
         ) -> bool {
-            let (Ok(key), Ok(signature)) = (
-                VerifyingKey::from_sec1_bytes(public_key),
-                Signature::from_slice(signature),
-            ) else {
+            let Ok(signature) = Signature::from_slice(signature) else {
+                return false;
+            };
+            let Ok(key) = VerifyingKey::from_sec1_bytes(public_key) else {
                 return false;
             };
             signature::hazmat::PrehashVerifier::verify_prehash(&key, digest, &signature).is_ok()
@@ -405,7 +536,7 @@ macro_rules! curve_api {
         }
         impl signature::hazmat::PrehashVerifier<Signature> for VerifyingKey {
             fn verify_prehash(&self, digest: &[u8], signature: &Signature) -> Result<(), Error> {
-                if digest.len() != DIGEST_BYTES {
+                if digest.is_empty() {
                     return Err(Error::new());
                 }
                 let r = Uint::from_be_bytes(&signature.0[..SECRET_KEY_BYTES]);

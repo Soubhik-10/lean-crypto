@@ -17,4 +17,6 @@ pub mod p384;
 pub mod p521;
 
 #[cfg(any(feature = "p384", feature = "p521"))]
+pub use api::DerSignature;
+#[cfg(any(feature = "p384", feature = "p521"))]
 pub use signature::{Error, rand_core};

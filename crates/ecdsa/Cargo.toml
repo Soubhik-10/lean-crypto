@@ -18,6 +18,8 @@ all-features = true
 workspace = true
 
 [dependencies]
+der = { version = "0.8", default-features = false, optional = true }
+rfc6979 = { version = "0.6", default-features = false, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 subtle = { version = "2.6", default-features = false, optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
@@ -33,8 +35,8 @@ p521_reference = { package = "p521", version = "0.14.1", default-features = fals
 
 [features]
 default = ["p384", "p521"]
-p384 = ["dep:sha2", "dep:subtle", "dep:zeroize", "dep:signature"]
-p521 = ["dep:sha2", "dep:subtle", "dep:zeroize", "dep:signature"]
+p384 = ["dep:der", "dep:rfc6979", "dep:sha2", "dep:subtle", "dep:zeroize", "dep:signature"]
+p521 = ["dep:der", "dep:rfc6979", "dep:sha2", "dep:subtle", "dep:zeroize", "dep:signature"]
 
 [[bench]]
 name = "operations"

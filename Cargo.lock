@@ -529,11 +529,13 @@ dependencies = [
 name = "lean-ecdsa"
 version = "0.1.0"
 dependencies = [
+ "der",
  "hex-literal",
  "num-bigint",
  "p384",
  "p521",
  "rand_chacha",
+ "rfc6979",
  "sha2",
  "signature",
  "subtle",

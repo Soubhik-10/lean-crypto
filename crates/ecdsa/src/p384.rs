@@ -21,4 +21,4 @@ pub(crate) const CURVE: Curve<6> = Curve {
     bytes: SECRET_KEY_BYTES,
 };
 
-crate::api::curve_api!(6, sha2::Sha384);
+crate::api::curve_api!(6, sha2::Sha384, rfc6979::bigint::U384, 48);

@@ -56,6 +56,7 @@ macro_rules! measure {
                 .to_sec1_point(false)
                 .as_bytes()
         );
+        let compressed = key.verifying_key().to_sec1_point(true);
         let message = b"ECDSA operation benchmark";
         let signature = curve::sign(&key, message, &mut rng).unwrap().to_bytes();
         let reference_signature: Signature = reference_key
@@ -108,6 +109,12 @@ macro_rules! measure {
                         .is_ok()
                 );
             },
+        );
+        compare(
+            stringify!($curve),
+            "compressed key parsing",
+            || curve::VerifyingKey::from_sec1_bytes(black_box(compressed.as_bytes())).unwrap(),
+            || VerifyingKey::from_sec1_bytes(black_box(compressed.as_bytes())).unwrap(),
         );
     }};
 }

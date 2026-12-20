@@ -7,7 +7,7 @@ use rand_chacha::{
     ChaCha20Rng,
     rand_core::{SeedableRng, TryCryptoRng, TryRng},
 };
-use signature::{RandomizedSigner, Verifier};
+use signature::{RandomizedSigner, Verifier, hazmat::RandomizedPrehashSigner};
 
 // A test-only stream for checking rejection sampling. Never use it for real keys.
 struct Candidates<const N: usize> {
@@ -80,20 +80,6 @@ macro_rules! check_curve {
         let sampled = curve::key_gen(&mut candidates);
         assert_eq!(sampled.to_bytes(), one);
         assert_eq!(candidates.used, 3);
-        candidates.used = 0;
-        let zero_digest = [0; curve::DIGEST_BYTES];
-        let nonce_one = curve::sign_prehash(&sampled, &zero_digest, &mut candidates)
-            .unwrap()
-            .to_bytes();
-        assert_eq!(candidates.used, 3);
-        let generator = sampled.verifying_key().to_sec1_point(false);
-        assert_eq!(&nonce_one[..width], &generator.as_bytes()[1..1 + width]);
-        assert_eq!(&nonce_one[width..], &nonce_one[..width]);
-        assert!(curve::verify_prehash(
-            generator.as_bytes(),
-            &zero_digest,
-            &nonce_one
-        ));
         let mut nonsquare = vec![0; width + 1];
         nonsquare[0] = 2;
         let rejected_x = (0..32u8).find(|x| {
@@ -108,6 +94,22 @@ macro_rules! check_curve {
             nonsquare[0] = prefix;
             assert!(curve::VerifyingKey::from_sec1_bytes(&nonsquare).is_err());
         }
+        for invalid in [
+            &[0; curve::SECRET_KEY_BYTES][..],
+            order.as_slice(),
+            &[0xff; curve::SECRET_KEY_BYTES][..],
+            &one[1..],
+        ] {
+            assert!(curve::SigningKey::from_slice(invalid).is_err());
+        }
+        let prehash = [0xa5; 96];
+        let reference = ReferenceKey::from_slice(&one).unwrap();
+        let mut reference_rng = rng.clone();
+        let signed = sampled.sign_prehash_with_rng(&mut rng, &prehash).unwrap();
+        let expected: ReferenceSignature = reference
+            .sign_prehash_with_rng(&mut reference_rng, &prehash)
+            .unwrap();
+        assert_eq!(signed.to_bytes().as_slice(), expected.to_bytes().as_slice());
         let random = curve::key_gen(&mut rng).to_bytes();
         let cases = [
             one.to_vec(),
@@ -135,7 +137,16 @@ macro_rules! check_curve {
                 compressed.as_bytes(),
                 reference.verifying_key().to_sec1_point(true).as_bytes()
             );
-            let signed = curve::sign(&key, message, &mut rng).unwrap().to_bytes();
+            let mut reference_rng = rng.clone();
+            let signed = key.try_sign_with_rng(&mut rng, message).unwrap();
+            let expected: ReferenceSignature = reference
+                .try_sign_with_rng(&mut reference_rng, message)
+                .unwrap();
+            assert_eq!(signed.to_bytes().as_slice(), expected.to_bytes().as_slice());
+            let der = signed.to_der();
+            assert_eq!(der.as_bytes(), expected.to_der().as_bytes());
+            assert_eq!(curve::Signature::from_der(der.as_bytes()).unwrap(), signed);
+            let signed = signed.to_bytes();
             reference
                 .verifying_key()
                 .verify(message, &ReferenceSignature::from_slice(&signed).unwrap())
@@ -173,7 +184,6 @@ macro_rules! check_curve {
                 order.as_slice(),
                 &[0xff; curve::SECRET_KEY_BYTES][..],
             ] {
-                assert!(curve::SigningKey::from_slice(scalar).is_err());
                 for half in [0, width] {
                     let mut malformed = signed;
                     malformed[half..half + width].copy_from_slice(scalar);
@@ -181,7 +191,6 @@ macro_rules! check_curve {
                     assert!(!curve::verify(public.as_bytes(), message, &malformed));
                 }
             }
-            assert!(curve::SigningKey::from_slice(&secret[1..]).is_err());
             for coordinate in [1, 1 + width] {
                 let mut malformed = public.as_bytes().to_vec();
                 malformed[coordinate..coordinate + width].copy_from_slice(&prime);

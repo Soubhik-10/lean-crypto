@@ -1,4 +1,4 @@
-//! Fixed-width Montgomery arithmetic for the two curve fields and scalar orders.
+//! Fixed-width arithmetic for the two curve fields and scalar orders.
 //!
 //! Limbs are little-endian. Runtime arithmetic uses fixed loop bounds and
 //! conditional selection; it does not divide by a secret or index by its bits.
@@ -39,8 +39,31 @@ impl<const N: usize> Uint<N> {
     }
 
     /// Reads a bit at a public index.
-    pub(crate) fn bit(self, index: usize) -> Choice {
-        Choice::from(((self.0[index / 64] >> (index % 64)) & 1) as u8)
+    pub(crate) const fn bit(&self, index: usize) -> u8 {
+        ((self.0[index / 64] >> (index % 64)) & 1) as u8
+    }
+
+    /// Reads a window at a public bit offset. The caller supplies a small width.
+    pub(crate) const fn window(&self, start: usize, width: usize) -> u8 {
+        let limb = start / 64;
+        let shift = start % 64;
+        let mut value = self.0[limb] >> shift;
+        if shift + width > 64 && limb + 1 < N {
+            value |= self.0[limb + 1] << (64 - shift);
+        }
+        (value & ((1 << width) - 1)) as u8
+    }
+
+    /// Ends up to four bits below a known set bit, selecting an odd public digit.
+    pub(crate) fn odd_window(&self, top: usize) -> (usize, usize) {
+        let mut bottom = top.saturating_sub(3);
+        while self.bit(bottom) == 0 {
+            bottom += 1;
+        }
+        (
+            bottom,
+            usize::from(self.window(bottom, top - bottom + 1) / 2),
+        )
     }
 
     pub(crate) fn ct_eq(&self, other: &Self) -> Choice {
@@ -51,7 +74,7 @@ impl<const N: usize> Uint<N> {
         Choice::from(self.sub_with_borrow(*other).1 as u8)
     }
 
-    fn add_with_carry(self, other: Self) -> (Self, u64) {
+    pub(crate) fn add_with_carry(self, other: Self) -> (Self, u64) {
         let mut out = [0; N];
         let mut carry = 0u128;
         for (i, word) in out.iter_mut().enumerate() {
@@ -111,6 +134,7 @@ pub(crate) struct Modulus<const N: usize> {
     low_inverse: u64,
     /// `2^(128*N) mod modulus` in the canonical representation.
     radix_squared: Uint<N>,
+    mersenne: bool,
 }
 
 impl<const N: usize> Modulus<N> {
@@ -158,10 +182,11 @@ impl<const N: usize> Modulus<N> {
             modulus,
             low_inverse: inverse.wrapping_neg(),
             radix_squared,
+            mersenne: false,
         }
     }
 
-    /// Adds reduced operands in either the canonical or Montgomery domain.
+    /// Adds operands whose sum is less than twice the modulus.
     pub(crate) fn add(&self, a: Uint<N>, b: Uint<N>) -> Uint<N> {
         let (sum, carry) = a.add_with_carry(b);
         let (reduced, borrow) = sum.sub_with_borrow(self.modulus);
@@ -176,7 +201,9 @@ impl<const N: usize> Modulus<N> {
         Uint::conditional_select(&difference, &restored, Choice::from(borrow as u8))
     }
 
-    /// Computes `a * b * R^-1 mod modulus`, where `R = 2^(64*N)`.
+    /// Multiplies residues in the field's representation.
+    ///
+    /// Computes `a * b * R^-1 mod modulus` for Montgomery residues.
     ///
     /// Reduced operands give a result below the modulus. Conversion may also
     /// supply one unreduced operand: its product must still be below `R*m`.
@@ -193,6 +220,12 @@ impl<const N: usize> Modulus<N> {
             }
             product[i + N] = carry as u64;
         }
+        if self.mersenne {
+            let result = self.reduce_mersenne(&product);
+            product.zeroize();
+            return result;
+        }
+
         for i in 0..N {
             let factor = product[i].wrapping_mul(self.low_inverse);
             let mut carry = 0u128;
@@ -224,28 +257,112 @@ impl<const N: usize> Modulus<N> {
         result
     }
 
-    pub(crate) fn square(&self, a: Uint<N>) -> Uint<N> {
-        self.mul(a, a)
+    fn reduce_mersenne(&self, product: &[u64; 20]) -> Uint<N> {
+        // For p = 2^521 - 1, 2^521 is one modulo p. The high and low
+        // halves of a product of two reduced values sum to less than 2p.
+        let mut low = Uint::ZERO;
+        low.0.copy_from_slice(&product[..N]);
+        low.0[N - 1] &= 0x1ff;
+        let high = Uint(core::array::from_fn(|i| {
+            (product[i + N - 1] >> 9) | (product[i + N] << 55)
+        }));
+        self.add(low, high)
     }
 
-    /// Converts any `N`-limb integer to a reduced Montgomery residue.
+    pub(crate) fn square(&self, a: Uint<N>) -> Uint<N> {
+        if !self.mersenne {
+            return self.mul(a, a);
+        }
+
+        let mut product = [0u64; 20];
+        // Accumulate each off-diagonal product once, then double the cross terms.
+        for i in 0..N {
+            let mut carry = 0u128;
+            for j in i + 1..N {
+                let word =
+                    u128::from(a.0[i]) * u128::from(a.0[j]) + u128::from(product[i + j]) + carry;
+                product[i + j] = word as u64;
+                carry = word >> 64;
+            }
+            product[i + N] = carry as u64;
+        }
+        let mut carry = 0;
+        for word in &mut product[..2 * N] {
+            let high = *word >> 63;
+            *word = (*word << 1) | carry;
+            carry = high;
+        }
+
+        let mut carry = 0u128;
+        for (i, limb) in a.0.iter().enumerate() {
+            let square = u128::from(*limb) * u128::from(*limb);
+            let low = u128::from(square as u64) + u128::from(product[2 * i]) + carry;
+            let high = (square >> 64) + u128::from(product[2 * i + 1]) + (low >> 64);
+            product[2 * i] = low as u64;
+            product[2 * i + 1] = high as u64;
+            carry = high >> 64;
+        }
+        let result = self.reduce_mersenne(&product);
+        product.zeroize();
+        result
+    }
+
+    /// Converts any `N`-limb integer to a reduced field residue.
     #[allow(clippy::wrong_self_convention, reason = "conversion uses this modulus")]
-    pub(crate) fn to_mont(&self, a: Uint<N>) -> Uint<N> {
+    pub(crate) fn to_mont(&self, mut a: Uint<N>) -> Uint<N> {
+        if self.mersenne {
+            let mut high = Uint::ZERO;
+            high.0[0] = a.0[N - 1] >> 9;
+            a.0[N - 1] &= 0x1ff;
+            return self.add(a, high);
+        }
         self.mul(a, self.radix_squared)
     }
 
     #[allow(clippy::wrong_self_convention, reason = "conversion uses this modulus")]
     pub(crate) fn from_mont(&self, a: Uint<N>) -> Uint<N> {
-        self.mul(a, Uint::ONE)
+        if self.mersenne {
+            a
+        } else {
+            self.mul(a, Uint::ONE)
+        }
     }
 
-    /// Raises a Montgomery residue to an exponent in a fixed-width loop.
-    pub(crate) fn pow(&self, a: Uint<N>, exponent: Uint<N>) -> Uint<N> {
-        let mut result = self.to_mont(Uint::ONE);
-        for i in (0..N * 64).rev() {
-            let squared = self.square(result);
-            let multiplied = self.mul(squared, a);
-            result = Uint::conditional_select(&squared, &multiplied, exponent.bit(i));
+    /// Exponentiates with a public exponent and a potentially secret base.
+    pub(crate) fn pow_public(&self, a: Uint<N>, exponent: Uint<N>) -> Uint<N> {
+        let Some((limb, word)) = exponent
+            .0
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, word)| **word != 0)
+        else {
+            return self.to_mont(Uint::ONE);
+        };
+        let top_bit = limb * 64 + (63 - word.leading_zeros() as usize);
+        if exponent.0.iter().map(|word| word.count_ones()).sum::<u32>() == 1 {
+            // In particular, P-521 square roots use the exponent 2^519.
+            return (0..top_bit).fold(a, |value, _| self.square(value));
+        }
+
+        let mut powers = [self.to_mont(Uint::ONE); 16];
+        powers[1] = a;
+        for digit in 2..powers.len() {
+            powers[digit] = self.mul(powers[digit - 1], a);
+        }
+        let top_window = top_bit / 4;
+        let mut result = powers[usize::from(exponent.window(top_window * 4, 4))];
+        for index in (0..top_window).rev() {
+            for _ in 0..4 {
+                result = self.square(result);
+            }
+            let digit = usize::from(exponent.window(index * 4, 4));
+            if digit != 0 {
+                result = self.mul(result, powers[digit]);
+            }
+        }
+        for power in &mut powers {
+            power.zeroize();
         }
         result
     }
@@ -255,7 +372,26 @@ impl<const N: usize> Modulus<N> {
         let mut two = [0; N];
         two[0] = 2;
         let exponent = self.modulus.sub_with_borrow(Uint(two)).0;
-        self.pow(a, exponent)
+        self.pow_public(a, exponent)
+    }
+}
+
+#[cfg(any(feature = "p521", test))]
+impl Modulus<9> {
+    /// P-521 field coordinates use canonical residues and Mersenne reduction.
+    pub(crate) const fn p521_field(modulus: Uint<9>) -> Self {
+        let mut limb = 0;
+        while limb < 8 {
+            assert!(modulus.0[limb] == u64::MAX);
+            limb += 1;
+        }
+        assert!(modulus.0[8] == 0x1ff);
+        Self {
+            modulus,
+            low_inverse: 0,
+            radix_squared: Uint::ONE,
+            mersenne: true,
+        }
     }
 }
 
@@ -282,14 +418,16 @@ mod tests {
         *seed
     }
 
-    fn differential<const N: usize>(modulus: Uint<N>, seed: &mut u64) {
-        let field = Modulus::new(modulus);
+    fn differential<const N: usize>(field: Modulus<N>, seed: &mut u64) {
+        let modulus = field.modulus;
         let m = big(modulus);
         let one = BigUint::from(1u8);
         let radix = &one << (N * 64);
         let expected_radix_squared = (&radix * &radix) % &m;
-        assert_eq!(big(field.radix_squared), expected_radix_squared);
-        assert_eq!(modulus.0[0].wrapping_mul(field.low_inverse), u64::MAX);
+        if !field.mersenne {
+            assert_eq!(big(field.radix_squared), expected_radix_squared);
+            assert_eq!(modulus.0[0].wrapping_mul(field.low_inverse), u64::MAX);
+        }
         let boundary = [
             BigUint::from(0u8),
             one.clone(),
@@ -335,34 +473,34 @@ mod tests {
     }
 
     #[test]
-    fn montgomery_matches_independent_integer_arithmetic_at_curve_widths() {
+    fn modular_arithmetic_matches_independent_integers_at_curve_widths() {
         let mut seed = 0xd7a5_f1e3_492c_68b0;
         // P-384 field and scalar order.
         differential(
-            Uint([
+            Modulus::new(Uint([
                 0x0000_0000_ffff_ffff,
                 0xffff_ffff_0000_0000,
                 0xffff_ffff_ffff_fffe,
                 u64::MAX,
                 u64::MAX,
                 u64::MAX,
-            ]),
+            ])),
             &mut seed,
         );
         differential(
-            Uint([
+            Modulus::new(Uint([
                 0xecec_196a_ccc5_2973,
                 0x581a_0db2_48b0_a77a,
                 0xc763_4d81_f437_2ddf,
                 u64::MAX,
                 u64::MAX,
                 u64::MAX,
-            ]),
+            ])),
             &mut seed,
         );
         // P-521 uses nine limbs, including 55 unused high bits.
         differential(
-            Uint([
+            Modulus::p521_field(Uint([
                 u64::MAX,
                 u64::MAX,
                 u64::MAX,
@@ -372,11 +510,11 @@ mod tests {
                 u64::MAX,
                 u64::MAX,
                 0x1ff,
-            ]),
+            ])),
             &mut seed,
         );
         differential(
-            Uint([
+            Modulus::new(Uint([
                 0xbb6f_b71e_9138_6409,
                 0x3bb5_c9b8_899c_47ae,
                 0x7fcc_0148_f709_a5d0,
@@ -386,7 +524,7 @@ mod tests {
                 u64::MAX,
                 u64::MAX,
                 0x1ff,
-            ]),
+            ])),
             &mut seed,
         );
     }
@@ -395,7 +533,7 @@ mod tests {
     fn carries_borrows_and_short_encodings_preserve_every_bit() {
         let mut seed = 0x8157_6a3c_fed2_9840;
         for m in [3, 17, 0x8000_0000_0000_0001, 0xffff_ffff_ffff_ffc5] {
-            differential(Uint([m]), &mut seed);
+            differential(Modulus::new(Uint([m])), &mut seed);
         }
         let bytes = [0xa5; 66];
         let number = Uint::<9>::from_be_bytes(&bytes);
@@ -403,7 +541,7 @@ mod tests {
         number.write_be_bytes(&mut output);
         assert_eq!(output, bytes);
         for i in 0..528 {
-            assert_eq!(number.bit(i).unwrap_u8(), (0xa5 >> (i % 8)) & 1);
+            assert_eq!(number.bit(i), (0xa5 >> (i % 8)) & 1);
         }
         assert_eq!(
             Uint::conditional_select(&Uint::<9>::ZERO, &number, 0u8.into()),

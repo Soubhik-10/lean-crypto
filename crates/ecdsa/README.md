@@ -21,18 +21,20 @@ verification functions reject malformed and out-of-range encodings and accept
 both valid values of `s`. Protocols requiring low-s must apply that rule separately.
 
 Supply a cryptographic random generator for key generation and each signing
-operation. Private scalars and signing nonces are sampled by rejection from
-the curve's scalar range. No operating-system random source is enabled by this
-crate. Keep signing keys secret.
+operation. Key generation samples private scalars by rejection. Signing mixes
+caller entropy with the private scalar and message digest using RFC 6979.
+No operating-system random source is enabled by this crate. Keep signing keys secret.
 
-The implementation owns field/scalar Montgomery arithmetic, Jacobian point
-operations, scalar multiplication, SEC1 codecs and ECDSA. SHA-2, RNG traits,
-constant-time selection and zeroization are supporting dependencies. Full curve
-crates are test and benchmark references only. The new arithmetic has not been
-formally verified or independently audited.
+The crate implements field and scalar arithmetic, Jacobian point operations,
+scalar multiplication, SEC1 codecs, and ECDSA. It uses Montgomery reduction
+for the scalar orders and P-384 field, and Mersenne reduction for the P-521
+field. SHA-2, RFC 6979, DER, RNG traits, constant-time selection, and zeroization
+are supporting dependencies. Full curve crates are test and benchmark
+references only. The new arithmetic has not been formally verified or
+independently audited.
 
 Domain parameters come from [NIST SP 800-186, sections 3.2.1.4–5](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf).
-Signing, verification and rejection sampling follow [FIPS 186-5](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf).
+The ECDSA operations follow [FIPS 186-5](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf).
 
 ```rust
 # #[cfg(feature = "p384")]
@@ -53,14 +55,17 @@ fn round_trip(rng: &mut impl lean_ecdsa::rand_core::CryptoRng)
 remain the caller's responsibility.
 
 Run the tests with `cargo test -p lean-ecdsa --release --all-features`.
-Key and signature types are defined here. RNG traits come from `rand_core`
-0.10, re-exported as `lean_ecdsa::rand_core`.
+The crate defines its key and signature types. The signing keys implement
+`signature::RandomizedSigner` and `signature::hazmat::RandomizedPrehashSigner`.
+Use `Signature::to_der` and `Signature::from_der` to convert to and from DER.
+The free verification functions take raw `r || s` signatures. RNG traits come
+from `rand_core` 0.10, re-exported as `lean_ecdsa::rand_core`.
 
 The operation benchmark compares the in-house implementation with RustCrypto
-using the same private key and messages. Verification includes SEC1 key parsing,
-raw signature parsing and message hashing on both paths. Backend order alternates
-between batches. Cross-verification is checked before collecting samples;
-nonce generation differs, so signatures need not have identical bytes.
+using the same private key and messages. Verification includes uncompressed
+SEC1 parsing, raw signature parsing and message hashing on both paths. The
+compressed-key case measures SEC1 parsing alone. Backend order alternates
+between batches, and the benchmark checks cross-verification before timing.
 
 The workspace provides three benchmark profiles. Each uses optimization level
 3 and one codegen unit; only link-time optimization changes.
@@ -81,7 +86,26 @@ cargo bench -p lean-ecdsa --bench operations --all-features --locked --profile b
 
 Use the same `RUSTFLAGS` for every implementation and profile. CPU-specific
 builds can set `RUSTFLAGS="-C target-cpu=native"`; profile names do not select a
-CPU. There are no comparison results for the in-house implementation yet.
+CPU.
+
+### Local comparison
+
+Rust 1.97.1 on x86-64 WSL, pinned to logical CPU 0 on an Intel Core i5-1340P.
+Each cell is `lean-ecdsa / RustCrypto` in microseconds per operation, the median
+of seven alternating batches of 32 operations. The pre-fix column uses commit
+`0eaeeed` with the same benchmark harness. The RustCrypto references are
+P-384 0.14.0 and P-521 0.14.1. These are host measurements.
+
+| Curve | Operation | Pre-fix Thin LTO | Thin LTO | No LTO | Fat LTO |
+| --- | --- | ---: | ---: | ---: | ---: |
+| P-384 | key generation | 1065.3 / 579.6 | 860.5 / 805.0 | 671.5 / 624.7 | 793.2 / 846.7 |
+| P-384 | signing | 1042.1 / 512.6 | 733.9 / 701.1 | 705.8 / 625.9 | 902.7 / 857.9 |
+| P-384 | verification | 2166.5 / 580.2 | 484.5 / 609.6 | 572.8 / 606.7 | 775.2 / 908.0 |
+| P-384 | compressed key parsing | 57.5 / 28.2 | 29.9 / 24.5 | 36.6 / 29.0 | 45.1 / 36.1 |
+| P-521 | key generation | 2964.8 / 688.9 | 1047.6 / 710.5 | 1028.8 / 778.0 | 1248.8 / 933.4 |
+| P-521 | signing | 2981.1 / 703.3 | 1136.7 / 814.3 | 1176.4 / 836.5 | 1526.6 / 925.9 |
+| P-521 | verification | 6263.9 / 775.4 | 894.2 / 1029.7 | 1076.6 / 797.5 | 1401.1 / 1139.0 |
+| P-521 | compressed key parsing | 216.8 / 29.7 | 58.8 / 32.1 | 30.0 / 17.8 | 39.8 / 23.4 |
 
 Historical wrapper measurements with P-384 0.13.1 and P-521 0.13.3 on an AMD Ryzen 9
 8940HX with Rust 1.97.1, Thin LTO and one

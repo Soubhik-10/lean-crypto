@@ -12,7 +12,7 @@ pub const PUBLIC_KEY_BYTES: usize = 133;
 pub const SIGNATURE_BYTES: usize = 132;
 
 pub(crate) const CURVE: Curve<9> = Curve {
-    field: Modulus::new(params::FIELD_PRIME),
+    field: Modulus::p521_field(params::FIELD_PRIME),
     order: Modulus::new(params::SCALAR_ORDER),
     b: params::CURVE_B,
     gx: params::GENERATOR_X,
@@ -21,4 +21,4 @@ pub(crate) const CURVE: Curve<9> = Curve {
     bytes: SECRET_KEY_BYTES,
 };
 
-crate::api::curve_api!(9, sha2::Sha512);
+crate::api::curve_api!(9, sha2::Sha512, rfc6979::bigint::U576, 72);
