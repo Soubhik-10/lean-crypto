@@ -73,5 +73,5 @@ macro_rules! previous_parameter_set {
 }
 
 parameter_set!(Shake128s, U16, U64, U32, U7856, SHAKE128S);
-previous_parameter_set!(Shake256s, U32, U128, U64, U29792);
+parameter_set!(Shake256s, U32, U128, U64, U29792, SHAKE256S);
 previous_parameter_set!(Shake256f, U32, U128, U64, U49856);
