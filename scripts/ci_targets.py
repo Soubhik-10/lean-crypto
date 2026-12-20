@@ -18,7 +18,6 @@ GATES = ("quality", "core", "adapters", "rust", "public_types", "library_proofs"
          "sphincs_source", "verifier_proofs", "security", "aggregate_fuzz",
          "benchmark_checks", "benchmarks", "dsa_benchmarks", "ecdsa_benchmarks")
 WORKFLOWS = {
-    "rust.yml": {"quality", "rust"},
     "formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
     "sphincs-source.yml": {"sphincs_source"},
     "security-tests.yml": {"security"},
@@ -223,14 +222,11 @@ def select(paths, before, after, force=False):
             tested.update(affected)
             production.update(lock_affected(before, after, True))
             plan.gates.add("quality")
-        elif path in {"Cargo.toml", ".github/workflows/ci-changes.yml", "scripts/ci_targets.py",
-                      "scripts/test_ci_targets.py"}:
+        elif path in {"Cargo.toml", ".github/workflows/ci-changes.yml", ".github/workflows/rust.yml",
+                      "scripts/ci_targets.py", "scripts/test_ci_targets.py"}:
             plan.full("Workspace or CI routing changed", after)
         elif path.startswith(".github/workflows/") and path.rsplit("/", 1)[-1] in WORKFLOWS:
-            gates = WORKFLOWS[path.rsplit("/", 1)[-1]]
-            plan.gates.update(gates)
-            if "rust" in gates:
-                plan.packages.update(after.packages)
+            plan.gates.update(WORKFLOWS[path.rsplit("/", 1)[-1]])
         elif path in {"deny.toml", "rustfmt.toml"}:
             plan.gates.add("quality")
         elif path == "clippy.toml":

@@ -1,21 +1,14 @@
 name: Benchmark adapter checks
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    uses: ./.github/workflows/ci-changes.yml
-
   adapter:
-    needs: changes
-    if: needs.changes.outputs.benchmark_checks == 'true'
     name: Adapter (${{ matrix.cpu }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20

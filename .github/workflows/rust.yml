@@ -1,7 +1,8 @@
-name: Rust
+name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
   workflow_dispatch:
@@ -12,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-${{ github.ref }}
+  # The ref changes on merge. Use the PR number to supersede its run without touching main.
+  group: ci-${{ github.event_name }}-${{ (github.event.action != 'closed' || github.event.pull_request.merged) && github.event.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -26,7 +28,58 @@ defaults:
 
 jobs:
   changes:
+    if: github.event.action != 'closed'
     uses: ./.github/workflows/ci-changes.yml
+
+  # Manual and scheduled runs here cover Rust. Each other suite keeps its own triggers.
+  formal:
+    needs: changes
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'push') &&
+      (needs.changes.outputs.library_proofs == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-crypto') ||
+       needs.changes.outputs.sphincs_proofs == 'true' || needs.changes.outputs.verifier_proofs == 'true')
+    uses: ./.github/workflows/formal.yml
+    with:
+      library_proofs: ${{ needs.changes.outputs.library_proofs == 'true' }}
+      dsa_proofs: ${{ needs.changes.outputs.library_proofs == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-crypto') }}
+      sphincs_proofs: ${{ needs.changes.outputs.sphincs_proofs == 'true' }}
+      verifier_proofs: ${{ needs.changes.outputs.verifier_proofs == 'true' }}
+
+  sphincs-source:
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.sphincs_source == 'true'
+    uses: ./.github/workflows/sphincs-source.yml
+
+  security:
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.security == 'true'
+    uses: ./.github/workflows/security-tests.yml
+
+  aggregate-fuzz:
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.aggregate_fuzz == 'true'
+    uses: ./.github/workflows/aggregate-fuzz.yml
+
+  benchmark-tests:
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.benchmark_checks == 'true'
+    uses: ./.github/workflows/benchmark-tests.yml
+
+  codspeed:
+    needs: changes
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'push') &&
+      (needs.changes.outputs.benchmarks == 'true' || needs.changes.outputs.dsa_benchmarks == 'true' ||
+       needs.changes.outputs.ecdsa_benchmarks == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-keccak'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/codspeed.yml
+    with:
+      benchmarks: ${{ needs.changes.outputs.benchmarks == 'true' }}
+      keccak_benchmarks: ${{ contains(needs.changes.outputs.adapter_packages, 'lean-keccak') }}
+      dsa_benchmarks: ${{ needs.changes.outputs.dsa_benchmarks == 'true' }}
+      ecdsa_benchmarks: ${{ needs.changes.outputs.ecdsa_benchmarks == 'true' }}
 
   quality:
     needs: changes
@@ -224,7 +277,7 @@ jobs:
   status:
     name: Rust CI
     needs: [changes, quality, test, adapters, portability, no-std, msrv]
-    if: always()
+    if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
