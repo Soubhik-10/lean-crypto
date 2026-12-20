@@ -82,3 +82,15 @@ controls. CI tracks SSE2 and AVX2 in separate RustCrypto/assembly namespaces
 and checks the intended compiler target. Its simulated regression estimates
 are separate from the elapsed-time measurements above. A comparison with a
 base revision using older scheme parameters also includes the parameter change.
+
+The `codspeed_dsa` target tracks key generation, deterministic signing and
+verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses a
+fixed 32-byte message, an empty context and a prepared verification key.
+ML-DSA expands a fixed seed. SLH-DSA draws seeds from a seeded ChaCha20 RNG.
+CI runs this suite once on the x86-64 baseline.
+
+```sh
+cd benchmarks/evm2
+cargo codspeed build --locked --measurement-mode simulation -p lean-dsa-bench --bench codspeed_dsa
+cargo codspeed run -p lean-dsa-bench
+```

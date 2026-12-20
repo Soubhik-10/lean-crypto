@@ -49,7 +49,7 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(family=family):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
-                expected = {"quality", "rust", "adapters"}
+                expected = {"quality", "rust", "adapters", "dsa_benchmarks"}
                 if family == "ml-dsa":
                     expected.add("library_proofs")
                 self.assertEqual(plan.gates, expected)
@@ -70,6 +70,17 @@ class SelectionTests(unittest.TestCase):
         plan = self.plan("crates/crypto/src/sphincs.rs")
         self.assertEqual(plan.packages, {"lean-crypto"})
         self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+        for path in ("src/dsa.rs", "src/lib.rs", "src/traits.rs", "Cargo.toml"):
+            self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
+
+    def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
+        for path in ("codspeed_dsa.rs", "Cargo.toml"):
+            self.assertEqual(self.plan(f"benchmarks/evm2/dsa/{path}").gates, {"quality", "dsa_benchmarks"})
+        for path in ("benchmarks/evm2/codspeed.rs", "crates/sphincs/src/lib.rs",
+                     "crates/ml-dsa/tests/vector.rs", "crates/slh-dsa/README.md"):
+            self.assertNotIn("dsa_benchmarks", self.plan(path).gates)
+        for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
+            self.assertTrue({"benchmarks", "dsa_benchmarks"} <= self.plan(path).gates)
 
     def test_sphincs_source_includes_all_consumers_and_its_proofs(self):
         plan = self.plan("crates/sphincs/src/params.rs")
@@ -147,6 +158,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(lock_affected(before, after), {"lean-ml-dsa", "lean-crypto"})
         plan = select(["Cargo.lock"], before, after)
         self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
+        self.assertIn("dsa_benchmarks", plan.gates)
         self.assertFalse({"core", "sphincs_source", "sphincs_proofs", "verifier_proofs"} & plan.gates)
 
     def test_library_and_dev_only_lock_updates_have_different_proof_scope(self):
