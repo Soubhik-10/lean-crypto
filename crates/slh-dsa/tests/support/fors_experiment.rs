@@ -15,7 +15,11 @@ use zeroize::{Zeroize, Zeroizing};
 #[allow(dead_code, reason = "Reuse the permutation with SHAKE256 framing")]
 mod batch;
 
-use batch::{WIDTH, Word};
+use batch::WIDTH;
+#[cfg(not(target_feature = "avx2"))]
+use wide::u64x2 as Word;
+#[cfg(target_feature = "avx2")]
+use wide::u64x4 as Word;
 
 std::thread_local! {
     static BATCHED: Cell<bool> = const { Cell::new(false) };
