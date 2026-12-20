@@ -1,0 +1,378 @@
+//! Jacobian arithmetic for the two short-Weierstrass curves with `a = -3`.
+
+use crate::arithmetic::{Modulus, Uint};
+use subtle::{Choice, ConditionallySelectable};
+use zeroize::Zeroize;
+
+/// Curve parameters; coordinates in the parameter table are canonical integers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Curve<const N: usize> {
+    pub(crate) field: Modulus<N>,
+    pub(crate) order: Modulus<N>,
+    pub(crate) b: Uint<N>,
+    pub(crate) gx: Uint<N>,
+    pub(crate) gy: Uint<N>,
+    pub(crate) bits: usize,
+    pub(crate) bytes: usize,
+}
+
+/// `x / z², y / z³`, with coordinates in the field representation. Every `z = 0` is infinity.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Point<const N: usize> {
+    x: Uint<N>,
+    y: Uint<N>,
+    z: Uint<N>,
+}
+
+impl<const N: usize> ConditionallySelectable for Point<N> {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self {
+            x: Uint::conditional_select(&a.x, &b.x, choice),
+            y: Uint::conditional_select(&a.y, &b.y, choice),
+            z: Uint::conditional_select(&a.z, &b.z, choice),
+        }
+    }
+}
+
+impl<const N: usize> Zeroize for Point<N> {
+    fn zeroize(&mut self) {
+        self.x.0.zeroize();
+        self.y.0.zeroize();
+        self.z.0.zeroize();
+    }
+}
+
+impl<const N: usize> Curve<N> {
+    pub(crate) fn generator(&self) -> Point<N> {
+        Point {
+            x: self.field.to_mont(self.gx),
+            y: self.field.to_mont(self.gy),
+            z: self.field.to_mont(Uint::ONE),
+        }
+    }
+
+    /// Decode public affine coordinates, requiring canonical encodings and curve membership.
+    pub(crate) fn point_from_affine(&self, x: Uint<N>, y: Uint<N>) -> Option<Point<N>> {
+        let f = &self.field;
+        if !bool::from(x.ct_lt(&f.modulus) & y.ct_lt(&f.modulus)) {
+            return None;
+        }
+        let x = f.to_mont(x);
+        let y = f.to_mont(y);
+        let three_x = f.add(f.add(x, x), x);
+        let rhs = f.add(f.sub(f.mul(f.square(x), x), three_x), f.to_mont(self.b));
+        if !bool::from(f.square(y).ct_eq(&rhs)) {
+            return None;
+        }
+        Some(Point {
+            x,
+            y,
+            z: f.to_mont(Uint::ONE),
+        })
+    }
+}
+
+impl<const N: usize> Point<N> {
+    pub(crate) const fn identity() -> Self {
+        Self {
+            x: Uint::ZERO,
+            y: Uint::ZERO,
+            z: Uint::ZERO,
+        }
+    }
+
+    /// EFD `dbl-2001-b` for `a = -3`, including infinity and points with `y = 0`.
+    /// <https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b>
+    pub(crate) fn double(&self, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
+        let delta = f.square(self.z);
+        let gamma = f.square(self.y);
+        let beta = f.mul(self.x, gamma);
+        let product = f.mul(f.sub(self.x, delta), f.add(self.x, delta));
+        let alpha = f.add(f.add(product, product), product);
+        let twice_beta = f.add(beta, beta);
+        let four_beta = f.add(twice_beta, twice_beta);
+        let eight_beta = f.add(four_beta, four_beta);
+        let x = f.sub(f.square(alpha), eight_beta);
+        let z = f.sub(f.sub(f.square(f.add(self.y, self.z)), gamma), delta);
+        let gamma_square = f.square(gamma);
+        let twice_gamma_square = f.add(gamma_square, gamma_square);
+        let four_gamma_square = f.add(twice_gamma_square, twice_gamma_square);
+        let eight_gamma_square = f.add(four_gamma_square, four_gamma_square);
+        let y = f.sub(f.mul(alpha, f.sub(four_beta, x)), eight_gamma_square);
+        let result = Self { x, y, z };
+        Self::conditional_select(&result, &Self::identity(), z.ct_eq(&Uint::ZERO))
+    }
+
+    /// EFD `add-1998-cmo-2` for distinct finite points.
+    /// <https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#addition-add-1998-cmo-2>
+    fn add_distinct(&self, other: &Self, curve: &Curve<N>) -> (Self, Choice, Choice) {
+        let f = &curve.field;
+        let z1_squared = f.square(self.z);
+        let z2_squared = f.square(other.z);
+        let u1 = f.mul(self.x, z2_squared);
+        let u2 = f.mul(other.x, z1_squared);
+        let s1 = f.mul(f.mul(self.y, other.z), z2_squared);
+        let s2 = f.mul(f.mul(other.y, self.z), z1_squared);
+        let h = f.sub(u2, u1);
+        let h_squared = f.square(h);
+        let h_cubed = f.mul(h, h_squared);
+        let r = f.sub(s2, s1);
+        let v = f.mul(u1, h_squared);
+        let x = f.sub(f.sub(f.square(r), h_cubed), f.add(v, v));
+        let y = f.sub(f.mul(r, f.sub(v, x)), f.mul(s1, h_cubed));
+        let z = f.mul(f.mul(self.z, other.z), h);
+
+        (Self { x, y, z }, h.ct_eq(&Uint::ZERO), r.ct_eq(&Uint::ZERO))
+    }
+
+    /// Handles exceptional cases with conditional selection for secret multiplication.
+    pub(crate) fn add(&self, other: &Self, curve: &Curve<N>) -> Self {
+        let (mut result, same_x, same_y) = self.add_distinct(other, curve);
+        // The generic formula does not cover equal inputs. Always calculate the
+        // double so neither that case nor the scalar's leading zeroes branch.
+        let doubled = self.double(curve);
+        result = Self::conditional_select(&result, &doubled, same_x & same_y);
+        result = Self::conditional_select(&result, &Self::identity(), same_x & !same_y);
+        result = Self::conditional_select(&result, other, self.z.ct_eq(&Uint::ZERO));
+        Self::conditional_select(&result, self, other.z.ct_eq(&Uint::ZERO))
+    }
+
+    /// Handles exceptional cases early when both points are public.
+    fn add_public(&self, other: &Self, curve: &Curve<N>) -> Self {
+        if self.z == Uint::ZERO {
+            return *other;
+        }
+        if other.z == Uint::ZERO {
+            return *self;
+        }
+        let (result, same_x, same_y) = self.add_distinct(other, curve);
+        if !bool::from(same_x) {
+            result
+        } else if bool::from(same_y) {
+            self.double(curve)
+        } else {
+            Self::identity()
+        }
+    }
+
+    /// Fixed-window multiplication. Scan the entire public table for each secret digit.
+    pub(crate) fn mul(&self, mut scalar: Uint<N>, curve: &Curve<N>) -> Self {
+        use subtle::ConstantTimeEq;
+
+        // A three-bit window keeps the projective table small on embedded targets.
+        let mut multiples = [Self::identity(); 8];
+        multiples[1] = *self;
+        for digit in 2..multiples.len() {
+            multiples[digit] = multiples[digit - 1].add(self, curve);
+        }
+
+        let mut result = Self::identity();
+        for index in (0..curve.bits.div_ceil(3)).rev() {
+            for _ in 0..3 {
+                let doubled = result.double(curve);
+                result.zeroize();
+                result = doubled;
+            }
+            let digit = scalar.window(index * 3, 3);
+            let mut selected = Self::identity();
+            for (index, multiple) in multiples.iter().enumerate() {
+                selected =
+                    Self::conditional_select(&selected, multiple, digit.ct_eq(&(index as u8)));
+            }
+            let sum = result.add(&selected, curve);
+            result.zeroize();
+            selected.zeroize();
+            result = sum;
+        }
+        scalar.zeroize();
+        result
+    }
+
+    fn odd_multiples(&self, curve: &Curve<N>) -> [Self; 8] {
+        let double = self.double(curve);
+        let mut multiples = [*self; 8];
+        for digit in 1..multiples.len() {
+            multiples[digit] = multiples[digit - 1].add_public(&double, curve);
+        }
+        multiples
+    }
+
+    /// Computes a sum of two scalar multiples with one doubling pass, on public inputs only.
+    pub(crate) fn mul_add_public(
+        &self,
+        a: Uint<N>,
+        other: &Self,
+        b: Uint<N>,
+        curve: &Curve<N>,
+    ) -> Self {
+        let tables = [self.odd_multiples(curve), other.odd_multiples(curve)];
+        let mut pending = [(curve.bits, 0); 2];
+        let mut result = Self::identity();
+        for bit in (0..curve.bits).rev() {
+            result = result.double(curve);
+            for (index, scalar) in [&a, &b].into_iter().enumerate() {
+                let next = &mut pending[index];
+                // Add the selected odd multiple when the low bit of its window is reached.
+                if bit < next.0 && scalar.bit(bit) != 0 {
+                    *next = scalar.odd_window(bit);
+                }
+                if bit == next.0 {
+                    result = result.add_public(&tables[index][next.1], curve);
+                }
+            }
+        }
+        result
+    }
+
+    /// Checks the public signature x-coordinate without converting out of projective space.
+    pub(crate) fn has_signature_x(&self, r: Uint<N>, curve: &Curve<N>) -> bool {
+        if self.z == Uint::ZERO {
+            return false;
+        }
+        // Each supported curve has p < 2n, so x mod n is r only for x = r or r + n.
+        let f = &curve.field;
+        let z_squared = f.square(self.z);
+        if self.x == f.mul(f.to_mont(r), z_squared) {
+            return true;
+        }
+        let (alternate, carry) = r.add_with_carry(curve.order.modulus);
+        carry == 0
+            && bool::from(alternate.ct_lt(&f.modulus))
+            && self.x == f.mul(f.to_mont(alternate), z_squared)
+    }
+
+    pub(crate) fn to_affine(self, curve: &Curve<N>) -> Option<(Uint<N>, Uint<N>)> {
+        let f = &curve.field;
+        // Perform the same inversion even for infinity. The Option exposes only
+        // whether the result is infinity, which callers must reject explicitly.
+        let inverse = f.invert(self.z);
+        let inverse_squared = f.square(inverse);
+        let x = f.from_mont(f.mul(self.x, inverse_squared));
+        let y = f.from_mont(f.mul(f.mul(self.y, inverse_squared), inverse));
+        if bool::from(self.z.ct_eq(&Uint::ZERO)) {
+            None
+        } else {
+            Some((x, y))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A small nonsingular a=-3 curve lets an independent affine implementation
+    // exhaust every point pair, including equal, inverse and y=0 inputs.
+    const TEST_CURVE: Curve<1> = Curve {
+        field: Modulus::new(Uint([97])),
+        order: Modulus::new(Uint([97])),
+        b: Uint([5]),
+        gx: Uint([1]),
+        gy: Uint([10]),
+        bits: 7,
+        bytes: 1,
+    };
+
+    fn residue(value: i64) -> i64 {
+        value.rem_euclid(97)
+    }
+
+    fn affine_add(p: Option<(i64, i64)>, q: Option<(i64, i64)>) -> Option<(i64, i64)> {
+        let (Some((px, py)), Some((qx, qy))) = (p, q) else {
+            return p.or(q);
+        };
+        if px == qx && residue(py + qy) == 0 {
+            return None;
+        }
+        let (numerator, denominator) = if p == q {
+            (residue(3 * px * px - 3), residue(2 * py))
+        } else {
+            (residue(qy - py), residue(qx - px))
+        };
+        let inverse = (1..97).find(|x| residue(denominator * x) == 1).unwrap();
+        let slope = residue(numerator * inverse);
+        let x = residue(slope * slope - px - qx);
+        Some((x, residue(slope * (px - x) - py)))
+    }
+
+    fn point(p: Option<(i64, i64)>) -> Point<1> {
+        p.map_or_else(Point::identity, |(x, y)| {
+            TEST_CURVE
+                .point_from_affine(Uint([x as u64]), Uint([y as u64]))
+                .unwrap()
+        })
+    }
+
+    fn affine(p: Point<1>) -> Option<(i64, i64)> {
+        p.to_affine(&TEST_CURVE)
+            .map(|(x, y)| (x.0[0] as i64, y.0[0] as i64))
+    }
+
+    #[test]
+    fn jacobian_arithmetic_matches_exhaustive_affine_addition() {
+        let mut points = [None; 120];
+        let mut count = 1;
+        for x in 0..97 {
+            for y in 0..97 {
+                if residue(y * y) == residue(x * x * x - 3 * x + 5) {
+                    points[count] = Some((x, y));
+                    count += 1;
+                }
+            }
+        }
+        for &p in &points[..count] {
+            assert_eq!(affine(point(p).double(&TEST_CURVE)), affine_add(p, p));
+            for &q in &points[..count] {
+                assert_eq!(
+                    affine(point(p).add(&point(q), &TEST_CURVE)),
+                    affine_add(p, q)
+                );
+            }
+        }
+        let generator = TEST_CURVE.generator();
+        let mut expected = None;
+        let mut projective = Point::identity();
+        for scalar in 0..128 {
+            assert_eq!(affine(generator.mul(Uint([scalar]), &TEST_CURVE)), expected);
+            assert_eq!(affine(projective), expected);
+            projective = projective.add(&generator, &TEST_CURVE);
+            expected = affine_add(expected, Some((1, 10)));
+        }
+        assert!(
+            TEST_CURVE
+                .point_from_affine(Uint([97]), Uint([10]))
+                .is_none()
+        );
+        assert!(
+            TEST_CURVE
+                .point_from_affine(Uint([1]), Uint([97]))
+                .is_none()
+        );
+        assert!(TEST_CURVE.point_from_affine(Uint([0]), Uint([0])).is_none());
+
+        let twice = generator.double(&TEST_CURVE);
+        for (a, b) in [(0, 0), (0, 17), (13, 0), (15, 17), (127, 126)] {
+            assert_eq!(
+                affine(generator.mul_add_public(Uint([a]), &twice, Uint([b]), &TEST_CURVE)),
+                affine(
+                    generator
+                        .mul(Uint([a]), &TEST_CURVE)
+                        .add(&twice.mul(Uint([b]), &TEST_CURVE), &TEST_CURVE)
+                ),
+            );
+        }
+
+        // Reduce x across the scalar modulus, including points with x >= n.
+        let check_curve = Curve {
+            order: Modulus::new(Uint([71])),
+            ..TEST_CURVE
+        };
+        assert!(!Point::identity().has_signature_x(Uint([0]), &check_curve));
+        for &(x, y) in points[..count].iter().flatten() {
+            let p = point(Some((x, y)));
+            assert!(p.has_signature_x(Uint([x as u64 % 71]), &check_curve));
+            assert!(!p.has_signature_x(Uint([(x as u64 + 1) % 71]), &check_curve));
+        }
+    }
+}

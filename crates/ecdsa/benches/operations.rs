@@ -1,4 +1,4 @@
-//! Compare the public API with direct calls to the same RustCrypto backend.
+//! Compare the native implementation with the independent RustCrypto reference.
 
 use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
 use signature::{RandomizedSigner, Verifier};
@@ -44,17 +44,34 @@ macro_rules! measure {
         };
         let mut rng = ChaCha20Rng::from_seed([0x42; 32]);
         let mut reference_rng = rng.clone();
-        let key = curve::key_gen(&mut rng);
-        let reference_key = SigningKey::generate_from_rng(&mut reference_rng);
-        assert_eq!(key.to_bytes(), reference_key.to_bytes());
+        let mut secret = [0; curve::SECRET_KEY_BYTES];
+        secret[curve::SECRET_KEY_BYTES - 1] = 7;
+        let key = curve::SigningKey::from_slice(&secret).unwrap();
+        let reference_key = SigningKey::from_slice(&secret).unwrap();
         let public_key = curve::VerifyingKey::from(&key).to_sec1_point(false);
+        assert_eq!(
+            public_key.as_bytes(),
+            reference_key
+                .verifying_key()
+                .to_sec1_point(false)
+                .as_bytes()
+        );
+        let compressed = key.verifying_key().to_sec1_point(true);
         let message = b"ECDSA operation benchmark";
         let signature = curve::sign(&key, message, &mut rng).unwrap().to_bytes();
         let reference_signature: Signature = reference_key
             .try_sign_with_rng(&mut reference_rng, message)
             .unwrap();
-        assert_eq!(signature, reference_signature.to_bytes());
         assert!(curve::verify(public_key.as_bytes(), message, &signature));
+        assert!(curve::verify(
+            public_key.as_bytes(),
+            message,
+            &reference_signature.to_bytes(),
+        ));
+        reference_key
+            .verifying_key()
+            .verify(message, &Signature::from_slice(&signature).unwrap())
+            .unwrap();
         compare(
             stringify!($curve),
             "key generation",
@@ -93,10 +110,16 @@ macro_rules! measure {
                 );
             },
         );
+        compare(
+            stringify!($curve),
+            "compressed key parsing",
+            || curve::VerifyingKey::from_sec1_bytes(black_box(compressed.as_bytes())).unwrap(),
+            || VerifyingKey::from_sec1_bytes(black_box(compressed.as_bytes())).unwrap(),
+        );
     }};
 }
 
 fn main() {
-    measure!(p384, p384_backend);
-    measure!(p521, p521_backend);
+    measure!(p384, p384_reference);
+    measure!(p521, p521_reference);
 }
