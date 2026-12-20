@@ -3,5 +3,5 @@
   "src/lib.rs": "4bb0c873b7225d1f3f54a1686277f3796aecb3d54d75604350571dc6df581330",
   "src/native/algorithm.rs": "e910eca79d6e30f6458b901793527a6ef3554df146cdd760e36c56e573b3035c",
   "src/native/mod.rs": "3cf90bbd5df0387bb3cfd0bc6cc6b62635f0ec1961b60119565e8629e8f9469a",
-  "src/native/polynomial.rs": "39b0eb521f46b5b4300bac86720472499875baa59ff000336180df8e85888585"
+  "src/native/polynomial.rs": "06758704940a1ccd71ba4dce225669e804e8318ee27a7d159a17d109a9a3aef8"
 }
