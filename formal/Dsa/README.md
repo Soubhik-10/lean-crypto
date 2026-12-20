@@ -28,10 +28,11 @@ A compiler output format change may require updating this translator.
 
 The [ML-DSA](../../crates/ml-dsa/src/lib.rs) and
 [SLH-DSA](../../crates/slh-dsa/src/lib.rs) wrappers are **handwritten Lean models**.
-Their normalized source hashes and the locked versions of ml-dsa, slh-dsa and
-hybrid-array are checked for drift. Changing a pin requires reviewing the model
-and its assumptions. The hashes do not prove Rust-to-Lean equivalence.
-The pinned Aeneas toolchain could not translate the complete generic wrappers.
+The checker records normalized hashes of each family's Rust sources and manifest.
+Changing a pin requires reviewing the model and its assumptions. The hashes
+do not prove Rust-to-Lean equivalence. The current proofs also apply to the
+in-tree backends through the same abstract interfaces. No translation or
+equivalence proof for their algorithm bodies is included.
 
 | Methods | Modeled behavior |
 | --- | --- |
@@ -42,8 +43,8 @@ The pinned Aeneas toolchain could not translate the complete generic wrappers.
 
 ## Assumptions and checks
 
-RustCrypto supplies the codecs, primitives, pure-mode framing inside the
-library and the specified randomizer behavior. The round-trip results assume
+The family model assumes the codecs, primitives, pure-mode framing and
+specified randomizer behavior of its backend. The round-trip results assume
 backend correctness on successful signing. SLH requires generated keys or
 equivalent intact encodings. The proofs do not establish the validity of an
 arbitrary imported secret, cryptographic security, timing, zeroization,
