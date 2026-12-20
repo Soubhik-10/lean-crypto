@@ -2,39 +2,8 @@ name: SPHINCS source verification
 
 on:
   pull_request:
-    paths:
-      - 'crates/sphincs/src/**'
-      - 'crates/sphincs/Cargo.toml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'formal/RustCrypto/**'
-      - 'formal/LeanCrypto/**'
-      - 'scripts/check_lean_library.py'
-      - 'formal/Runtime/**'
-      - 'formal/ethlib.json'
-      - 'formal/upstream.json'
-      - 'formal/Implementation/Shake256.lean'
-      - 'formal/Implementation/Algorithms.lean'
-      - 'formal/extractor.json'
-      - 'formal/lean-toolchain'
-      - 'formal/lakefile.toml'
-      - 'formal/lake-manifest.json'
-      - 'formal/Batching/**'
-      - 'scripts/test_translation.py'
-      - 'scripts/*sphincs*.py'
-      - 'scripts/prepare_rust_runtime.py'
-      - 'scripts/prepare_batching.py'
-      - '.github/workflows/sphincs-source.yml'
   push:
     branches: [main]
-    paths:
-      - 'crates/sphincs/src/**'
-      - 'crates/sphincs/Cargo.toml'
-      - 'formal/**'
-      - 'scripts/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/sphincs-source.yml'
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
@@ -51,7 +20,12 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    uses: ./.github/workflows/ci-changes.yml
+
   source:
+    needs: changes
+    if: needs.changes.outputs.sphincs_source == 'true'
     name: Extract and kernel-check every SPHINCS configuration
     runs-on: ubuntu-24.04
     timeout-minutes: 360
