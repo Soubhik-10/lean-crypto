@@ -180,63 +180,24 @@ pub(crate) fn verify_digest<const N: usize>(
         .has_signature_x(r, curve)
 }
 
-fn sqrt_exponent<const N: usize>(modulus: Uint<N>) -> Uint<N> {
-    // Both field primes are 3 mod 4 and p + 1 fits in the limb width.
-    let mut result = modulus;
-    let mut carry = true;
-    for limb in &mut result.0 {
-        let (sum, next) = limb.overflowing_add(u64::from(carry));
-        *limb = sum;
-        carry = next;
-    }
-    let mut high = 0;
-    for limb in result.0.iter_mut().rev() {
-        let next = *limb << 62;
-        *limb = (*limb >> 2) | high;
-        high = next;
-    }
-    result
-}
-
 /// Accept only canonical SEC1 compressed or uncompressed finite points.
 pub(crate) fn decode_point<const N: usize>(
     curve: &Curve<N>,
     encoded: &[u8],
 ) -> Option<(Point<N>, Uint<N>, Uint<N>)> {
-    let (x, y) = match encoded.first().copied()? {
-        4 if encoded.len() == 1 + 2 * curve.bytes => (
-            Uint::from_be_bytes(&encoded[1..1 + curve.bytes]),
-            Uint::from_be_bytes(&encoded[1 + curve.bytes..]),
-        ),
+    match encoded.first().copied()? {
+        4 if encoded.len() == 1 + 2 * curve.bytes => {
+            let x = Uint::from_be_bytes(&encoded[1..1 + curve.bytes]);
+            let y = Uint::from_be_bytes(&encoded[1 + curve.bytes..]);
+            Some((curve.point_from_affine(x, y)?, x, y))
+        }
         prefix @ (2 | 3) if encoded.len() == 1 + curve.bytes => {
             let x = Uint::from_be_bytes(&encoded[1..]);
-            let field = &curve.field;
-            if !bool::from(x.ct_lt(&field.modulus)) {
-                return None;
-            }
-            let xm = field.to_mont(x);
-            let x3 = field.mul(field.square(xm), xm);
-            let rhs = field.add(
-                field.sub(x3, field.add(field.add(xm, xm), xm)),
-                field.to_mont(curve.b),
-            );
-            let ym = field.pow_public(rhs, sqrt_exponent(field.modulus));
-            if !bool::from(field.square(ym).ct_eq(&rhs)) {
-                return None;
-            }
-            let negative = field.sub(Uint::ZERO, ym);
-            let y = field.from_mont(ym);
-            let flip = subtle::Choice::from(((y.0[0] as u8) ^ prefix) & 1);
-            let selected = field.from_mont(Uint::conditional_select(&ym, &negative, flip));
-            if (selected.0[0] as u8 & 1) != (prefix & 1) {
-                return None;
-            }
-            (x, selected)
+            let (point, y) = curve.decompress(x, prefix & 1)?;
+            Some((point, x, y))
         }
-        _ => return None,
-    };
-    let point = curve.point_from_affine(x, y)?;
-    Some((point, x, y))
+        _ => None,
+    }
 }
 
 macro_rules! curve_api {

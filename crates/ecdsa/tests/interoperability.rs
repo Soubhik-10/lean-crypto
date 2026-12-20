@@ -219,9 +219,13 @@ macro_rules! check_curve {
             hybrid[0] = 6 | (hybrid[width * 2] & 1);
             let mut extended = public.as_bytes().to_vec();
             extended.push(0);
+            let mut extended_compressed = compressed.as_bytes().to_vec();
+            extended_compressed.push(0);
             for malformed in [
                 &[0][..],
                 &public.as_bytes()[1..],
+                &compressed.as_bytes()[..width],
+                extended_compressed.as_slice(),
                 hybrid.as_slice(),
                 extended.as_slice(),
             ] {

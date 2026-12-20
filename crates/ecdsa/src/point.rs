@@ -59,9 +59,7 @@ impl<const N: usize> Curve<N> {
         }
         let x = f.to_mont(x);
         let y = f.to_mont(y);
-        let three_x = f.add(f.add(x, x), x);
-        let rhs = f.add(f.sub(f.mul(f.square(x), x), three_x), f.to_mont(self.b));
-        if !bool::from(f.square(y).ct_eq(&rhs)) {
+        if !bool::from(f.square(y).ct_eq(&self.rhs(x))) {
             return None;
         }
         Some(Point {
@@ -70,6 +68,61 @@ impl<const N: usize> Curve<N> {
             z: f.to_mont(Uint::ONE),
         })
     }
+
+    /// Recover a public point and its canonical y coordinate from SEC1 x and parity.
+    pub(crate) fn decompress(&self, x: Uint<N>, parity: u8) -> Option<(Point<N>, Uint<N>)> {
+        let f = &self.field;
+        if !bool::from(x.ct_lt(&f.modulus)) {
+            return None;
+        }
+        let x = f.to_mont(x);
+        let rhs = self.rhs(x);
+        let mut y = f.pow_public(rhs, sqrt_exponent(f.modulus));
+        if !bool::from(f.square(y).ct_eq(&rhs)) {
+            return None;
+        }
+        // SEC1 selects the root by its canonical low bit. Negation preserves
+        // the checked square, so keep the field coordinates for verification.
+        let mut canonical_y = f.from_mont(y);
+        if canonical_y.bit(0) != parity {
+            canonical_y = f.sub(Uint::ZERO, canonical_y);
+            y = f.sub(Uint::ZERO, y);
+            if canonical_y.bit(0) != parity {
+                return None;
+            }
+        }
+        let point = Point {
+            x,
+            y,
+            z: f.to_mont(Uint::ONE),
+        };
+        Some((point, canonical_y))
+    }
+
+    /// Evaluate x³ - 3x + b in the field representation.
+    fn rhs(&self, x: Uint<N>) -> Uint<N> {
+        let f = &self.field;
+        let three_x = f.add(f.add(x, x), x);
+        f.add(f.sub(f.mul(f.square(x), x), three_x), f.to_mont(self.b))
+    }
+}
+
+fn sqrt_exponent<const N: usize>(modulus: Uint<N>) -> Uint<N> {
+    // Both field primes are 3 mod 4 and p + 1 fits in the limb width.
+    let mut result = modulus;
+    let mut carry = true;
+    for limb in &mut result.0 {
+        let (sum, next) = limb.overflowing_add(u64::from(carry));
+        *limb = sum;
+        carry = next;
+    }
+    let mut high = 0;
+    for limb in result.0.iter_mut().rev() {
+        let next = *limb << 62;
+        *limb = (*limb >> 2) | high;
+        high = next;
+    }
+    result
 }
 
 impl<const N: usize> Point<N> {
