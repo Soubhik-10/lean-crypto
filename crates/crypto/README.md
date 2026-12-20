@@ -59,7 +59,7 @@ Use `-- --check` for the paired byte checks alone, or `-- --quick` for three
 samples instead of nine. The three reproducible workloads use seeds of repeated
 `07`, `09` and `2a` bytes, message lengths of 0, 32 and 1,024 bytes,
 and context lengths of 0, 11 and 255 bytes. Both implementations consume the
-same prescribed ChaCha20 streams for key generation and hedged signing.
+same prescribed ChaCha20 streams for SLH-DSA key generation and hedged signing in both families.
 Constructing the RNG, preparing the keys and obtaining input signatures takes
 place outside the timed loops. Key generation includes reading its seed inputs
 and dropping its output key. Both signing rows include signature encoding.
@@ -73,6 +73,21 @@ the CPU model with `LEAN_DSA_BENCH_CPU` if the host cannot identify it and keep
 the compiler, revision, features and flags alongside the CSV. Peak stack is a
 separate measurement from allocation events and elapsed time. Hosted CodSpeed
 runs measure fixed-input simulation and have their own workflow.
+
+### Native baseline sample
+
+The [quick-run CSV](../../benchmarks/data/dsa-native-2026-12-20.csv) records
+three batches per operation from benchmark revision
+`7e3f977cf20f43ae04677ded5af1244c5db67328`, based on native source
+revision `2c9f3e8`. These measurements predate the borrowed ML-DSA prepared
+key API and the SLH-DSA top-tree cache. The run used Rust 1.97.1 on
+`x86_64-pc-windows-msvc`, an Intel Core i5-1340P, and the workspace bench
+profile (thin LTO and one codegen unit). The run enabled only `ml-dsa`
+and `slh-dsa`, used no custom Rust flags, and completed all paired checks.
+The untimed allocation passes observed zero allocations and reallocations for
+each of the three workloads in every operation. Whole-call peak stack was
+unmeasured. The harness explicitly sizes its worker stack to hold the
+expanded keys and encoded signatures used by the comparison.
 
 ### Historical adapter results
 
