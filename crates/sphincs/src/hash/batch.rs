@@ -3,9 +3,9 @@
 use super::super::Node;
 use super::NODE_BYTES;
 #[cfg(not(target_feature = "avx2"))]
-use wide::u64x2 as Word;
+pub(crate) use wide::u64x2 as Word;
 #[cfg(target_feature = "avx2")]
-use wide::u64x4 as Word;
+pub(crate) use wide::u64x4 as Word;
 
 #[cfg(not(target_feature = "avx2"))]
 pub(crate) const WIDTH: usize = 2;
@@ -165,7 +165,7 @@ fn round_once(state: &mut [Word; STATE_LANES], constant: u64) {
 }
 
 #[inline(always)]
-fn permute(state: &mut [Word; STATE_LANES]) {
+pub(crate) fn permute(state: &mut [Word; STATE_LANES]) {
     round_once(state, ROUND_CONSTANTS[0]);
     let mut round = 1;
     while round < ROUNDS - 1 {

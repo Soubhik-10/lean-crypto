@@ -169,6 +169,20 @@ fn find_encoding(
     counter_limit: u64,
 ) -> Option<(u32, [u8; WOTS_CHAINS])> {
     let mut counter = 0u64;
+    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+    if NODE_BYTES == 20 {
+        use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
+
+        while counter_limit - counter >= WIDTH as u64 {
+            let codes = address.encode_batch(message, counter as u32);
+            for code in codes {
+                if let Some(digits) = codeword(&code) {
+                    return Some((counter as u32, digits));
+                }
+                counter += 1;
+            }
+        }
+    }
     while counter < counter_limit {
         if let Some(digits) = codeword(&address.encode(message, &(counter as u32).to_be_bytes())) {
             return Some((counter as u32, digits));
@@ -252,4 +266,32 @@ pub(crate) fn sign(
         chain += 1;
     }
     Some(())
+}
+
+#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+#[test]
+fn encoding_batches_preserve_counter_order_and_budget() {
+    use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
+
+    let mut address = HashContext::new(&super::PublicKey::repeat_byte(0x21));
+    address.set_domain(WOTS_ENCODING, 7);
+    let message = Node::repeat_byte(0x7c);
+    let last = u32::MAX - (WIDTH as u32 - 1);
+    assert_eq!(
+        address.encode_batch(&message, last),
+        core::array::from_fn(|i| address.encode(&message, &(last + i as u32).to_be_bytes()))
+    );
+    let expected = (0..100_000u32)
+        .find_map(|i| {
+            codeword(&address.encode(&message, &i.to_be_bytes())).map(|digits| (i, digits))
+        })
+        .unwrap();
+    let n = u64::from(expected.0);
+    let width = WIDTH as u64;
+    for limit in [0, width - 1, width, width + 1, n, n + 1, n + width] {
+        assert_eq!(
+            find_encoding(&mut address, &message, limit),
+            (limit > n).then_some(expected)
+        );
+    }
 }

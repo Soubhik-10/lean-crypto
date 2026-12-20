@@ -192,6 +192,79 @@ pub(crate) fn message_digest(
     keccak256_uncached(input).0
 }
 
+#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+pub(crate) mod search {
+    use super::{batch::Word, *};
+
+    impl HashContext {
+        pub(crate) fn encode_batch(
+            &self,
+            message: &Node,
+            first: u32,
+        ) -> [Node; VERIFY_BATCH_WIDTH] {
+            let mut frame = [0; NODE_INPUT_BYTES + 4];
+            frame[..PREFIX_BYTES].copy_from_slice(&self.0[..PREFIX_BYTES]);
+            frame[PREFIX_BYTES..NODE_INPUT_BYTES].copy_from_slice(message.as_slice());
+            batch::hash(core::array::from_fn(|i| {
+                frame[NODE_INPUT_BYTES..]
+                    .copy_from_slice(&first.wrapping_add(i as u32).to_be_bytes());
+                frame
+            }))
+        }
+    }
+
+    // Index selection needs all 32 digest bytes, so use the untruncated SIMD
+    // permutation with its own native width, even under runtime dispatch.
+    #[cfg(not(feature = "fast-keccak"))]
+    pub(crate) const WIDTH: usize = batch::WIDTH;
+    #[cfg(feature = "fast-keccak")]
+    pub(crate) const WIDTH: usize = batch::MESSAGE_WIDTH;
+
+    pub(crate) struct MessageBatch([Word; 25]);
+
+    impl MessageBatch {
+        pub(crate) fn new(key: &PublicKey, message: &Message) -> Self {
+            const RATE: usize = 136;
+            const START: usize = 3 * NODE_BYTES + 2 + CONTEXT.len();
+            let mut block = [0; RATE];
+            block[NODE_BYTES..3 * NODE_BYTES].copy_from_slice(key.as_slice());
+            block[3 * NODE_BYTES + 1] = CONTEXT.len() as u8;
+            block[3 * NODE_BYTES + 2..START].copy_from_slice(CONTEXT);
+            block[START..START + message.len()].copy_from_slice(message.as_slice());
+            block[START + message.len()] = 0x01;
+            block[RATE - 1] |= 0x80;
+            let mut state = [Word::new([0; WIDTH]); 25];
+            for (i, word) in block.as_chunks::<8>().0.iter().enumerate() {
+                state[i] = Word::new([u64::from_le_bytes(*word); WIDTH]);
+            }
+            Self(state)
+        }
+
+        pub(crate) fn digests(&self, candidates: [Node; WIDTH]) -> [[u8; DIGEST_BYTES]; WIDTH] {
+            // The zero-padded prefix shares its last word with the public key.
+            let prefixes = candidates.map(|rho| {
+                let mut bytes = [0; NODE_BYTES.next_multiple_of(8)];
+                bytes[..NODE_BYTES].copy_from_slice(rho.as_slice());
+                bytes
+            });
+            let mut state = self.0;
+            for (i, word) in state.iter_mut().enumerate().take(NODE_BYTES.div_ceil(8)) {
+                *word |= Word::new(core::array::from_fn(|lane| {
+                    u64::from_le_bytes(prefixes[lane].as_chunks::<8>().0[i])
+                }));
+            }
+            batch::permute(&mut state);
+            core::array::from_fn(|lane| {
+                let mut digest = [0; DIGEST_BYTES];
+                for (bytes, word) in digest.as_chunks_mut::<8>().0.iter_mut().zip(state.iter()) {
+                    *bytes = word.to_array()[lane].to_le_bytes();
+                }
+                digest
+            })
+        }
+    }
+}
+
 pub(crate) struct SecretReader(sha3::Shake256Reader);
 
 impl SecretReader {
