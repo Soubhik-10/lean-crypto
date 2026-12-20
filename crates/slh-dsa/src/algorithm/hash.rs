@@ -6,6 +6,11 @@ use shake::{ExtendableOutput, Shake256, Update};
 pub(super) struct Address([u8; 32]);
 
 impl Address {
+    #[cfg(all(test, target_arch = "x86_64"))]
+    pub(super) const fn to_bytes(self) -> [u8; 32] {
+        self.0
+    }
+
     pub(super) fn new(layer: usize, tree: u64) -> Self {
         let mut bytes = [0; 32];
         bytes[..4].copy_from_slice(&(layer as u32).to_be_bytes());
@@ -46,11 +51,18 @@ pub(super) fn finish<const N: usize>(hash: Shake256) -> [u8; N] {
 }
 
 // Every tweakable hash starts with the same public seed.
-pub(super) struct Hashes<const N: usize>(Shake256);
+pub(super) struct Hashes<const N: usize>(
+    Shake256,
+    #[cfg(all(test, target_arch = "x86_64"))] pub(super) [u8; N],
+);
 
 impl<const N: usize> Hashes<N> {
     pub(super) fn new(pk_seed: &[u8]) -> Self {
-        Self(Shake256::default().chain(pk_seed))
+        Self(
+            Shake256::default().chain(pk_seed),
+            #[cfg(all(test, target_arch = "x86_64"))]
+            pk_seed.try_into().expect("public seed width"),
+        )
     }
 
     pub(super) fn start(&self, addr: Address) -> Shake256 {

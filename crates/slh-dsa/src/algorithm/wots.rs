@@ -3,6 +3,10 @@
 use super::hash::{Address, Hashes, finish};
 use shake::{ExtendableOutput, Update};
 
+#[cfg(all(test, target_arch = "x86_64"))]
+#[path = "wots_experiment.rs"]
+mod experiment;
+
 const WOTS_HASH: u32 = 0;
 const WOTS_PK: u32 = 1;
 const WOTS_PRF: u32 = 5;
@@ -41,6 +45,12 @@ impl<const N: usize> Hashes<N> {
         sk_seed: &[u8],
         mut sign: Option<(&[u8], &mut [u8])>,
     ) -> [u8; N] {
+        #[cfg(all(test, target_arch = "x86_64"))]
+        let profile = match experiment::mode() {
+            experiment::Mode::Batch => return self.wots_leaf_batch(addr, key, sk_seed, sign),
+            experiment::Mode::Profile => Some(experiment::start_profile()),
+            experiment::Mode::Scalar => None,
+        };
         let prf = addr.domain(WOTS_PRF, key);
         let hash = addr.domain(WOTS_HASH, key);
         let mut ends = self.start(addr.domain(WOTS_PK, key));
@@ -57,7 +67,14 @@ impl<const N: usize> Hashes<N> {
             self.walk(hash, i, start..15, &mut value);
             ends.update(&value);
         }
-        finish(ends)
+        #[cfg(all(test, target_arch = "x86_64"))]
+        {
+            experiment::finish_profile(profile, finish(ends))
+        }
+        #[cfg(not(all(test, target_arch = "x86_64")))]
+        {
+            finish(ends)
+        }
     }
 
     pub(super) fn wots_recover(

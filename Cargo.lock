@@ -569,9 +569,11 @@ dependencies = [
 name = "lean-slh-dsa"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "hybrid-array",
  "shake",
  "signature",
+ "wide",
  "zeroize",
 ]
 
