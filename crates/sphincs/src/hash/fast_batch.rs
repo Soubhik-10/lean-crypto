@@ -7,24 +7,21 @@ use super::{NODE_INPUT_BYTES, PARENT_INPUT_BYTES};
 #[allow(unsafe_code)]
 #[path = "avx512.rs"]
 mod avx512;
+#[path = "dispatch.rs"]
+mod dispatch;
 #[path = "batch.rs"]
 mod fallback;
 
-cpufeatures::new!(avx512_available, "avx2", "avx512f", "avx512vl");
-
-// Native AVX-512 builds already optimize the existing four-lane backend well.
-const USE_WIDE: bool = NODE_BYTES == 20
-    && !cfg!(all(
-        target_feature = "avx2",
-        target_feature = "avx512f",
-        target_feature = "avx512vl"
-    ));
-pub(crate) const WIDTH: usize = if USE_WIDE { 4 } else { fallback::WIDTH };
+pub(crate) const WIDTH: usize = if dispatch::wide_batches(NODE_BYTES) {
+    4
+} else {
+    fallback::WIDTH
+};
 
 #[inline(always)]
 #[allow(unsafe_code)]
 pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [Node; WIDTH] {
-    if USE_WIDE && avx512_available::get() {
+    if dispatch::uses_avx512(NODE_BYTES) {
         let inputs = core::array::from_fn(|i| inputs[i]);
         // SAFETY: CPU and OS register-state support are checked immediately above.
         let hashes = unsafe { avx512::hash(inputs) };
