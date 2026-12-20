@@ -142,10 +142,62 @@ impl<P: SlhDsaParams> SigningKey<P> {
         top_nodes: Option<&[u8]>,
     ) -> Result<Signature<P>, Error> {
         let mut bytes = Array::<u8, P::SigLen>::default();
-        if !P::sign(&self.0, message, context, randomness, &mut bytes, top_nodes) {
+        self.sign_into(
+            message,
+            context,
+            randomness,
+            top_nodes,
+            bytes.as_mut_slice(),
+        )?;
+        Ok(Signature(bytes))
+    }
+
+    /// Write a deterministic pure SLH-DSA signature into an exact-length buffer.
+    ///
+    /// A context longer than 255 bytes or an incorrect output length leaves
+    /// the output unchanged and returns an error.
+    pub fn sign_with_context_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        self.sign_into(message, context, None, None, output)
+    }
+
+    /// Write a randomized pure SLH-DSA signature into an exact-length buffer.
+    ///
+    /// Invalid context or output length is rejected before reading the RNG.
+    /// Any returned error leaves the output unchanged.
+    pub fn sign_randomized_into<R: rand_core::TryCryptoRng + ?Sized>(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut R,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if context.len() > 255 || output.len() != P::SigLen::USIZE {
             return Err(Error::new());
         }
-        Ok(Signature(bytes))
+        let mut random = Zeroizing::new(Array::<u8, P::N>::default());
+        rng.try_fill_bytes(random.as_mut_slice())
+            .map_err(|_| Error::new())?;
+        self.sign_into(message, context, Some(random.as_slice()), None, output)
+    }
+
+    fn sign_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        randomness: Option<&[u8]>,
+        top_nodes: Option<&[u8]>,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if P::sign(&self.0, message, context, randomness, output, top_nodes) {
+            Ok(())
+        } else {
+            Err(Error::new())
+        }
     }
 }
 
