@@ -28,5 +28,5 @@ Both use `verify_with_context(message, context, signature)`. The shared
 `Signer` trait has no RNG input and uses deterministic signing with an empty
 context. `Verifier` uses the same empty context.
 
-The in-tree FIPS 204 implementation handles ML-DSA-44. ML-DSA-65 still uses the previous implementation.
+The in-tree FIPS 204 implementation handles ML-DSA-44 and ML-DSA-65.
 [The Lean proof guide](../../formal/Dsa/README.md) describes the adapter contracts and their assumptions.

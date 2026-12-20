@@ -19,4 +19,3 @@ hybrid-array = { version = "0.4", default-features = false, features = ["extra-s
 shake = { version = "0.1", default-features = false, features = ["zeroize"] }
 signature = { version = "3", default-features = false, features = ["rand_core"] }
 zeroize = { version = "1.9", default-features = false }
-ml-dsa = { version = "0.1.3", default-features = false, features = ["rand_core", "zeroize"] }

@@ -1,13 +1,12 @@
 //! Pure ML-DSA with a cached signing key and prepared public key.
 
 mod algorithm;
-mod legacy65;
 mod polynomial;
 
 use core::fmt;
 use hybrid_array::{
     Array, ArraySize,
-    sizes::{U1312, U2420},
+    sizes::{U1312, U1952, U2420, U3309},
 };
 pub use signature::{Error, rand_core};
 use zeroize::Zeroizing;
@@ -117,6 +116,7 @@ macro_rules! native_params {
 }
 
 native_params!(MlDsa44, U1312, U2420, 4, 4, 1312, 95_232, algorithm::ML44);
+native_params!(MlDsa65, U1952, U3309, 6, 5, 1952, 261_888, algorithm::ML65);
 
 /// An expanded signing key. Reuse it across messages.
 pub struct SigningKey<P: MlDsaParams>(P::Secret);
