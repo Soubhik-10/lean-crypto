@@ -1,5 +1,7 @@
 //! FORS signing and public-key recovery from serialized tree openings.
 
+#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
 use super::{
     Node,
     hash::{HashContext, truncate},
@@ -11,6 +13,8 @@ use alloy_primitives::{B256, Keccak256};
 // FIPS 205 address domains for FORS nodes and root compression.
 const FORS_TREE: u32 = 3;
 const FORS_PUBLIC_KEY: u32 = 4;
+#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+const FORS_PRF: u32 = 6;
 
 pub(crate) fn recover_fors(
     address: &mut HashContext,
@@ -127,6 +131,64 @@ fn recover_batch(
     nodes
 }
 
+// Each lane walks a different FORS tree in leaf order. All trees have the same
+// height, so the same levels are ready to merge in every lane.
+#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+fn sign_batch(
+    address: &mut HashContext,
+    seed: &B256,
+    digest: &[u8; DIGEST_BYTES],
+    key_pair: u32,
+    first: usize,
+    openings: &mut [[u8; FORS_OPENING_BYTES]; WIDTH],
+) -> [Node; WIDTH] {
+    let bases = core::array::from_fn(|lane| ((first + lane) as u32) << FORS_HEIGHT);
+    let targets = core::array::from_fn::<_, WIDTH, _>(|lane| leaf_position(digest, first + lane));
+    address.set_domain(FORS_PRF, key_pair);
+    let mut readers = bases.map(|base| {
+        address.set_position(0, base);
+        address.secrets(seed)
+    });
+    address.set_domain(FORS_TREE, key_pair);
+    let mut addresses = core::array::from_fn(|_| address.clone());
+    let mut stack = [[Node::ZERO; WIDTH]; FORS_HEIGHT as usize + 1];
+    for leaf in 0..1 << FORS_HEIGHT {
+        let mut positions = bases.map(|base| base + leaf);
+        let values = core::array::from_fn(|lane| {
+            let secret = Node::new(readers[lane].take());
+            if positions[lane] == targets[lane] {
+                openings[lane][..NODE_BYTES].copy_from_slice(secret.as_slice());
+            }
+            secret
+        });
+        HashContext::set_positions(&mut addresses, 0, positions);
+        let mut nodes = HashContext::hash_nodes(&mut addresses, values);
+        let mut height = 0;
+        while height < FORS_HEIGHT && positions[0] & 1 == 1 {
+            let left = &stack[height as usize];
+            let parents = positions.map(|index| index >> 1);
+            for lane in 0..WIDTH {
+                let target = targets[lane] >> height;
+                if parents[lane] == target >> 1 {
+                    let sibling = if target & 1 == 0 {
+                        nodes[lane]
+                    } else {
+                        left[lane]
+                    };
+                    let offset = (height as usize + 1) * NODE_BYTES;
+                    openings[lane][offset..offset + NODE_BYTES].copy_from_slice(sibling.as_slice());
+                }
+            }
+            height += 1;
+            HashContext::set_positions(&mut addresses, height, parents);
+            nodes = HashContext::hash_parents(&mut addresses, &nodes, *left, positions);
+            positions = parents;
+        }
+        stack[height as usize] = nodes;
+    }
+    stack[FORS_HEIGHT as usize]
+}
+
 pub(crate) fn sign(
     address: &mut HashContext,
     seed: &B256,
@@ -137,6 +199,16 @@ pub(crate) fn sign(
     address.set_domain(FORS_PUBLIC_KEY, key_pair);
     let mut roots = address.accumulator();
     let mut tree_index = 0;
+    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+    if NODE_BYTES == 20 {
+        let openings = output.as_chunks_mut::<FORS_OPENING_BYTES>().0;
+        for group in openings.as_chunks_mut::<WIDTH>().0 {
+            let nodes = sign_batch(address, seed, digest, key_pair, tree_index, group);
+            super::hash::append_nodes(&mut roots, &nodes);
+            tree_index += WIDTH;
+        }
+    }
+    // The last 160-v1 tree and all trees on scalar targets use the serial builder.
     while tree_index < FORS_TREES {
         let bit = tree_index * FORS_HEIGHT as usize;
         let at = bit / 8;
@@ -166,4 +238,41 @@ pub(crate) fn sign(
         tree_index += 1;
     }
     truncate(roots.finalize())
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2", feature = "v160"))]
+#[test]
+fn openings_and_root_match_serial_trees() {
+    let seed = B256::repeat_byte(0x42);
+    let mut address = HashContext::new(&super::PublicKey::repeat_byte(0xa5));
+    address.set_tree(0, 0x123456);
+    // Select the first and last leaf, then mixed paths, including the unpaired tree.
+    for fill in [0, 0xff, 0x96] {
+        let digest = [fill; DIGEST_BYTES];
+        let mut actual = [0; super::params::FORS_BYTES];
+        let root = sign(&mut address, &seed, &digest, 15, &mut actual);
+        address.set_domain(FORS_PUBLIC_KEY, 15);
+        let mut roots = address.accumulator();
+        for (i, opening) in actual.chunks_exact(FORS_OPENING_BYTES).enumerate() {
+            let mut path = [Node::ZERO; FORS_HEIGHT as usize];
+            address.set_domain(FORS_PRF, 15);
+            address.set_position(0, (i as u32) << FORS_HEIGHT);
+            let kind = super::tree::TreeKind::Fors {
+                tree_index: i as u32,
+                key_pair: 15,
+                secrets: address.secrets(&seed),
+            };
+            let leaf = leaf_position(&digest, i) & ((1 << FORS_HEIGHT) - 1);
+            let (node, secret) =
+                super::tree::build_tree(&mut address, &seed, kind, FORS_HEIGHT, leaf, &mut path);
+            let mut reader = Reader::new(opening);
+            assert_eq!(reader.take(), Some(&secret.0));
+            for sibling in path {
+                assert_eq!(reader.take(), Some(&sibling.0));
+            }
+            assert!(reader.is_empty());
+            roots.update(node);
+        }
+        assert_eq!(root, truncate(roots.finalize()));
+    }
 }
