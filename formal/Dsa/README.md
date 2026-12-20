@@ -38,7 +38,7 @@ equivalence proof for their algorithm bodies is included.
 | --- | --- |
 | ML `from_seed`, `verifying_key`, `try_from`, `as_ref` | A 32-byte seed expands through the backend. The cached key matches its encoding. Import preserves every exact-width byte string and rejects other widths. |
 | SLH `new`, `to_bytes`, `verifying_key`, both `try_from` and `as_ref` implementations | Raw keys and signatures are fixed-width byte vectors. The public key is the last two fields of the secret. Secret import checks length only. The signing-key Debug model omits all fields. |
-| `sign_with_context`, `sign_randomized` | Pure framing, 255-byte context limit, encoding and returned errors. SLH requests exactly half the public-key width and skips the draw on an oversized context. ML models the mapped RNG result. |
+| `sign_with_context`, `sign_randomized` | Pure framing, 255-byte context limit, encoding and returned errors. SLH requests exactly one seed width and skips the draw on an oversized context. ML models the mapped RNG result. |
 | `verify_with_context` | Wrong lengths, failed decoding and oversized contexts return false. Accepted encodings delegate with the original message and context. |
 
 ## Assumptions and checks
