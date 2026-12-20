@@ -3,7 +3,7 @@
 #![cfg(feature = "p521")]
 
 use hex_literal::hex;
-use lean_ecdsa::p521::{self, Signature, SigningKey, VerifyingKey};
+use lean_ecdsa::p521::{self, SigningKey, VerifyingKey};
 use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
 use sha2::{Digest, Sha512};
 
@@ -89,7 +89,7 @@ fn published_vector_and_signing_preserve_hashing_and_leading_zeroes() {
     let mut extended = [0; p521::SIGNATURE_BYTES + 1];
     extended[..p521::SIGNATURE_BYTES].copy_from_slice(&expected);
     assert!(!p521::verify_prehash(&public_key, &digest, &extended));
-    let parsed = Signature::from_slice(&expected).unwrap();
+    let parsed = p521_reference::ecdsa::Signature::from_slice(&expected).unwrap();
     assert!(!p521::verify_prehash(
         &public_key,
         &digest,
