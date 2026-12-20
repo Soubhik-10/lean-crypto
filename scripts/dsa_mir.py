@@ -13,7 +13,7 @@ PARAMETERS = {
 
     "slh_dsa::hashes::shake::Shake<32, 49>": ("SlhDsaShake256f", True),
 
-    "slh_dsa::hashes::shake::Shake<16, 30>": ("SlhDsaShake128s", False),
+    "slh_dsa::hashes::shake::Shake<16, 30>": ("SlhDsaShake128s", True),
 }
 
 
