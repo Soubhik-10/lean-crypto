@@ -93,6 +93,25 @@ mod ml_dsa {
         assert!(!public.verify(b"message", &ML44[1312..1312 + 2420]));
     }
 
+    fn check_seeded_signing<P: MlDsaParams>(fixture: &[u8], pk_len: usize) {
+        let (seed, rest) = fixture.split_at(32);
+        let (public, signature) = rest.split_at(pk_len);
+        let key = SigningKey::<P>::from_seed(seed.try_into().unwrap());
+        assert_eq!(key.verifying_key().as_ref(), public);
+        let message = b"lean-crypto seeded signature fixture";
+        let context = b"baseline";
+        let actual = key.sign_with_context(message, context).unwrap();
+        assert_eq!(actual.as_slice(), signature);
+        let imported = VerifyingKey::<P>::try_from(public).unwrap();
+        assert!(imported.verify_with_context(message, context, signature));
+    }
+
+    #[test]
+    fn seeded_key_generation_and_signatures() {
+        check_seeded_signing::<MlDsa44>(include_bytes!("vectors/ml-dsa-44-signing.bin"), 1312);
+        check_seeded_signing::<MlDsa65>(include_bytes!("vectors/ml-dsa-65-signing.bin"), 1952);
+    }
+
     #[test]
     fn raw_key_with_der_prefix() {
         let (pk, signature) = include_bytes!("vectors/ml-dsa-65-der-prefix.bin").split_at(1952);
