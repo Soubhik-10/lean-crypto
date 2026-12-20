@@ -40,3 +40,41 @@ The implementation clears stored secret-key bytes and its randomized signing
 input buffer. Signing returns a fixed-size signature
 by value. Measure stack usage on the deployment target, especially in
 debug builds.
+
+## Reuse the top XMSS tree
+
+For repeated signing with one key, call `key.prepare(nodes)` with a mutable
+byte slice of length `SigningKey::<P>::TOP_TREE_CACHE_LEN`. The resulting
+`PreparedSigningKey` borrows both the key and the buffer, and provides the
+same deterministic and randomized signing methods. Preparation checks the
+computed root against the key's embedded public root. The buffer contains
+public tree nodes below the root and stays read-only while borrowed. Signing
+still computes the selected WOTS+ signature and uses the cache for its
+authentication path. Use the uncached signing methods for one-shot signing
+and when per-key storage is limited.
+
+The following host measurements use an Intel Core i5-1340P, Windows x86-64,
+Rust 1.97.1, the default release target and 11 samples per operation. Times
+are median milliseconds with the observed minimum and maximum in brackets.
+Uncached and prepared signing use the same key, context and 64-byte messages,
+with the order alternated between samples. Key generation computes the same
+tree as the uncached final layer and gives an estimate of that layer's cost
+before signing. Preparation uses preallocated storage.
+
+| Parameter | Buffer bytes | Keygen, ms | Prepare, ms | Uncached sign, ms | Prepared sign, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SHAKE-128s | 16,352 | 84.202 [83.039–88.048] | 84.608 [82.931–85.435] | 646.292 [643.443–648.674] | 561.221 [552.821–573.756] |
+| SHAKE-256s | 16,320 | 82.439 [80.608–83.277] | 81.163 [80.224–85.682] | 984.830 [974.274–1050.424] | 900.999 [889.319–910.850] |
+| SHAKE-256f | 960 | 4.947 [4.899–5.272] | 4.964 [4.922–6.139] | 103.601 [101.003–106.961] | 97.442 [96.540–98.495] |
+
+The borrowed handle is 24 bytes on this host. As a proxy for the final XMSS
+layer, key generation took about 13.0%, 8.4% and 4.8% as long as uncached
+signing, respectively.
+Dividing median preparation time by the difference in median signing time
+gives an estimated break-even of about one signature for each variant on
+this host. The range of observed times makes that estimate most useful as
+a guide for repeated signing.
+
+```sh
+cargo +1.97.1 test --release --locked -p lean-slh-dsa --test top_tree_cache -- --ignored --nocapture --test-threads=1
+```

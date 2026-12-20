@@ -45,7 +45,9 @@ equivalence proof for their algorithm bodies is included.
 
 The family model assumes the codecs, primitives, pure-mode framing and
 specified randomizer behavior of its backend. The round-trip results assume
-backend correctness on successful signing. SLH requires generated keys or
+backend correctness on successful signing. The SLH-DSA prepared signing path
+is covered by the Rust agreement tests in `crates/slh-dsa/tests/top_tree_cache.rs`.
+SLH requires generated keys or
 equivalent intact encodings. The proofs do not establish the validity of an
 arbitrary imported secret, cryptographic security, timing, zeroization,
 RNG quality or mutable RNG state. They cover normal returns.

@@ -3,7 +3,7 @@
   "src/algorithm/hash.rs": "cdf1123af95a338c984df9700b5649ae93fbbd7aa3508e76b908de70a1dc3a4f",
   "src/algorithm/tree.rs": "e02f049aa9f745d98f784e145dbda191dd08a02b629e2a5eaf0f4b9e25ce50b7",
   "src/algorithm/wots.rs": "15b5da950a7aa71a19f7c673e20db20bab14d2a25e337d2cfe983daf2d1f82ea",
-  "src/algorithm.rs": "9db6f39a25659a73843c1f842e5a51d198f0b8beedf76b06c48156750374ac4b",
-  "src/lib.rs": "58699b4fa82fb76f50271ad242afbc829b122ce827bc9445b6d8d896be866165",
-  "src/params.rs": "bd23b2de580132f817c674e7f38cd903c8e50fd9289cb5fb06f739d42c42583b"
+  "src/algorithm.rs": "feead7c292f8c82254b7271a062c77400d931ed11e0ddf26c467c702512ffefa",
+  "src/lib.rs": "7773ecbbbd7fe51ed313c21013c67bfa5805e208c4a0f1a667bd5f1280df54e6",
+  "src/params.rs": "f0cdd1bd8684fcb60420063397c1136640342c55e5df706fb025d7515d047bfe"
 }
