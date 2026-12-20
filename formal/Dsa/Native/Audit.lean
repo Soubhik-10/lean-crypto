@@ -24,7 +24,9 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.fors_read_bound, `Dsa.Native.Slh.fors_block,
       `Dsa.Native.Slh.checksum_bound, `Dsa.Native.Slh.digits_spec,
       `Dsa.Native.Slh.Wots.walk_split, `Dsa.Native.Slh.Wots.recover_sign,
-      `Dsa.Native.Slh.Tree.build, `Dsa.Native.Slh.Tree.build_climb]
+      `Dsa.Native.Slh.Tree.build, `Dsa.Native.Slh.Tree.build_climb,
+      `Dsa.Native.Slh.Fors.recover, `Dsa.Native.Slh.Hypertree.recover,
+      `Dsa.Native.Slh.roundtrip]
   let count ← LeanCrypto.audit [`Dsa.Native, `Dsa.Ml.Arithmetic, `LeanCrypto] required
   IO.println s!"{variants}: {required.length} required native theorems, {count} declarations audited"
 

@@ -11,6 +11,10 @@ structure MlParams where
   beta : Nat
   omega : Nat
   challengeBytes : Nat
+  k : Nat
+  ell : Nat
+  publicBytes : Nat
+  gamma2 : Nat
   deriving DecidableEq
 
 /-- Values extracted from the native SHAKE SLH-DSA parameter initializers. -/

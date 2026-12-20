@@ -68,7 +68,7 @@ def check_native(build, native, compile_module, lean):
         compile_module(f"Dsa/Native/Rust{suffix}", build)
         if family == "slh-dsa":
             for module in ("LeanCrypto/BigEndian", "LeanCrypto/Merkle",
-                           "Dsa/Native/SlhTree", "Dsa/Native/Slh", "Dsa/Native/SlhLink"):
+                           "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
                 compile_module(module)
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlWire",

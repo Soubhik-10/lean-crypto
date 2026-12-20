@@ -63,7 +63,23 @@ def tables(mir, actual, family):
             structure = "MlParams"
         if not fields or (family == "ml-dsa" and int(fields[1]) >= 31):
             raise ValueError(f"Unexpected parameter initializer: {source}")
-        numbers = ", ".join(fields.groups())
+        numbers = fields.groups()
+        if family == "ml-dsa":
+            # Confirm the matrix dimensions and gamma2 are used by both
+            # expanded signing and verification dispatch.
+            signs = set(re.findall(
+                r"Secret::<(\d+), (\d+), (\d+)>::sign::<(\d+)>"
+                r"\([^;\n]*const native::algorithm::" + name + r"\b", mir))
+            checks = set(re.findall(
+                r"Public::<(\d+), (\d+)>::verify::<(\d+)>"
+                r"\([^;\n]*const native::algorithm::" + name + r"\b", mir))
+            if len(signs) != 1 or len(checks) != 1:
+                raise ValueError(f"Missing native sign or verify dispatch for {variant}")
+            k, ell, public_bytes, gamma2 = next(iter(signs))
+            if checks != {(k, ell, gamma2)}:
+                raise ValueError(f"Different native sign and verify parameters for {variant}")
+            numbers += (k, ell, public_bytes, gamma2)
+        numbers = ", ".join(numbers)
         result.append(f"def {variant} : {structure} := ⟨{numbers}⟩")
     return "\n".join(result)
 
@@ -88,9 +104,29 @@ _6 = Shr(copy _3, const 31_i32);
 _5 = BitAnd(move _6, const 8380417_i32);
 _0 = Add(copy _3, move _5);
 """)
+    check(body(mir, r"fn mul_mod\(_1: i32, _2: i32\) -> i32"), """
+_4 = copy _1 as u64 (IntToInt);
+_5 = copy _2 as u64 (IntToInt);
+_3 = Mul(move _4, move _5);
+_9 = copy _3 as u128 (IntToInt);
+_8 = Mul(move _9, const 8396807_u128);
+_7 = Shr(move _8, const 46_i32);
+_6 = move _7 as u64 (IntToInt);
+_13 = Mul(copy _6, const 8380417_u64);
+_12 = Sub(copy _3, move _13);
+_11 = move _12 as i32 (IntToInt);
+_10 = Sub(move _11, const 8380417_i32);
+_15 = Shr(copy _10, const 31_i32);
+_14 = BitAnd(move _15, const 8380417_i32);
+_0 = Add(copy _10, move _14);
+""")
     return """def canonical (x : BitVec 32) : BitVec 32 := x + (x.sshiftRight 31 &&& 8380417)
 def center (x : BitVec 32) : BitVec 32 := x - ((~~~ (x - 4190209).sshiftRight 31) &&& 8380417)
 def addMod (a b : BitVec 32) : BitVec 32 := canonical (a + b - 8380417)
+def mulMod64 (a b : BitVec 32) : BitVec 32 :=
+  let product := a.signExtend 64 * b.signExtend 64
+  let quotient := ((product.setWidth 128 * 8396807) >>> 46).setWidth 64
+  canonical ((product - quotient * 8380417).setWidth 32 - 8380417)
 """
 
 
