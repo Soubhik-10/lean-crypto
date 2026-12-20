@@ -10,8 +10,7 @@ The optional `ml-dsa` feature of `lean-crypto` reexports this API as `ml_dsa`.
 
 Generate a fresh 32-byte seed with a cryptographic random number generator.
 Use `SigningKey::<MlDsa44>::from_seed(&seed)` to expand it once. Store the seed
-as the secret key, protect it and erase your copy when done. The backend's
-`zeroize` feature is enabled. Keep the expanded signer and its
+as the secret key, protect it and erase your copy when done. The signing key clears its stored secret material on drop. Keep the expanded signer and its
 `verifying_key()` for repeated operations. Import raw public keys with
 `VerifyingKey::<MlDsa44>::try_from(bytes)`. The parameter set is explicit.
 Public keys and signatures use the raw FIPS encodings without DER headers.
@@ -29,5 +28,5 @@ Both use `verify_with_context(message, context, signature)`. The shared
 `Signer` trait has no RNG input and uses deterministic signing with an empty
 context. `Verifier` uses the same empty context.
 
-RustCrypto's [ml-dsa](https://docs.rs/ml-dsa/0.1.3/ml_dsa/) reports no independent
-audit. The adapter has no formal verification claim.
+The in-tree FIPS 204 implementation handles ML-DSA-44. ML-DSA-65 still uses the previous implementation.
+[The Lean proof guide](../../formal/Dsa/README.md) describes the adapter contracts and their assumptions.
