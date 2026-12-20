@@ -35,24 +35,8 @@ The `lean-crypto` feature `slh-dsa` provides deterministic `Signer` and
 the 32-byte digest directly as the message to `Shake128s`. The adapter
 performs no transaction hashing or HashSLH-DSA prehashing.
 
-The `no_std` implementation uses stack space for the parsed and encoded
-signature and intermediate values. Measure peak usage on your target before
-deploying on small stacks. RustCrypto reports no independent audit of
-`slh-dsa` 0.2.0.
-
-## Stack observations
-
-Observed high-water marks in KiB on a Core i5-1340P, Rust 1.97.1,
-x86_64-pc-windows-msvc, thin LTO and one codegen unit. A fresh 8 MiB thread
-ran each operation on a 32-byte message with empty context. Signing includes
-`to_bytes()` and copying to a preallocated caller buffer. After each call,
-Windows `VirtualQuery` counted committed writable stack pages, excluding guard
-pages, at 4 KiB resolution. Totals include thread startup (8 KiB) and harness
-overhead. These are observations for this build. Allow headroom and measure
-on the deployment target, especially for debug builds.
-
-| Parameter | Key generation | Sign and encode | Verify |
-| --- | ---: | ---: | ---: |
-| `Shake256s` | 12 | 164 | 80 |
-| `Shake256f` | 12 | 260 | 120 |
-| `Shake128s` | 8 | 56 | 24 |
+The in-tree FIPS 205 implementation handles `Shake128s`. The remaining parameter sets still use the previous implementation.
+The implementation clears stored secret-key bytes and its randomized signing
+input buffer. Signing returns a fixed-size signature
+by value. Measure stack usage on the deployment target, especially in
+debug builds.
