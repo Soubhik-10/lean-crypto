@@ -1,7 +1,7 @@
 //! FIPS 204 algorithms 6–8, with cached matrix and key transforms.
 
-use super::Error;
 use super::polynomial::{N, Poly, Q, canonical, center, div_rem};
+use super::{EncodedKey, Error, MlDsaParams, SigningKey, VerifyingKey};
 use core::array;
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
@@ -244,7 +244,11 @@ impl<const K: usize, const L: usize> Public<K, L> {
 
 impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
     /// Algorithm 6. Split H(seed || k || l, 128) into rho, rho_prime and K.
-    pub(super) fn from_seed(seed: &[u8; 32], eta: i32) -> (Self, Public<K, L>, [u8; PK]) {
+    pub(super) fn from_seed<P>(seed: &[u8; 32], eta: i32) -> SigningKey<P>
+    where
+        P: MlDsaParams<Secret = Self, Public = Public<K, L>>,
+        EncodedKey<P>: From<[u8; PK]>,
+    {
         let mut expanded = Zeroizing::new([0u8; 128]);
         xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
         let (rho, rest) = expanded.split_at(32);
@@ -260,13 +264,20 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
             poly.ntt();
         }
 
-        let matrix = matrix(rho.try_into().expect("32-byte matrix seed"));
-        let mut encoded = [0; PK];
-        encoded[..32].copy_from_slice(rho);
-        let mut t1_ntt = [const { Poly::ZERO }; K];
+        // Fill the prepared key in place to avoid copying the expanded matrix.
+        let mut public = VerifyingKey::<P> {
+            key: Public {
+                matrix: matrix(rho.try_into().expect("32-byte matrix seed")),
+                t1_ntt: [const { Poly::ZERO }; K],
+                tr: [0; 64],
+            },
+            encoded: [0; PK].into(),
+        };
+        let Public { matrix, t1_ntt, tr } = &mut public.key;
+        public.encoded[..32].copy_from_slice(rho);
         for (i, (row, bytes)) in matrix
             .iter()
-            .zip(encoded[32..].chunks_exact_mut(T1_BYTES))
+            .zip(public.encoded[32..].chunks_exact_mut(T1_BYTES))
             .enumerate()
         {
             let mut t = Zeroizing::new(row_product(row, &secret.s1_ntt));
@@ -283,9 +294,11 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
             secret.t0_ntt[i].ntt();
             secret.s2_ntt[i].ntt();
         }
-        let mut tr = [0; 64];
-        xof(&mut tr, &[&encoded]);
-        (Self { secret }, Public { matrix, t1_ntt, tr }, encoded)
+        xof(tr, &[&public.encoded]);
+        SigningKey {
+            secret: Self { secret },
+            public,
+        }
     }
 
     /// Algorithm 7. Each attempt reserves L consecutive, distinct 16-bit nonces.

@@ -67,14 +67,7 @@ macro_rules! native_params {
             type Public = algorithm::Public<$k, $l>;
 
             fn expand(seed: &[u8; 32]) -> SigningKey<Self> {
-                let (secret, key, encoded) = Self::Secret::from_seed(seed, $params.eta);
-                SigningKey {
-                    secret,
-                    public: VerifyingKey {
-                        key,
-                        encoded: encoded.into(),
-                    },
-                }
+                Self::Secret::from_seed(seed, $params.eta)
             }
 
             fn decode(encoded: &[u8]) -> Self::Public {
