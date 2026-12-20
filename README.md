@@ -50,6 +50,8 @@ verifier require `alloc`. The reference prover requires `std` and Rust 1.97.1.
 
 `lean-ecdsa` supports P-384 with SHA-384 and P-521 with SHA-512. Their prehash
 inputs are 48 and 64 bytes; raw `r || s` signatures are 96 and 132 bytes.
+Curve arithmetic and ECDSA are implemented in-house; SHA-2 remains a supporting
+dependency. Full curve implementations are dev-only references.
 Both accept compressed or uncompressed SEC1 public keys. See the
 [ECDSA guide](crates/ecdsa) for encoding sizes and the reference benchmark setup.
 

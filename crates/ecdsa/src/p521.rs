@@ -1,82 +1,35 @@
-//! ECDSA over P-521 with SHA-512.
-//!
-//! Public keys use compressed or uncompressed SEC1 encoding. Signatures use
-//! fixed-width, big-endian `r || s`, with 66 bytes per scalar. Keep leading zero
-//! bytes in both scalars and public-key coordinates. Signing obtains its nonce
-//! from the caller's cryptographic random-number generator.
+//! ECDSA over P-521 with SHA-512 and fixed-width SEC1/raw signature encodings.
 
-use signature::{
-    RandomizedSigner, Verifier,
-    hazmat::{PrehashVerifier, RandomizedPrehashSigner},
-    rand_core::CryptoRng,
-};
-
-pub use p521_backend::ecdsa::{Signature, SigningKey, VerifyingKey};
-use p521_backend::elliptic_curve::Generate;
+use crate::{api::uint, arithmetic::Modulus, point::Curve};
 
 /// Size of a SHA-512 digest.
 pub const DIGEST_BYTES: usize = 64;
-/// Size of a big-endian private scalar.
+/// Size of a big-endian private scalar with seven unused high bits.
 pub const SECRET_KEY_BYTES: usize = 66;
-/// Size of an uncompressed SEC1 public key, including its prefix.
+/// Size of an uncompressed SEC1 public key including its prefix.
 pub const PUBLIC_KEY_BYTES: usize = 133;
-/// Size of the raw `r || s` signature.
+/// Size of a raw big-endian `r || s` signature with 66 bytes per component.
 pub const SIGNATURE_BYTES: usize = 132;
 
-/// Generates a private key using the caller's cryptographic RNG.
-pub fn key_gen(rng: &mut impl CryptoRng) -> SigningKey {
-    SigningKey::generate_from_rng(rng)
-}
+// NIST SP 800-186 section 3.2.1.5; a = -3, cofactor h = 1.
+pub(crate) const CURVE: Curve<9> = Curve {
+    field: Modulus::new(uint(
+        "01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    )),
+    order: Modulus::new(uint(
+        "01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409",
+    )),
+    b: uint(
+        "0051953EB9618E1C9A1F929A21A0B68540EEA2DA725B99B315F3B8B489918EF109E156193951EC7E937B1652C0BD3BB1BF073573DF883D2C34F1EF451FD46B503F00",
+    ),
+    gx: uint(
+        "00C6858E06B70404E9CD9E3ECB662395B4429C648139053FB521F828AF606B4D3DBAA14B5E77EFE75928FE1DC127A2FFA8DE3348B3C1856A429BF97E7E31C2E5BD66",
+    ),
+    gy: uint(
+        "011839296A789A3BC0045C8A5FB42C7D1BD998F54449579B446817AFBD17273E662C97EE72995EF42640C550B9013FAD0761353C7086A272C24088BE94769FD16650",
+    ),
+    bits: 521,
+    bytes: SECRET_KEY_BYTES,
+};
 
-/// Hashes `message` once with SHA-512 and signs it using the caller's RNG.
-///
-/// # Errors
-///
-/// Returns an error if the backend cannot produce a signature.
-pub fn sign(
-    key: &SigningKey,
-    message: &[u8],
-    rng: &mut impl CryptoRng,
-) -> Result<Signature, signature::Error> {
-    key.try_sign_with_rng(rng, message)
-}
-
-/// Signs a SHA-512 digest directly, without hashing it again.
-///
-/// # Errors
-///
-/// Returns an error if the backend cannot produce a signature.
-pub fn sign_prehash(
-    key: &SigningKey,
-    digest: &[u8; DIGEST_BYTES],
-    rng: &mut impl CryptoRng,
-) -> Result<Signature, signature::Error> {
-    key.sign_prehash_with_rng(rng, digest)
-}
-
-/// Hashes `message` once with SHA-512 and verifies a raw signature.
-///
-/// Returns false for an invalid SEC1 key, malformed or out-of-range signature,
-/// or failed verification. DER signatures are not accepted.
-pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    let (Ok(key), Ok(signature)) = (
-        VerifyingKey::from_sec1_bytes(public_key),
-        Signature::from_slice(signature),
-    ) else {
-        return false;
-    };
-    key.verify(message, &signature).is_ok()
-}
-
-/// Verifies a raw signature over a SHA-512 digest without hashing it again.
-///
-/// Returns false for malformed keys or signatures and failed verification.
-pub fn verify_prehash(public_key: &[u8], digest: &[u8; DIGEST_BYTES], signature: &[u8]) -> bool {
-    let (Ok(key), Ok(signature)) = (
-        VerifyingKey::from_sec1_bytes(public_key),
-        Signature::from_slice(signature),
-    ) else {
-        return false;
-    };
-    key.verify_prehash(digest, &signature).is_ok()
-}
+crate::api::curve_api!(9, sha2::Sha512);

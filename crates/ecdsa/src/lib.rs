@@ -2,6 +2,13 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+#[cfg(any(feature = "p384", feature = "p521"))]
+mod api;
+#[cfg(any(feature = "p384", feature = "p521"))]
+mod arithmetic;
+#[cfg(any(feature = "p384", feature = "p521"))]
+mod point;
+
 #[cfg(feature = "p384")]
 pub mod p384;
 #[cfg(feature = "p521")]

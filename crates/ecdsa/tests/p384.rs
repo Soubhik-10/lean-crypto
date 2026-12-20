@@ -83,7 +83,9 @@ fn published_vector_and_randomized_signing_preserve_the_message_contract() {
     let mut extended = expected.to_vec();
     extended.push(0);
     assert!(!p384::verify(&public_key, message, &extended));
-    let der = p384::Signature::from_slice(&expected).unwrap().to_der();
+    let der = p384_reference::ecdsa::Signature::from_slice(&expected)
+        .unwrap()
+        .to_der();
     assert!(!p384::verify(&public_key, message, der.as_bytes()));
     assert!(p384::SigningKey::from_slice(&[0; p384::SECRET_KEY_BYTES]).is_err());
     assert!(p384::SigningKey::from_slice(&[0xff; p384::SECRET_KEY_BYTES]).is_err());

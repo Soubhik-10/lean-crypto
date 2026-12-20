@@ -1,0 +1,249 @@
+//! Independent implementation agreement, scalar boundaries and strict SEC1 parsing.
+
+#![cfg(any(feature = "p384", feature = "p521"))]
+
+use hex_literal::hex;
+use rand_chacha::{
+    ChaCha20Rng,
+    rand_core::{SeedableRng, TryCryptoRng, TryRng},
+};
+use signature::{RandomizedSigner, Verifier};
+
+// A test-only stream for checking rejection sampling. Never use it for real keys.
+struct Candidates<const N: usize> {
+    values: [[u8; N]; 3],
+    used: usize,
+}
+
+impl<const N: usize> TryRng for Candidates<N> {
+    type Error = core::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        unreachable!("the sampler must fill an encoded scalar")
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        unreachable!("the sampler must fill an encoded scalar")
+    }
+
+    fn try_fill_bytes(&mut self, output: &mut [u8]) -> Result<(), Self::Error> {
+        output.copy_from_slice(&self.values[self.used]);
+        self.used += 1;
+        Ok(())
+    }
+}
+
+impl<const N: usize> TryCryptoRng for Candidates<N> {}
+
+fn minus_one(mut bytes: Vec<u8>) -> Vec<u8> {
+    for byte in bytes.iter_mut().rev() {
+        let (value, borrow) = byte.overflowing_sub(1);
+        *byte = value;
+        if !borrow {
+            break;
+        }
+    }
+    bytes
+}
+
+fn subtract(order: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut result = order.to_vec();
+    let mut borrow = 0u16;
+    for (out, byte) in result.iter_mut().zip(value).rev() {
+        let difference = u16::from(*out).wrapping_sub(u16::from(*byte) + borrow);
+        *out = difference as u8;
+        borrow = difference >> 15;
+    }
+    assert_eq!(borrow, 0);
+    result
+}
+
+macro_rules! check_curve {
+    ($curve:ident, $reference:ident, $order:expr, $prime:expr) => {{
+        use lean_ecdsa::$curve as curve;
+        use $reference::ecdsa::{
+            Signature as ReferenceSignature, SigningKey as ReferenceKey,
+            VerifyingKey as ReferencePublic,
+        };
+        let order = $order;
+        let prime = $prime;
+        let width = curve::SECRET_KEY_BYTES;
+        let mut rng = ChaCha20Rng::from_seed([29; 32]);
+        let mut one = [0; curve::SECRET_KEY_BYTES];
+        one[width - 1] = 1;
+        let mut two = one;
+        two[width - 1] = 2;
+        let mut candidates = Candidates {
+            values: [[0; curve::SECRET_KEY_BYTES], order, one],
+            used: 0,
+        };
+        let sampled = curve::key_gen(&mut candidates);
+        assert_eq!(sampled.to_bytes(), one);
+        assert_eq!(candidates.used, 3);
+        candidates.used = 0;
+        let zero_digest = [0; curve::DIGEST_BYTES];
+        let nonce_one = curve::sign_prehash(&sampled, &zero_digest, &mut candidates)
+            .unwrap()
+            .to_bytes();
+        assert_eq!(candidates.used, 3);
+        let generator = sampled.verifying_key().to_sec1_point(false);
+        assert_eq!(&nonce_one[..width], &generator.as_bytes()[1..1 + width]);
+        assert_eq!(&nonce_one[width..], &nonce_one[..width]);
+        assert!(curve::verify_prehash(
+            generator.as_bytes(),
+            &zero_digest,
+            &nonce_one
+        ));
+        let mut nonsquare = vec![0; width + 1];
+        nonsquare[0] = 2;
+        let rejected_x = (0..32u8).find(|x| {
+            nonsquare[width] = *x;
+            ReferencePublic::from_sec1_bytes(&nonsquare).is_err()
+        });
+        assert!(
+            rejected_x.is_some(),
+            "the parser test needs a nonsquare RHS"
+        );
+        for prefix in [2, 3] {
+            nonsquare[0] = prefix;
+            assert!(curve::VerifyingKey::from_sec1_bytes(&nonsquare).is_err());
+        }
+        let random = curve::key_gen(&mut rng).to_bytes();
+        let cases = [
+            one.to_vec(),
+            two.to_vec(),
+            minus_one(order.to_vec()),
+            random.to_vec(),
+        ];
+        let long_message = [0xa5; 257];
+        let messages = [
+            b"".as_slice(),
+            b"sample".as_slice(),
+            long_message.as_slice(),
+            b"native/reference".as_slice(),
+        ];
+        for (secret, message) in cases.iter().zip(messages) {
+            let key = curve::SigningKey::from_slice(secret).unwrap();
+            let reference = ReferenceKey::from_slice(secret).unwrap();
+            let public = key.verifying_key().to_sec1_point(false);
+            let compressed = key.verifying_key().to_sec1_point(true);
+            assert_eq!(
+                public.as_bytes(),
+                reference.verifying_key().to_sec1_point(false).as_bytes()
+            );
+            assert_eq!(
+                compressed.as_bytes(),
+                reference.verifying_key().to_sec1_point(true).as_bytes()
+            );
+            let signed = curve::sign(&key, message, &mut rng).unwrap().to_bytes();
+            reference
+                .verifying_key()
+                .verify(message, &ReferenceSignature::from_slice(&signed).unwrap())
+                .unwrap();
+            let reference_signature: ReferenceSignature =
+                reference.try_sign_with_rng(&mut rng, message).unwrap();
+            for encoded in [public.as_bytes(), compressed.as_bytes()] {
+                assert!(curve::verify(
+                    encoded,
+                    message,
+                    &reference_signature.to_bytes()
+                ));
+                assert!(curve::verify(encoded, message, &signed));
+                assert_eq!(
+                    curve::VerifyingKey::from_sec1_bytes(encoded)
+                        .unwrap()
+                        .to_sec1_point(false)
+                        .as_bytes(),
+                    public.as_bytes()
+                );
+            }
+            let mut opposite_s = signed;
+            opposite_s[width..].copy_from_slice(&subtract(&order, &signed[width..]));
+            assert!(curve::verify(public.as_bytes(), message, &opposite_s));
+            reference
+                .verifying_key()
+                .verify(
+                    message,
+                    &ReferenceSignature::from_slice(&opposite_s).unwrap(),
+                )
+                .unwrap();
+
+            for scalar in [
+                &[0; curve::SECRET_KEY_BYTES][..],
+                order.as_slice(),
+                &[0xff; curve::SECRET_KEY_BYTES][..],
+            ] {
+                assert!(curve::SigningKey::from_slice(scalar).is_err());
+                for half in [0, width] {
+                    let mut malformed = signed;
+                    malformed[half..half + width].copy_from_slice(scalar);
+                    assert!(curve::Signature::from_slice(&malformed).is_err());
+                    assert!(!curve::verify(public.as_bytes(), message, &malformed));
+                }
+            }
+            assert!(curve::SigningKey::from_slice(&secret[1..]).is_err());
+            for coordinate in [1, 1 + width] {
+                let mut malformed = public.as_bytes().to_vec();
+                malformed[coordinate..coordinate + width].copy_from_slice(&prime);
+                assert!(curve::VerifyingKey::from_sec1_bytes(&malformed).is_err());
+            }
+            let mut malformed = compressed.as_bytes().to_vec();
+            malformed[1..].copy_from_slice(&prime);
+            assert!(curve::VerifyingKey::from_sec1_bytes(&malformed).is_err());
+            if width == 66 {
+                let mut malformed = compressed.as_bytes().to_vec();
+                malformed[1] |= 2;
+                assert!(curve::VerifyingKey::from_sec1_bytes(&malformed).is_err());
+                let mut malformed = secret.to_vec();
+                malformed[0] |= 2;
+                assert!(curve::SigningKey::from_slice(&malformed).is_err());
+                for half in [0, width] {
+                    let mut malformed = signed;
+                    malformed[half] |= 2;
+                    assert!(curve::Signature::from_slice(&malformed).is_err());
+                }
+            }
+            let mut off_curve = public.as_bytes().to_vec();
+            off_curve[width * 2] ^= 1;
+            assert!(curve::VerifyingKey::from_sec1_bytes(&off_curve).is_err());
+            let mut hybrid = public.as_bytes().to_vec();
+            hybrid[0] = 6 | (hybrid[width * 2] & 1);
+            let mut extended = public.as_bytes().to_vec();
+            extended.push(0);
+            for malformed in [
+                &[0][..],
+                &public.as_bytes()[1..],
+                hybrid.as_slice(),
+                extended.as_slice(),
+            ] {
+                assert!(curve::VerifyingKey::from_sec1_bytes(malformed).is_err());
+            }
+        }
+    }};
+}
+
+#[test]
+fn native_curves_match_reference_and_enforce_encodings() {
+    #[cfg(feature = "p384")]
+    check_curve!(
+        p384,
+        p384_reference,
+        hex!(
+            "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+        ),
+        hex!(
+            "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+        )
+    );
+    #[cfg(feature = "p521")]
+    check_curve!(
+        p521,
+        p521_reference,
+        hex!(
+            "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409"
+        ),
+        hex!(
+            "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        )
+    );
+}
