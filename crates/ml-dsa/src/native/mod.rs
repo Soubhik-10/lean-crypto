@@ -9,6 +9,7 @@ use core::fmt;
 use hybrid_array::{
     Array, ArraySize,
     sizes::{U1312, U1952, U2420, U3309},
+    typenum::Unsigned,
 };
 pub use signature::{Error, rand_core};
 use zeroize::Zeroizing;
@@ -156,15 +157,61 @@ impl<P: MlDsaParams> SigningKey<P> {
         random: &[u8; 32],
     ) -> Result<Signature<P>, Error> {
         let mut output = Signature::<P>::default();
+        self.sign_into_inner(message, context, random, output.as_mut_slice())?;
+        Ok(output)
+    }
+
+    /// Write a deterministic pure ML-DSA signature into an exact-length buffer.
+    ///
+    /// An invalid context or output length, or signing exhaustion, leaves the
+    /// output unchanged and returns an error.
+    pub fn sign_with_context_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if context.len() > 255 || output.len() != P::SignatureSize::USIZE {
+            return Err(Error::new());
+        }
+        self.sign_into_inner(message, context, &[0; 32], output)
+    }
+
+    /// Write a hedged pure ML-DSA signature into an exact-length buffer.
+    ///
+    /// Invalid context or output length is rejected before reading the RNG.
+    /// Any returned error leaves the output unchanged.
+    pub fn sign_randomized_into<R: rand_core::TryCryptoRng + ?Sized>(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut R,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if context.len() > 255 || output.len() != P::SignatureSize::USIZE {
+            return Err(Error::new());
+        }
+        let mut random = Zeroizing::new([0; 32]);
+        rng.try_fill_bytes(&mut random[..])
+            .map_err(|_| Error::new())?;
+        self.sign_into_inner(message, context, &random, output)
+    }
+
+    fn sign_into_inner(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        random: &[u8; 32],
+        output: &mut [u8],
+    ) -> Result<(), Error> {
         P::sign(
             &self.secret,
             &self.public.key,
             message,
             context,
             random,
-            &mut output,
-        )?;
-        Ok(output)
+            output,
+        )
     }
 }
 
