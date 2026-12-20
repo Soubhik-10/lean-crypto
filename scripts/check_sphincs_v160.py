@@ -90,6 +90,17 @@ def main():
     run.mkdir(parents=True)
     print(run, flush=True)
     common = reference_sources(pin)
+    # Build both the hash models and their proof dependencies in this run.
+    # Lake's Batching target only compiles the models.
+    ethlib = json.loads((FORMAL / "ethlib.json").read_text())
+    for directory, key in (("ethlib-models", "files"), ("ethlib-proofs", "proof_files")):
+        for path, digest in ethlib[key].items():
+            if not re.fullmatch(r"EthLib/(?:[a-zA-Z0-9_]+/)+[a-zA-Z0-9_]+\.lean", path):
+                raise ValueError(f"invalid EthLib module {path}")
+            data = (FORMAL / ".cache" / directory / path).read_bytes()
+            if sha(data) != digest:
+                raise ValueError(f"EthLib hash differs for {path}")
+            common[path] = data
     common["Implementation/Shake256.lean"] = (PROFILE / "Shake256.lean").read_bytes()
     for module in ("Batching/Keccak", "RustCrypto/Hash/Statement", "RustCrypto/Models/Simd",
                    "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks",
@@ -118,6 +129,13 @@ def main():
         "LeanSphincs/Exhaustion": PROFILE / "Exhaustion.lean",
         "LeanSphincs/Randomizer": PROFILE / "Randomizer.lean",
         "LeanSphincs/Signer": PROFILE / "Signer.lean",
+        "LeanSphincs/Cache": PROFILE / "Cache.lean",
+        "LeanSphincs/Parent": PROFILE / "Parent.lean",
+        "LeanSphincs/Climb": PROFILE / "Climb.lean",
+        "LeanSphincs/Walk": PROFILE / "Walk.lean",
+        "LeanSphincs/RecoverChains": PROFILE / "RecoverChains.lean",
+        "LeanSphincs/RecoverWots": PROFILE / "RecoverWots.lean",
+        "LeanSphincs/RecoverLayer": PROFILE / "RecoverLayer.lean",
         "Audit": PROFILE / "Audit.lean",
     }
     models = {module: path.read_bytes() for module, path in contracts.items()}

@@ -25,6 +25,12 @@ jobs:
     if: ${{ !inputs.verifier_only }}
     uses: ./.github/workflows/sphincs-source.yml
 
+  sphincs-v160:
+    if: ${{ !inputs.verifier_only }}
+    uses: ./.github/workflows/sphincs-source.yml
+    with:
+      v160: true
+
   library:
     if: ${{ !inputs.verifier_only }}
     name: Shared Lean library and adapter models
@@ -422,7 +428,7 @@ jobs:
 
   report-failure:
     name: Report scheduled verification failures
-    needs: [library, dsa-proofs, proofs, conformance, sphincs-source, verifier-proofs, verifier-conformance]
+    needs: [library, dsa-proofs, proofs, conformance, sphincs-source, sphincs-v160, verifier-proofs, verifier-conformance]
     if: github.event_name == 'schedule' && failure() && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

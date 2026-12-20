@@ -82,7 +82,7 @@ private theorem expand_reads (input : Bytes) (h : input.length = 74) :
   exact ⟨first_twenty _ _, rfl⟩
 
 set_option maxRecDepth 8192
-@[local step] private theorem context_new_spec (public_key : Block 40#usize) :
+@[local step] theorem context_new_spec (public_key : Block 40#usize) :
     hash.HashContext.new public_key ⦃ out =>
       out.val = public_key.val.take 20 ++ List.replicate 62 0#u8 ⦄ := by
   unfold hash.HashContext.new
@@ -92,7 +92,7 @@ set_option maxRecDepth 8192
   step*
   simp_all [List.slice, List.setSlice!]
 
-@[local step] private theorem set_domain_spec (self : hash.HashContext) (domain pair : U32) :
+@[local step] theorem set_domain_spec (self : hash.HashContext) (domain pair : U32) :
     hash.HashContext.set_domain self domain pair ⦃ out =>
       out.val = ((self.val.set 29 (UScalar.cast .U8 domain)).setSlice!
         30 (core.num.U32.to_be_bytes pair).val).setSlice! 34 (List.replicate 8 0#u8) ⦄ := by

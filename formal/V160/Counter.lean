@@ -11,7 +11,7 @@ set_option maxHeartbeats 1600000
 local notation "Node" => Block 20#usize
 local notation "Address" => hash.HashContext
 
-private theorem be32 (x : U32) :
+theorem be32 (x : U32) :
     native (core.num.U32.to_be_bytes x).val = Spec.be 4 x.val := by
   have bound : x.bv.toNat < 4294967296 := x.bv.isLt
   simp [native, core.num.U32.to_be_bytes, BitVec.toBEBytes, BitVec.toLEBytes, Spec.be, List.range_succ]
@@ -23,7 +23,7 @@ private theorem be32 (x : U32) :
   all_goals simp only [U32.bv] at *
   all_goals omega
 
-private theorem encode (a : Address) (m : Node) (c : Block 4#usize) :
+theorem encode (a : Address) (m : Node) (c : Block 4#usize) :
     hash.HashContext.encode a m c ⦃ out =>
       out.1.val = (RustCrypto.digest (a.val.take 42 ++ m.val ++ c.val)).val.take 20 ∧
       out.2.val.take 42 = a.val.take 42 ⦄ := by
@@ -36,6 +36,25 @@ private theorem encode (a : Address) (m : Node) (c : Block 4#usize) :
   step with truncate_spec
   simp_all [List.slice, List.setSlice!, List.take_append, List.drop_append,
     List.append_assoc, List.take_of_length_le, List.drop_of_length_le]
+
+theorem codeword_at (a : Address) (m : Node) (c : Block 4#usize) (fb : Node)
+    (p : Bytes) (l t k : Nat)
+    (ha : native (a.val.take 42) = p ++ Spec.adrs l t Spec.ENCODING k)
+    (hf : fb.val = (RustCrypto.digest (a.val.take 42 ++ m.val ++ c.val)).val.take 20) :
+    wots.codeword fb ⦃ o =>
+      let ds := run (Spec.digits p l t k (native m.val) (native c.val))
+      o.map (fun d => d.val.map UScalar.val) = if ds.sum = Spec.T then some ds else none ⦄ := by
+  let xs := keccak (p ++ Spec.adrs l t Spec.ENCODING k ++ native m.val ++ native c.val)
+  have hcode : native fb.val = xs.take 20 := by
+    rw [hf, show ∀ ys : List U8, native (ys.take 20) = (native ys).take 20 from
+      fun ys => by simp [native], keccak_input]
+    have app (x y : List U8) : native (x ++ y) = native x ++ native y := List.map_append
+    rw [app, app, ha]
+  apply WP.spec_mono (codeword fb xs (keccak_length _) hcode)
+  intro o ho
+  simp only [Spec.digits, run_bind, run_pure, run_map, run_hash]
+  simp only [xs, base2b, keccak_length] at ho
+  exact ho
 
 /-- The source search preserves the address prefix and returns the same
     first counter and digits, or exhausts precisely the reference budget. -/
@@ -63,21 +82,9 @@ theorem find_encoding (address : Address) (m : Node) (limit : U64) (hlim : limit
       have fuel : limit.val-c.val = (limit.val-(c.val+1))+1 := by omega
       rw [fuel, Spec.wotsCounter, run_bind] at hs
       simp only [lift, bind_ok]
-      let xs := keccak (p ++ Spec.adrs l t Spec.ENCODING k ++ native m.val ++ Spec.be 4 c.val)
       step with encode as ⟨fb,a',hf,ha'⟩
-      have hcode : native fb.val = xs.take 20 := by
-        rw [hf, show ∀ ys : List U8, native (ys.take 20) = (native ys).take 20 from
-          fun ys => by simp [native], keccak_input]
-        have app (x y : List U8) : native (x ++ y) = native x ++ native y := List.map_append
-        rw [app, app, hp, ha, be32, cast_eq]
-      step with codeword fb xs (keccak_length _) hcode as ⟨o,ho⟩
-      have test : o.map (fun d => d.val.map UScalar.val) =
-          let ds := run (Spec.digits p l t k (native m.val) (Spec.be 4 c.val))
-          if ds.sum = Spec.T then some ds else none := by
-        simp only [Spec.digits, run_bind, run_pure, run_map, run_hash]
-        simp only [base2b, keccak_length] at ho
-        exact ho
-      dsimp only at test
+      step with codeword_at a m _ fb p l t k (by rw [hp,ha]) hf as ⟨o,test⟩
+      rw [be32, cast_eq] at test
       split at test
       · rename_i hit
         rw [ite_eq_left hit, run_pure] at hs

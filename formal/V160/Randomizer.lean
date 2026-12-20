@@ -1,6 +1,7 @@
 module
 public import LeanSphincs.Hash
 public import LeanSphincs.Index
+import LeanCrypto.BigEndian
 
 @[expose] public section
 namespace V160.Source
@@ -9,32 +10,11 @@ attribute [local irreducible] run keccak Spec.randomizer Spec.digest
 set_option maxHeartbeats 1200000
 
 private theorem bigEndian_succ (n x : Nat) :
-    Spec.be (n+1) x = Spec.be n (x / 256) ++ [x.toUInt8] := by
-  simp only [Spec.be,List.range_succ_eq_map,List.reverse_cons,List.map_append,
-    List.map_cons,List.map_nil,← List.map_reverse,List.map_map,pow_zero,Nat.div_one]
-  congr 1
-  apply List.map_congr_left
-  intro i _
-  simp [Function.comp,Nat.div_div_eq_div_mul,Nat.pow_succ']
+    Spec.be (n+1) x = Spec.be n (x / 256) ++ [x.toUInt8] :=
+  LeanCrypto.BigEndian.bigEndian_succ n x
 
-private theorem bigEndian_toNat (xs : Bytes) : Spec.be xs.length (Spec.toNat xs) = xs := by
-  suffices ∀ ys : List UInt8, Spec.be ys.reverse.length (Spec.toNat ys.reverse) = ys.reverse by
-    simpa using this xs.reverse
-  intro ys
-  induction ys with
-  | nil => rfl
-  | cons b rest ih =>
-    rw [List.reverse_cons]
-    let xs := rest.reverse
-    have h : Spec.toNat (xs ++ [b]) = 256 * Spec.toNat xs + b.toNat := by
-      simp [Spec.toNat,List.foldl_append]
-    have hb := b.toNat_lt
-    rw [List.length_append,List.length_singleton,h,bigEndian_succ]
-    have hdiv : (256 * Spec.toNat xs + b.toNat) / 256 = Spec.toNat xs := by omega
-    rw [hdiv,ih]
-    congr 2
-    apply UInt8.toNat_inj.mp
-    simp
+private theorem bigEndian_toNat (xs : Bytes) : Spec.be xs.length (Spec.toNat xs) = xs :=
+  LeanCrypto.BigEndian.bigEndian_toNat xs
 
 private theorem decode_be (n x : Nat) :
     Spec.toNat (Spec.be n x) = x % 256^n := by
@@ -256,12 +236,6 @@ theorem find_randomizer (key message : Key) (rho : Node) (limit : U64)
       exact ⟨⟨hl,hr.trans hinv⟩,by dsimp only; omega⟩
   · simp
 
-private theorem new_context (key : Key) : hash.HashContext.new key ⦃ _ => True ⦄ := by
-  unfold hash.HashContext.new
-  simp only [params.NODE_BYTES, alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndex.index,
-    lean_sphincs.core.ops.index.IndexArray, Aeneas.Std.core.ops.index.IndexArray]
-  step*
-
 /-- For a cached key with the reference public bytes, randomizer exhaustion
     returns the exact signing error before the top tree is accessed. -/
 theorem randomizer_exhausted (key : signing.SigningKey) (msg : Key)
@@ -285,7 +259,7 @@ theorem randomizer_exhausted (key : signing.SigningKey) (msg : Key)
   step with randomizer_bytes as ⟨rho,hr⟩
   rw [hp,hprf] at hr
   simp only [limit, bind_ok, signing.sign_prepared]
-  step with new_context
+  step with context_new_spec
   step with find_randomizer key.public_key msg rho 4294967296#u64 sk hkey hh as ⟨o,ho⟩
   rw [hr, show 4294967296 = Spec.ATTEMPTS from rfl, h] at ho
   rw [Option.map_eq_none_iff.mp ho]

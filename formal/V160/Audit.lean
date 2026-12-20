@@ -8,6 +8,12 @@ import all V160.Chains
 import all V160.Openings
 import all V160.Layers
 import all V160.Roundtrip
+import all V160.Adapter
+import all Adapters.V160
+import all LeanCrypto.Bytes
+import all LeanCrypto.BigEndian
+import all LeanCrypto.Merkle
+import all LeanCrypto.Signature
 import all LeanSphincs.TypesExternal
 import all LeanSphincs.Types
 import all LeanSphincs.FunsExternal
@@ -19,6 +25,17 @@ import all LeanSphincs.Signer
 import all LeanSphincs.Wots
 import all LeanSphincs.Counter
 import all LeanSphincs.Randomizer
+import all LeanSphincs.PublicKey
+import all LeanSphincs.Path
+import all LeanSphincs.Layer
+import all LeanSphincs.Exhaustion
+import all LeanSphincs.Cache
+import all LeanSphincs.Parent
+import all LeanSphincs.Climb
+import all LeanSphincs.Walk
+import all LeanSphincs.RecoverChains
+import all LeanSphincs.RecoverWots
+import all LeanSphincs.RecoverLayer
 import all RustCrypto.Common.ByteBridge
 import all RustCrypto.Serialization.ReadBytes
 import all RustCrypto.Common.ByteRelations
@@ -42,11 +59,17 @@ run_cmd do
     `V160.layer_roundtrip, `V160.chunks_eq, `V160.digest_eq, `V160.fors_eq,
     `V160.wots_eq, `V160.layer_eq, `V160.verify_slices,
     `V160.climb_path, `V160.wots_roundtrip, `V160.fors_roundtrip, `V160.signed_layer,
-    `V160.sign_verify, `V160.keygen_fields, `V160.sign_erasure,
+    `V160.adapter_verify, `V160.adapter_input, `V160.sign_verify, `V160.keygen_fields, `V160.sign_erasure,
     `V160.Source.parameters, `V160.Source.read_field,
     `V160.Source.digest_bytes, `V160.Source.randomizer_bytes, `V160.Source.codeword,
     `V160.Source.digest_index, `V160.Source.fors_position, `V160.Source.expand_key,
     `V160.Source.find_encoding, `V160.Source.find_randomizer, `V160.Source.randomizer_exhausted,
+    `V160.Source.cached_public_key, `V160.Source.write_path, `V160.Source.set_tree, `V160.Source.encoding_address,
+    `V160.Source.layer_position, `V160.Source.wots_exhausted, `V160.Source.counter_exhausted,
+    `V160.Source.write_top_path, `V160.Source.domain_address, `V160.Source.set_position,
+    `V160.Source.hash_parent, `V160.Source.climb_path_bytes, `V160.Source.hash_node,
+    `V160.Source.walk_chain, `V160.Source.recover_chains, `V160.Source.recover_wots,
+    `V160.Source.recover_layer,
     `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
   for declName in required do
     match env.find? declName with
@@ -54,7 +77,8 @@ run_cmd do
     | _ => throwError "missing required 160-v1 theorem {declName}"
   let mut count : Nat := 0
   for (declName, info) in env.constants.toList do
-    if [`V160, `lean_sphincs.v160, `Implementation.Shake256, `RustParser, `RustCrypto, `Batching.KeccakModel].any
+    if [`V160, `Adapters.V160, `LeanCrypto, `lean_sphincs.v160,
+        `Implementation.Shake256, `RustParser, `RustCrypto, `Batching.KeccakModel].any
         (·.isPrefixOf (privateToUserName declName)) then
       if info.isAxiom then throwError "unexpected assumption {declName}"
       for dep in ← collectAxioms declName do

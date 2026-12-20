@@ -22,6 +22,13 @@ VARIANTS = {
 }
 
 
+def cargo_args(name, v160):
+    args = ["--lib", "-p", "lean-sphincs", "--no-default-features", "--locked", *VARIANTS[name][1]]
+    if v160:
+        args.extend(["--features", "v160"])
+    return args
+
+
 def source_snapshot():
     paths = sorted((ROOT / "crates/sphincs/src").rglob("*.rs"))
     paths += [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "crates/sphincs/Cargo.toml"]
@@ -48,9 +55,7 @@ def main():
     manifests = []
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
     for name in args.variant or VARIANTS:
-        flags, extra = VARIANTS[name]
-        if args.v160:
-            extra = [*extra, "--features", "v160"]
+        flags, _ = VARIANTS[name]
         output = run_root / name
         output.mkdir()
         env = os.environ.copy()
@@ -62,7 +67,7 @@ def main():
         env["CARGO_TARGET_DIR"] = str((args.target_dir or (ROOT / "formal/.cache/extraction-targets")) / name)
         command = [str(charon), "cargo", "--sysroot", "default", "--preset", "aeneas",
                    "--error-on-warnings", "--dest-file", str(output / "lean_sphincs.llbc"),
-                   "--", "--lib", "-p", "lean-sphincs", "--no-default-features", "--locked", *extra]
+                   "--", *cargo_args(name, args.v160)]
         with (output / "charon.log").open("w", encoding="utf-8") as log:
             result = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
         if result.returncode:
