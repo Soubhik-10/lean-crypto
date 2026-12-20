@@ -31,14 +31,17 @@ const _: () = {
 
 use alloy_primitives::B256;
 use evm2::precompiles;
-use lean_sphincs::{Signature, key_gen, sign, verify};
+use lean_sphincs::v160::{self as native, Signature, key_gen, sign, verify};
+use reference_sphincs_v160 as upstream;
 use secp256k1::{Message, SecretKey, ecdsa::RecoverableSignature};
 use std::sync::OnceLock;
 
+const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/v160/known_answer.hex");
+
 struct Case {
     seed: B256,
-    message: lean_sphincs::Message,
-    public_key: lean_sphincs::PublicKey,
+    message: native::Message,
+    public_key: native::PublicKey,
     signature: Signature,
     reference_key: reference::PublicKey,
     reference_signature: reference::ParsedSignature,

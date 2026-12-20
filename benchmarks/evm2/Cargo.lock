@@ -2189,6 +2189,11 @@ dependencies = [
 [[package]]
 name = "keccak256"
 version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM?rev=9e2be15fa108cebd2b374f20e7e5955af6cacdbf#9e2be15fa108cebd2b374f20e7e5955af6cacdbf"
+
+[[package]]
+name = "keccak256"
+version = "0.1.0"
 source = "git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365#c61a17c4349fc810cb3715cf6d7ae71a871da365"
 
 [[package]]
@@ -2289,9 +2294,10 @@ dependencies = [
  "alloy-primitives",
  "codspeed-divan-compat",
  "evm2",
- "keccak256",
+ "keccak256 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365)",
  "lean-sphincs",
- "lean_sphincs",
+ "lean_sphincs 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=9e2be15fa108cebd2b374f20e7e5955af6cacdbf)",
+ "lean_sphincs 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365)",
  "secp256k1 0.33.1",
  "serde",
  "serde_json",
@@ -2301,9 +2307,17 @@ dependencies = [
 [[package]]
 name = "lean_sphincs"
 version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM?rev=9e2be15fa108cebd2b374f20e7e5955af6cacdbf#9e2be15fa108cebd2b374f20e7e5955af6cacdbf"
+dependencies = [
+ "keccak256 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=9e2be15fa108cebd2b374f20e7e5955af6cacdbf)",
+]
+
+[[package]]
+name = "lean_sphincs"
+version = "0.1.0"
 source = "git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365#c61a17c4349fc810cb3715cf6d7ae71a871da365"
 dependencies = [
- "keccak256",
+ "keccak256 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365)",
 ]
 
 [[package]]

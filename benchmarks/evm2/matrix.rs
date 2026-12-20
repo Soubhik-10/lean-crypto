@@ -7,6 +7,8 @@ mod sampling;
 
 use alloy_primitives::{B256, keccak256_uncached};
 use fixtures::Fixtures;
+use lean_sphincs as native;
+use reference_sphincs as upstream;
 use sampling::{Case, Measurement};
 use serde::Serialize;
 use std::{
@@ -18,6 +20,7 @@ use std::{
     path::PathBuf,
 };
 
+const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/known_answer.hex");
 const HASH_SIZES: [usize; 14] = [
     0, 32, 58, 62, 72, 76, 128, 132, 135, 136, 137, 328, 688, 4096,
 ];

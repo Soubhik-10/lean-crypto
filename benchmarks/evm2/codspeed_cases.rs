@@ -1,11 +1,11 @@
-use super::fixtures;
+use super::{fixtures, native};
 use divan::{Bencher, black_box};
 
 #[divan::bench(args = [0, 1, 2])]
-fn verify(bencher: Bencher, index: usize) {
+fn v160_verify(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];
     bencher.bench(|| {
-        lean_sphincs::verify(
+        native::verify(
             black_box(&case.public_key),
             black_box(&case.message),
             black_box(case.signature.as_slice()),
@@ -14,23 +14,31 @@ fn verify(bencher: Bencher, index: usize) {
 }
 
 #[divan::bench(args = [0, 1, 2])]
-fn sign(bencher: Bencher, index: usize) {
+fn v160_sign(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];
-    bencher.bench(|| lean_sphincs::sign(black_box(&case.seed), black_box(&case.message)));
+    bencher.bench(|| native::sign(black_box(&case.seed), black_box(&case.message)).unwrap());
+}
+
+#[divan::bench(args = [0, 1, 2])]
+fn v160_sign_cached(bencher: Bencher, index: usize) {
+    let case = &fixtures().cases[index];
+    let signer = native::SigningKey::from_seed(&case.seed);
+    assert_eq!(signer.sign(&case.message).unwrap(), case.signature);
+    bencher.bench(|| signer.sign(black_box(&case.message)).unwrap());
 }
 
 #[divan::bench]
-fn key_gen(bencher: Bencher) {
+fn v160_key_gen(bencher: Bencher) {
     let case = &fixtures().cases[0];
-    bencher.bench(|| lean_sphincs::key_gen(black_box(&case.seed)));
+    bencher.bench(|| native::key_gen(black_box(&case.seed)));
 }
 
 #[divan::bench]
-fn late_reject(bencher: Bencher) {
+fn v160_late_reject(bencher: Bencher) {
     let fixtures = fixtures();
     let case = &fixtures.cases[0];
     bencher.bench(|| {
-        lean_sphincs::verify(
+        native::verify(
             black_box(&case.public_key),
             black_box(&case.message),
             black_box(fixtures.late_reject.as_slice()),
@@ -59,7 +67,7 @@ fn keccak256(bencher: Bencher, bytes: usize) {
 
 // The dependency uses its own hashing backend in both feature configurations.
 #[divan::bench(args = [0, 1, 2])]
-fn reference_verify_wire(bencher: Bencher, index: usize) {
+fn v160_reference_verify_wire(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];
     bencher.bench(|| {
         super::reference::verify(
@@ -72,7 +80,7 @@ fn reference_verify_wire(bencher: Bencher, index: usize) {
 
 // Parsed inputs expose the cost of verification without wire decoding.
 #[divan::bench(args = [0, 1, 2])]
-fn reference_verify_parsed(bencher: Bencher, index: usize) {
+fn v160_reference_verify_parsed(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];
     bencher.bench(|| {
         super::reference::verify_parsed(
@@ -84,19 +92,19 @@ fn reference_verify_parsed(bencher: Bencher, index: usize) {
 }
 
 #[divan::bench(args = [0, 1, 2])]
-fn reference_sign(bencher: Bencher, index: usize) {
+fn v160_reference_sign(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];
     bencher.bench(|| super::reference::sign(black_box(&case.seed), black_box(&case.message)));
 }
 
 #[divan::bench]
-fn reference_key_gen(bencher: Bencher) {
+fn v160_reference_key_gen(bencher: Bencher) {
     let case = &fixtures().cases[0];
     bencher.bench(|| super::reference::key_gen(black_box(&case.seed)));
 }
 
 #[divan::bench]
-fn reference_late_reject(bencher: Bencher) {
+fn v160_reference_late_reject(bencher: Bencher) {
     let fixtures = fixtures();
     let case = &fixtures.cases[0];
     bencher.bench(|| {

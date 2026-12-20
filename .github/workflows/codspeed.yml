@@ -38,19 +38,19 @@ jobs:
       matrix:
         include:
           - name: RustCrypto / SSE2
-            features: ""
+            features: v160
             flags: '-C target-cpu=x86-64'
             avx2: '0'
           - name: asm-keccak / SSE2
-            features: asm-keccak
+            features: v160,asm-keccak
             flags: '-C target-cpu=x86-64'
             avx2: '0'
           - name: RustCrypto / AVX2
-            features: ""
+            features: v160
             flags: '-C target-cpu=x86-64-v3'
             avx2: '1'
           - name: asm-keccak / AVX2
-            features: asm-keccak
+            features: v160,asm-keccak
             flags: '-C target-cpu=x86-64-v3'
             avx2: '1'
     env:

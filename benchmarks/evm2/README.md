@@ -1,6 +1,6 @@
 # Signature comparison harness
 
-Compares this crate with unmodified leanVM
+The standalone suite compares this crate with unmodified leanVM
 [`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
 pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Both use
 36-byte public keys/messages and 5,646-byte signatures. Setup checks exact
@@ -72,16 +72,16 @@ Aggregation, aggregate verification and proving were not measured in this run.
 ## CodSpeed
 
 ```sh
-cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed
-cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed --features asm-keccak
+cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed --features v160
+cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed --features v160,asm-keccak
 ```
 
-The separate CodSpeed target checks fixture agreement and measures signing,
-verification, key generation, late rejection, recovery and selected Keccak
-controls. CI tracks SSE2 and AVX2 in separate RustCrypto/assembly namespaces
-and checks the intended compiler target. Its simulated regression estimates
-are separate from the elapsed-time measurements above. A comparison with a
-base revision using older scheme parameters also includes the parameter change.
+The `v160_*` cases check leanSPHINCS 160-v1 against leanVM bindings v0.25.0
+and the pinned 40-byte message and public key vector. `v160_sign` rebuilds
+the key from its seed. `v160_sign_cached` prepares the signing key before
+measurement. Both use the same three inputs. CI tracks simulated results for
+SSE2 and AVX2 with RustCrypto and assembly hashing separately. The recovery
+and Keccak controls keep their existing names.
 
 The `codspeed_dsa` target tracks key generation, deterministic signing and
 verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses a

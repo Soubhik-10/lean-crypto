@@ -4,7 +4,8 @@ mod reference;
 
 use alloy_primitives::B256;
 use evm2::precompiles;
-use lean_sphincs::{key_gen, sign, verify};
+use lean_sphincs::{self as native, key_gen, sign, verify};
+use reference_sphincs as upstream;
 use secp256k1::{Message, SecretKey, ecdsa::RecoverableSignature};
 use serde::Serialize;
 use std::{
@@ -16,6 +17,8 @@ use std::{
     process::Command,
     time::{Duration, Instant},
 };
+
+const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/known_answer.hex");
 
 #[derive(Serialize)]
 struct Measurement {
