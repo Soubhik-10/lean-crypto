@@ -4,7 +4,11 @@
 mod lanes;
 
 pub(crate) use lanes::WIDTH;
-use lanes::{Word, permute};
+use lanes::permute;
+#[cfg(not(target_feature = "avx2"))]
+use wide::u64x2 as Word;
+#[cfg(target_feature = "avx2")]
+use wide::u64x4 as Word;
 
 const STATE_LANES: usize = 25;
 const RATE_LANES: usize = 17;
