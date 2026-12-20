@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, closed, labeled, unlabeled, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -13,8 +13,14 @@ permissions:
   contents: read
 
 concurrency:
-  # The ref changes on merge. Use the PR number to supersede its run without touching main.
-  group: ci-${{ github.event_name }}-${{ (github.event.action != 'closed' || github.event.pull_request.merged) && github.event.number || github.run_id }}
+  # Unrelated metadata edits must not cancel the running checks for this PR.
+  group: >-
+    ci-${{ github.event_name }}-${{
+      (github.event.action != 'closed' || github.event.pull_request.merged) &&
+      (!github.event.label || github.event.label.name == 'bench') &&
+      (github.event.action != 'edited' || github.event.changes.base ||
+        (github.event.changes.title && startsWith(github.event.changes.title.from, 'perf') != startsWith(github.event.pull_request.title, 'perf'))) &&
+      github.event.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -28,49 +34,31 @@ defaults:
 
 jobs:
   changes:
-    if: github.event.action != 'closed'
-    uses: ./.github/workflows/ci-changes.yml
-
-  # Manual and scheduled runs here cover Rust. Each other suite keeps its own triggers.
-  formal:
-    needs: changes
     if: >-
-      (github.event_name == 'pull_request' || github.event_name == 'push') &&
-      (needs.changes.outputs.library_proofs == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-crypto') ||
-       needs.changes.outputs.sphincs_proofs == 'true' || needs.changes.outputs.verifier_proofs == 'true')
-    uses: ./.github/workflows/formal.yml
-    with:
-      library_proofs: ${{ needs.changes.outputs.library_proofs == 'true' }}
-      dsa_proofs: ${{ needs.changes.outputs.library_proofs == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-crypto') }}
-      sphincs_proofs: ${{ needs.changes.outputs.sphincs_proofs == 'true' }}
-      verifier_proofs: ${{ needs.changes.outputs.verifier_proofs == 'true' }}
-
-  sphincs-source:
-    needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.sphincs_source == 'true'
-    uses: ./.github/workflows/sphincs-source.yml
+      github.event.action != 'closed' &&
+      (!github.event.label || github.event.label.name == 'bench') &&
+      (github.event.action != 'edited' || github.event.changes.base ||
+        (github.event.changes.title && startsWith(github.event.changes.title.from, 'perf') != startsWith(github.event.pull_request.title, 'perf')))
+    uses: ./.github/workflows/ci-changes.yml
 
   security:
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.security == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'security')
     uses: ./.github/workflows/security-tests.yml
 
   aggregate-fuzz:
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.aggregate_fuzz == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'aggregate-fuzz')
     uses: ./.github/workflows/aggregate-fuzz.yml
 
   benchmark-tests:
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.benchmark_checks == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'benchmark-tests')
     uses: ./.github/workflows/benchmark-tests.yml
 
   codspeed:
     needs: changes
-    if: >-
-      (github.event_name == 'pull_request' || github.event_name == 'push') &&
-      (needs.changes.outputs.benchmarks == 'true' || needs.changes.outputs.dsa_benchmarks == 'true' ||
-       needs.changes.outputs.ecdsa_benchmarks == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-keccak'))
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'codspeed')
     permissions:
       contents: read
       id-token: write
@@ -83,7 +71,7 @@ jobs:
 
   quality:
     needs: changes
-    if: needs.changes.outputs.quality == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality')
     name: Formatting, documentation and dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -92,8 +80,6 @@ jobs:
         with: { persist-credentials: false }
       - name: Install Rust
         run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt
-      - name: Test the formal comparison gate
-        run: python3 -m unittest discover -s scripts -p test_run_formal.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install dependency checks
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
@@ -124,7 +110,7 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'test')
     name: Test and Clippy (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
     runs-on: ${{ matrix.cpu.runner }}
     timeout-minutes: 30
@@ -175,8 +161,8 @@ jobs:
 
   adapters:
     needs: changes
-    if: needs.changes.outputs.adapters == 'true'
-    name: Additional crates and features
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'adapters')
+    name: Adapter tests and Clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -197,7 +183,7 @@ jobs:
 
   portability:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'portability')
     name: Portability (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -223,7 +209,7 @@ jobs:
 
   no-std:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'no-std')
     name: no_std on ARM Cortex-M
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -251,7 +237,7 @@ jobs:
 
   msrv:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'msrv')
     name: Minimum supported Rust (1.90)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -275,9 +261,9 @@ jobs:
           cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$NATIVE_FEATURES"
 
   status:
-    name: Rust CI
-    needs: [changes, quality, test, adapters, portability, no-std, msrv]
-    if: always() && github.event.action != 'closed'
+    name: ${{ needs.changes.result == 'skipped' && 'Ignored event' || 'Rust CI' }}
+    needs: [changes, quality, test, adapters, portability, no-std, msrv, security, aggregate-fuzz, benchmark-tests, codspeed]
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -285,4 +271,7 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          printf '%s\n' "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")'
+          jq -e '
+            . as $jobs | .changes.result == "success" and
+            all(.changes.outputs.required_jobs | fromjson | .[]; $jobs[.].result == "success")
+          ' <<< "$RESULTS"

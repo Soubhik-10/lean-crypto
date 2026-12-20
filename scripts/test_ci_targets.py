@@ -49,12 +49,9 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(family=family):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
-                expected = {"quality", "rust", "adapters", "dsa_benchmarks"}
-                if family == "ml-dsa":
-                    expected.add("library_proofs")
-                self.assertEqual(plan.gates, expected)
+                self.assertEqual(plan.gates, {"quality", "rust", "adapters", "dsa_benchmarks"})
 
-    def test_independent_curves_and_keccak_do_not_run_signature_proofs(self):
+    def test_independent_curves_and_keccak_select_their_own_checks(self):
         for crate in ("ecdsa", "keccak"):
             with self.subTest(crate=crate):
                 state = snapshot()
@@ -68,7 +65,7 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(out["adapter_features"], out["no_std_features"])
                 self.assertEqual(plan.gates, expected)
 
-    def test_facade_does_not_reprove_unchanged_dependencies(self):
+    def test_facade_only_benchmarks_dsa_inputs(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
         self.assertEqual(plan.packages, {"lean-crypto"})
         self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
@@ -86,56 +83,64 @@ class SelectionTests(unittest.TestCase):
         for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
             self.assertTrue({"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"} <= self.plan(path).gates)
 
-    def test_sphincs_source_includes_all_consumers_and_its_proofs(self):
+    def test_codspeed_needs_an_affected_suite_and_pr_opt_in_or_main_push(self):
+        for family in ("ml-dsa", "sphincs", "ecdsa", "keccak"):
+            plan = self.plan(f"crates/{family}/src/lib.rs")
+            normal = plan.required_jobs("pull_request", {"pull_request": {"title": "fix(ml): adjust perf test"}})
+            self.assertNotIn("codspeed", normal)
+            for pr in ({"title": "perf(ml): batch hashing"}, {"labels": [{"name": "bench"}]}):
+                self.assertEqual(plan.required_jobs("pull_request", {"pull_request": pr}),
+                                 sorted(normal + ["codspeed"]))
+                self.assertEqual(self.plan("README.md").required_jobs("pull_request", {"pull_request": pr}), [])
+            self.assertEqual(plan.required_jobs("push", {}), sorted(normal + ["codspeed"]))
+
+    def test_full_ci_requires_all_selected_checks_even_without_benchmarks(self):
+        plan = self.plan("Cargo.toml")
+        rust = {"quality", "test", "adapters", "portability", "no-std", "msrv"}
+        self.assertEqual(set(plan.required_jobs("schedule", {})), rust)
+        self.assertEqual(set(plan.required_jobs("pull_request", {})),
+                         rust | {"security", "aggregate-fuzz", "benchmark-tests"})
+
+    def test_sphincs_source_includes_all_consumers(self):
         plan = self.plan("crates/sphincs/src/params.rs")
         self.assertEqual(plan.packages, CORE | {"lean-crypto"})
-        self.assertTrue({"sphincs_proofs", "sphincs_source", "security", "aggregate_fuzz",
-                         "benchmark_checks", "benchmarks"} <= plan.gates)
+        self.assertTrue({"security", "aggregate_fuzz", "benchmark_checks", "benchmarks"} <= plan.gates)
         self.assertNotIn("lean-ml-dsa", plan.packages)
 
-    def test_test_data_does_not_repeat_source_extraction(self):
+    def test_sphincs_vectors_keep_security_checks_without_benchmarks(self):
         plan = self.plan("crates/sphincs/tests/vectors/known_answer.hex")
-        self.assertIn("sphincs_proofs", plan.gates)
-        self.assertNotIn("sphincs_source", plan.gates)
+        self.assertIn("security", plan.gates)
         self.assertNotIn("benchmarks", plan.gates)
 
-    def test_verifier_source_selects_only_its_lean_group(self):
+    def test_verifier_source_selects_consumers(self):
         plan = self.plan("crates/verifier/src/lib.rs")
         self.assertEqual(plan.packages, {"lean-verifier"})
-        self.assertIn("verifier_proofs", plan.gates)
-        self.assertNotIn("sphincs_proofs", plan.gates)
-        self.assertNotIn("sphincs_source", plan.gates)
+        self.assertEqual(plan.gates, {"quality", "rust", "core", "public_types",
+                                      "aggregate_fuzz", "benchmark_checks"})
 
-    def test_proof_groups_and_workflows_are_separate(self):
-        cases = {
-            "formal/Verifier/Axioms.lean": {"verifier_proofs"},
-            "formal/RustCrypto/Hash/Keccak/Loop.lean": {"sphincs_source"},
-            "formal/LeanCrypto/Bytes.lean": {"library_proofs", "sphincs_proofs", "sphincs_source"},
-            "formal/Adapters/MlDsa44.lean": {"library_proofs"},
-            "formal/Dsa/Slh.lean": {"library_proofs"},
-            "scripts/check_dsa.py": {"library_proofs"},
-            "scripts/dsa_mir.py": {"library_proofs"},
-            ".github/workflows/formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
-            ".github/workflows/security-tests.yml": {"security"},
-            "scripts/check_verifier_conformance.py": {"verifier_proofs"},
-        }
-        for path, expected in cases.items():
-            with self.subTest(path=path):
-                self.assertEqual(self.plan(path).gates, expected)
+    def test_formal_inputs_are_independent_of_push_and_pr_checks(self):
+        paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
+                 "scripts/check_verifier_conformance.py", "scripts/check_sphincs_source.py",
+                 ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml")
+        self.assertEqual(self.plan(*paths).gates, set())
+        self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
+        self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})
+        source = "crates/ml-dsa/src/lib.rs"
+        self.assertEqual(self.plan(*paths, source), self.plan(source))
 
     def test_docs_skip_heavy_checks_but_crate_docs_are_compiled(self):
         self.assertEqual(self.plan("README.md", "formal/README.md").gates, set())
         plan = self.plan("crates/ml-dsa/README.md")
         self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
-        self.assertNotIn("sphincs_proofs", plan.gates)
+        self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
 
     def test_both_sides_of_a_move_are_classified(self):
-        plan = self.plan("crates/sphincs/src/old.rs", "crates/verifier/src/new.rs")
-        self.assertTrue({"sphincs_source", "verifier_proofs"} <= plan.gates)
+        plan = self.plan("crates/ml-dsa/src/old.rs", "crates/verifier/src/new.rs")
+        self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto", "lean-verifier"})
 
     def test_unknown_paths_routing_and_manual_runs_run_everything(self):
         state = snapshot()
-        for path in ("new-shared-input.toml", "formal/NewLibrary/Proof.lean",
+        for path in ("new-shared-input.toml", "scripts/new_check.py",
                      "scripts/ci_targets.py", ".github/workflows/ci-changes.yml",
                      ".github/workflows/rust.yml", "Cargo.toml"):
             with self.subTest(path=path):
@@ -161,14 +166,14 @@ class SelectionTests(unittest.TestCase):
         plan = select(["Cargo.lock"], before, after)
         self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
         self.assertIn("dsa_benchmarks", plan.gates)
-        self.assertFalse({"core", "sphincs_source", "sphincs_proofs", "verifier_proofs"} & plan.gates)
+        self.assertNotIn("core", plan.gates)
 
-    def test_library_and_dev_only_lock_updates_have_different_proof_scope(self):
-        for dependency, extracted in (("serde_json", False), ("sha3", True)):
+    def test_library_and_dev_only_lock_updates_have_different_benchmark_scope(self):
+        for dependency, benchmarked in (("serde_json", False), ("sha3", True)):
             before, after = snapshot(), snapshot()
             next(item for item in after.lock["package"] if item["name"] == dependency)["checksum"] = "new"
             plan = select(["Cargo.lock"], before, after)
-            self.assertEqual("sphincs_source" in plan.gates, extracted)
+            self.assertEqual("benchmarks" in plan.gates, benchmarked)
             self.assertIn("lean-verifier", plan.packages)
 
     def test_output_cargo_features_are_package_qualified(self):
@@ -238,7 +243,8 @@ class SelectionTests(unittest.TestCase):
                     paths.assert_called_once_with(comparison, head)
                     self.assertEqual(load.call_args.args, (comparison,))
                     self.assertEqual(result["packages"], ["lean-crypto", "lean-ml-dsa"])
-                    self.assertEqual(outputs["sphincs_source"], "false")
+                    self.assertEqual(outputs["dsa_benchmarks"], "true")
+                    self.assertEqual("codspeed" in json.loads(outputs["required_jobs"]), event == "push")
                 else:
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
