@@ -1,6 +1,7 @@
 //! Pure SLH-DSA with the SHAKE parameter sets of FIPS 205, Table 2.
 
 #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
+#[path = "../tests/support/fors_experiment.rs"]
 mod fors_experiment;
 mod hash;
 mod tree;
