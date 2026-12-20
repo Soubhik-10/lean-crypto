@@ -77,7 +77,7 @@ def main():
     pin = json.loads((PROFILE / "upstream.json").read_text())
     if report["sources"] != pin["rust"]["sources"]:
         raise RuntimeError("Rust sources differ from the 160-v1 pin")
-    version = subprocess.check_output(["lean", "--version"], text=True).strip()
+    version = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
     if pin["toolchain"] != report["requested_toolchain"]["lean_toolchain"] or not version.startswith(
             "Lean (version " + pin["toolchain"].split(":v")[1] + ","):
         raise RuntimeError("Lean version differs from the 160-v1 pin")
