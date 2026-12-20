@@ -1,7 +1,7 @@
 # Native DSA proofs
 
 Run `python3 scripts/check_dsa.py` with the pinned Rust and Lean toolchains.
-[The coverage inventory](coverage.json) selects the parameter sets whose
+Files under [required/](required/) register the parameter sets whose
 native theorems must be audited. The family source manifests pin the reviewed
 production inputs. The checker compiles the selected families with the locked
 release profile, validates selected MIR bodies, and generates Lean definitions
