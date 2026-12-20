@@ -142,6 +142,32 @@ impl HashContext {
         batch::hash(inputs)
     }
 
+    /// Each lane walks a whole WOTS+C chain with a fixed key and chain address.
+    #[cfg(feature = "v160")]
+    pub(crate) fn chain_ends(
+        &self,
+        first: usize,
+        mut nodes: [Node; VERIFY_BATCH_WIDTH],
+    ) -> [Node; VERIFY_BATCH_WIDTH] {
+        let mut inputs = core::array::from_fn(|lane| {
+            let mut address = self.clone();
+            address.set_position((first + lane) as u32, 0);
+            *address
+                .0
+                .first_chunk::<NODE_INPUT_BYTES>()
+                .expect("node preimage fits")
+        });
+        for step in 0..super::params::CHAIN_END {
+            for (input, node) in inputs.iter_mut().zip(&nodes) {
+                // Only the low byte of the big-endian step can change.
+                input[PREFIX_BYTES - 1] = step;
+                input[PREFIX_BYTES..].copy_from_slice(node.as_slice());
+            }
+            nodes = batch::hash(inputs);
+        }
+        nodes
+    }
+
     pub(crate) fn hash_parents(
         addresses: &mut [Self; VERIFY_BATCH_WIDTH],
         values: &[Node; VERIFY_BATCH_WIDTH],
