@@ -1,22 +1,8 @@
 name: Lean proofs and Rust conformance
 
 on:
-  workflow_call:
-    inputs:
-      library_proofs:
-        type: boolean
-        required: true
-      dsa_proofs:
-        type: boolean
-        required: true
-      sphincs_proofs:
-        type: boolean
-        required: true
-      verifier_proofs:
-        type: boolean
-        required: true
   schedule:
-    - cron: '12 4 * * 1'
+    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       verifier_only:
@@ -29,15 +15,18 @@ permissions:
 
 concurrency:
   group: formal-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  sphincs-source:
+    if: ${{ !inputs.verifier_only }}
+    uses: ./.github/workflows/sphincs-source.yml
+
   library:
-    if: inputs.library_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
+    if: ${{ !inputs.verifier_only }}
     name: Shared Lean library and adapter models
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -63,7 +52,7 @@ jobs:
           if-no-files-found: error
 
   dsa-proofs:
-    if: inputs.dsa_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
+    if: ${{ !inputs.verifier_only }}
     name: Check DSA adapter proofs and Rust trait bindings
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -85,7 +74,7 @@ jobs:
           python3 scripts/check_dsa.py
 
   proofs:
-    if: inputs.sphincs_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
+    if: ${{ !inputs.verifier_only }}
     name: Kernel-check SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -268,7 +257,6 @@ jobs:
           retention-days: 30
 
   verifier-proofs:
-    if: inputs.verifier_proofs || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: Kernel-check pinned VM proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -339,7 +327,7 @@ jobs:
           set -o pipefail
           lake env lean -DwarningAsError=true --run "$GITHUB_WORKSPACE/formal/Verifier/Axioms.lean" | tee "$RUNNER_TEMP/verifier-axioms.txt"
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: github.event_name != 'pull_request' && steps.verifier-cache.outputs.cache-hit != 'true'
+        if: steps.verifier-cache.outputs.cache-hit != 'true'
         with:
           path: |
             formal/.cache/verifier-reference/formal/lean_vm/.lake
@@ -431,3 +419,35 @@ jobs:
             formal/.cache/verifier-fixtures
             ${{ runner.temp }}/verifier-conformance.log
           retention-days: 30
+
+  report-failure:
+    name: Report scheduled verification failures
+    needs: [library, dsa-proofs, proofs, conformance, sphincs-source, verifier-proofs, verifier-conformance]
+    if: github.event_name == 'schedule' && failure() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries | map(select(.value.result == "failure") | .key) | join(", ")' <<< "$RESULTS")
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          body="Scheduled formal verification failed for $GITHUB_SHA in [run $GITHUB_RUN_ID]($run).
+
+          Failed jobs: $failed"
+
+          issues="repos/$GITHUB_REPOSITORY/issues"
+          issue=$(gh api --paginate --slurp "$issues?state=open&per_page=100" | jq -r '
+            first(.[][] | select(.pull_request == null and .user.login == "github-actions[bot]"
+              and ((.body // "") | startswith("<!-- scheduled-formal -->"))) | .number)')
+          if [[ -n "$issue" ]]; then
+            gh api "$issues/$issue/comments" -f body="$body" --silent
+          else
+            gh api "$issues" -f title="Scheduled formal verification failed" \
+              -f 'labels[]=formal' -f 'labels[]=ci' -f body="<!-- scheduled-formal -->
+          $body" --silent
+          fi

@@ -108,10 +108,19 @@ BENCH_PACKAGE=lean-sphincs-evm2-bench BASE_FEATURES=v160,asm-keccak \
 
 ### Signature benchmarks
 
-The `codspeed_dsa` target tracks key generation, deterministic signing and
-verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses a
-fixed 32-byte message, an empty context and a prepared verification key.
-ML-DSA expands a fixed seed. SLH-DSA draws seeds from a seeded ChaCha20 RNG.
+The benchmark name identifies the scheme and what key material is timed.
+
+| Example label | Timed work |
+| --- | --- |
+| `ml_dsa_44_keypair_from_seed` | Expand a fixed 32-byte seed into the signing key and prepared public key |
+| `slh_dsa_shake_128s_keypair_from_rng` | Draw seeds and construct the signing and public keys |
+| `p384_keypair_from_rng[Native]` | Sample a private scalar and derive its public point |
+| `lean_sphincs_v160_public_key_from_seed` | Derive the public key from a fixed secret seed |
+
+The RNG cases draw from ChaCha20 inside the timed loop. RNG initialization
+is excluded. The `codspeed_dsa` target also measures deterministic signing
+and verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses
+a fixed 32-byte message, an empty context and a prepared verification key.
 CI runs this suite once on the x86-64 baseline.
 
 ```sh

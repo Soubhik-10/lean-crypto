@@ -199,10 +199,18 @@ impl Poly {
         self.intt_layer::<16>();
         self.intt_layer::<32>();
         self.intt_layer::<64>();
-        self.intt_layer::<128>();
-        const INV_N: Twiddle = Twiddle::new(8_347_681);
-        for x in &mut self.0 {
-            *x = INV_N.multiply(*x);
+        // The final inverse layer uses ZETAS[1] for its only butterfly group.
+        // Fold the inverse-length scale into that twiddle to save one multiply
+        // per pair and a separate pass over all the coefficients.
+        const INV_N: i32 = 8_347_681;
+        const SCALE: Twiddle = Twiddle::new(INV_N);
+        const SCALE_ZETA: Twiddle =
+            Twiddle::new(((INV_N as i64 * ZETAS[1].value as i64) % Q as i64) as i32);
+        let (lo, hi) = self.0.split_at_mut(N / 2);
+        for (a, b) in lo.iter_mut().zip(hi) {
+            let t = *a;
+            *a = SCALE.multiply(add_mod(t, *b));
+            *b = SCALE_ZETA.multiply(canonical(*b - t));
         }
     }
 

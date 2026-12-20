@@ -45,7 +45,7 @@ fn v160_sign_cached(bencher: Bencher, index: usize) {
 }
 
 #[divan::bench]
-fn v160_key_gen(bencher: Bencher) {
+fn lean_sphincs_v160_public_key_from_seed(bencher: Bencher) {
     let case = &fixtures().cases[0];
     bencher.bench(|| native::key_gen(black_box(&case.seed)));
 }
@@ -115,7 +115,7 @@ fn v160_reference_sign(bencher: Bencher, index: usize) {
 }
 
 #[divan::bench]
-fn v160_reference_key_gen(bencher: Bencher) {
+fn lean_sphincs_v160_reference_public_key_from_seed(bencher: Bencher) {
     let case = &fixtures().cases[0];
     bencher.bench(|| super::reference::key_gen(black_box(&case.seed)));
 }

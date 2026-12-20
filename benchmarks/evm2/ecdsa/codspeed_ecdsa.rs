@@ -36,7 +36,7 @@ macro_rules! suite {
                 (key, other)
             }
 
-            #[divan::bench(args = BACKENDS)]
+            #[divan::bench(name = concat!(stringify!($curve), "_keypair_from_rng"), args = BACKENDS)]
             fn key_gen(bencher: Bencher, backend: Backend) {
                 let mut rng = rng();
                 match backend {
@@ -47,7 +47,7 @@ macro_rules! suite {
                 }
             }
 
-            #[divan::bench(args = BACKENDS)]
+            #[divan::bench(name = concat!(stringify!($curve), "_sign"), args = BACKENDS)]
             fn sign(bencher: Bencher, backend: Backend) {
                 let (key, other) = keys();
                 let mut rng = rng();
@@ -62,7 +62,7 @@ macro_rules! suite {
                 }
             }
 
-            #[divan::bench(args = BACKENDS)]
+            #[divan::bench(name = concat!(stringify!($curve), "_verify"), args = BACKENDS)]
             fn verify(bencher: Bencher, backend: Backend) {
                 let (key, other) = keys();
                 let public = key.verifying_key().to_sec1_point(false);
@@ -92,7 +92,7 @@ macro_rules! suite {
                 }
             }
 
-            #[divan::bench(args = BACKENDS)]
+            #[divan::bench(name = concat!(stringify!($curve), "_parse_compressed"), args = BACKENDS)]
             fn parse_compressed(bencher: Bencher, backend: Backend) {
                 let public = keys().0.verifying_key().to_sec1_point(true);
                 match backend {

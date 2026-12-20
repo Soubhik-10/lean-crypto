@@ -1,4 +1,4 @@
-//! Keccak-f[1600] over independent, interleaved x86_64 states.
+//! `Keccak-f[1600]` over independent, interleaved x86_64 states.
 
 #[cfg(not(target_feature = "avx2"))]
 pub(crate) use wide::u64x2 as Word;

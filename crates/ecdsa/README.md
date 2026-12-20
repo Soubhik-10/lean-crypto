@@ -124,3 +124,63 @@ includes SEC1 public-key parsing and message hashing. These are a local baseline
 | --- | --- | --- | --- |
 | P-384 | 896.20 µs | 992.53 µs | 1,798.46 µs |
 | P-521 | 1,130.96 µs | 1,302.00 µs | 2,284.50 µs |
+
+
+### Fixed-modulus evaluation
+
+Measured on an Intel Core i5-1340P running Windows x86-64 with Rust 1.97.1.
+The results compare the original base `2c9f3e8` with the pre-rebase
+arithmetic at `c554d8d`.
+The arithmetic probe uses nine batches per sample and reports nanoseconds
+per operation. These are medians of three process runs. Each triplet is
+multiply / square / invert.
+
+| Modulus | Baseline | Generalized squaring | Width-limited scratch | Odd-power window |
+| --- | ---: | ---: | ---: | ---: |
+| P-384 field | 59 / 56 / 25,121 | 57 / 50 / 23,453 | 59 / 61 / 27,045 | 56 / 55 / 25,367 |
+| P-384 order | 55 / 56 / 25,825 | 59 / 51 / 24,059 | 59 / 59 / 27,605 | 56 / 55 / 25,798 |
+| P-521 field | 58 / 42 / 28,949 | 58 / 44 / 30,085 | 62 / 43 / 30,323 | 60 / 43 / 28,933 |
+| P-521 order | 104 / 106 / 68,984 | 104 / 87 / 59,117 | 105 / 105 / 68,545 | 101 / 102 / 67,522 |
+
+The generalized square uses the existing cross-term accumulation with
+Montgomery reduction. It improved isolated squaring but increased P-521
+end-to-end latency by roughly 4–15% in the first runs. Limiting the same
+version to P-384 still increased median P-521 compressed decoding by 7%
+across four paired runs. Inlining the shared product reduction retained
+the original P-521 fixed frame sizes and brought the paired decoding
+difference to 0.24%. The scratch and inversion experiments yielded mixed
+end-to-end results. The retained change uses dedicated Montgomery squaring
+at the six-limb P-384 width.
+
+The final end-to-end comparison used four alternating process pairs, with
+the existing benchmark's seven batches of 32 operations per process.
+Times are medians in microseconds. The last column is the median of the
+four paired percentage changes. Negative values indicate shorter latency.
+
+| Curve | Operation | Baseline | P-384 square | Paired change |
+| --- | --- | ---: | ---: | ---: |
+| P-384 | Key generation | 413.09 | 387.37 | −6.89% |
+| P-384 | Signing | 448.16 | 419.24 | −6.62% |
+| P-384 | Verification | 362.16 | 342.56 | −5.35% |
+| P-384 | Compressed decoding | 25.80 | 23.47 | −9.35% |
+| P-521 | Key generation | 562.47 | 569.05 | +1.18% |
+| P-521 | Signing | 646.10 | 646.67 | +0.51% |
+| P-521 | Verification | 533.89 | 528.78 | −0.85% |
+| P-521 | Compressed decoding | 21.39 | 21.51 | +0.24% |
+
+All four P-384 operations improved in every final process pair. P-521
+results varied in direction between pairs and serve as a control. In
+single-codegen-unit assembly inspected separately, the six-limb square
+frame grew from 424 to 440 bytes, including saved registers. The six-limb
+multiply and public exponentiation frames remained 424 and 968 bytes. The
+nine-limb frames remained 504, 536 and 1,432 bytes for multiply, square and
+public exponentiation respectively. These are local frames. The operation
+benchmark executable's x64 `.text` section grew by 1,200 bytes, including
+the reference and benchmark code. Cortex-M was compile-checked.
+
+```sh
+cargo +1.97.1 test --locked -p lean-ecdsa --release --all-features --lib \
+  fixed_moduli_timings -- --ignored --nocapture --test-threads=1
+cargo +1.97.1 bench --locked -p lean-ecdsa --all-features \
+  --profile release --bench operations
+```

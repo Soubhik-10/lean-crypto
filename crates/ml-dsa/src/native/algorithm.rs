@@ -333,19 +333,25 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
         let w1_bits = w1_bits::<GAMMA2>();
 
         for nonce in (0..=usize::from(u16::MAX) + 1 - L).step_by(L) {
-            let mut z = Zeroizing::new(array::from_fn(|i| {
+            let mut z: Zeroizing<[Poly; L]> = Zeroizing::new(array::from_fn(|i| {
                 Poly::sample_mask(&mask_seed, (nonce + i) as u16, params.gamma1)
             }));
             let mut w: Zeroizing<[Poly; K]> = {
-                let mut y_ntt = Zeroizing::new((*z).clone());
-                for poly in &mut *y_ntt {
-                    poly.ntt();
+                // Accumulate one column at a time so only one transformed mask
+                // polynomial is live. Each row still sums in column order.
+                let mut w = Zeroizing::new([const { Poly::ZERO }; K]);
+                let mut y_ntt = Zeroizing::new(Poly::ZERO);
+                for (j, y) in z.iter().enumerate() {
+                    y_ntt.0.copy_from_slice(&y.0);
+                    y_ntt.ntt();
+                    for (poly, row) in w.iter_mut().zip(&public.matrix) {
+                        poly.add_pointwise(&row[j], &y_ntt);
+                    }
                 }
-                Zeroizing::new(array::from_fn(|i| {
-                    let mut poly = row_product(&public.matrix[i], &y_ntt);
+                for poly in &mut *w {
                     poly.intt();
-                    poly
-                }))
+                }
+                w
             };
             let mut digest = Shake256::default();
             digest.update(&mu);

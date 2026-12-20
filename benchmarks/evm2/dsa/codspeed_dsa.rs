@@ -13,23 +13,24 @@ fn slh<P: slh_dsa::SlhDsaParams>() -> impl FnMut() -> slh_dsa::SigningKey<P> {
     move || slh_dsa::SigningKey::new(&mut rng)
 }
 
+// CodSpeed's PR table can omit the module path. Keep the scheme in the leaf.
 macro_rules! suite {
-    ($name:ident, $generate:expr) => {
+    ($name:ident, $source:ident, $generate:expr) => {
         mod $name {
             use super::*;
 
-            #[divan::bench]
+            #[divan::bench(name = concat!(stringify!($name), "_keypair_from_", stringify!($source)))]
             fn key_gen(bencher: Bencher) {
                 bencher.bench_local($generate);
             }
 
-            #[divan::bench]
+            #[divan::bench(name = concat!(stringify!($name), "_sign"))]
             fn sign(bencher: Bencher) {
                 let key = ($generate)();
                 bencher.bench(|| key.sign(black_box(&MESSAGE)).unwrap());
             }
 
-            #[divan::bench]
+            #[divan::bench(name = concat!(stringify!($name), "_verify"))]
             fn verify(bencher: Bencher) {
                 let key = ($generate)();
                 let public = key.verifying_key();
@@ -42,11 +43,11 @@ macro_rules! suite {
     };
 }
 
-suite!(ml_dsa_44, ml::<ml_dsa::MlDsa44>);
-suite!(ml_dsa_65, ml::<ml_dsa::MlDsa65>);
-suite!(slh_dsa_shake_128s, slh::<slh_dsa::Shake128s>());
-suite!(slh_dsa_shake_256s, slh::<slh_dsa::Shake256s>());
-suite!(slh_dsa_shake_256f, slh::<slh_dsa::Shake256f>());
+suite!(ml_dsa_44, seed, ml::<ml_dsa::MlDsa44>);
+suite!(ml_dsa_65, seed, ml::<ml_dsa::MlDsa65>);
+suite!(slh_dsa_shake_128s, rng, slh::<slh_dsa::Shake128s>());
+suite!(slh_dsa_shake_256s, rng, slh::<slh_dsa::Shake256s>());
+suite!(slh_dsa_shake_256f, rng, slh::<slh_dsa::Shake256f>());
 
 fn main() {
     divan::main();
