@@ -49,7 +49,7 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(family=family):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
-                expected = {"quality", "rust", "adapters"}
+                expected = {"quality", "rust", "adapters", "dsa_benchmarks"}
                 if family == "ml-dsa":
                     expected.add("library_proofs")
                 self.assertEqual(plan.gates, expected)
@@ -60,16 +60,31 @@ class SelectionTests(unittest.TestCase):
                 state = snapshot()
                 plan = select([f"crates/{crate}/src/lib.rs"], state, state)
                 self.assertEqual(plan.packages, {f"lean-{crate}"})
-                self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+                expected = {"quality", "rust", "adapters"}
                 if crate == "ecdsa":
+                    expected.add("ecdsa_benchmarks")
                     out = plan.outputs(state)
                     self.assertEqual(out["no_std_features"], "lean-ecdsa/p384,lean-ecdsa/p521")
                     self.assertEqual(out["adapter_features"], out["no_std_features"])
+                self.assertEqual(plan.gates, expected)
 
     def test_facade_does_not_reprove_unchanged_dependencies(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
         self.assertEqual(plan.packages, {"lean-crypto"})
         self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+        for path in ("src/dsa.rs", "src/lib.rs", "src/traits.rs", "Cargo.toml"):
+            self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
+
+    def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
+        for suite in ("dsa", "ecdsa"):
+            for path in (f"codspeed_{suite}.rs", "Cargo.toml"):
+                plan = self.plan(f"benchmarks/evm2/{suite}/{path}")
+                self.assertEqual(plan.gates, {"quality", f"{suite}_benchmarks"})
+        for path in ("benchmarks/evm2/codspeed.rs", "crates/sphincs/src/lib.rs",
+                     "crates/ml-dsa/tests/vector.rs", "crates/slh-dsa/README.md", "crates/ecdsa/tests/p521.rs"):
+            self.assertFalse({"dsa_benchmarks", "ecdsa_benchmarks"} & self.plan(path).gates)
+        for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
+            self.assertTrue({"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"} <= self.plan(path).gates)
 
     def test_sphincs_source_includes_all_consumers_and_its_proofs(self):
         plan = self.plan("crates/sphincs/src/params.rs")
@@ -147,6 +162,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(lock_affected(before, after), {"lean-ml-dsa", "lean-crypto"})
         plan = select(["Cargo.lock"], before, after)
         self.assertEqual(plan.packages, {"lean-ml-dsa", "lean-crypto"})
+        self.assertIn("dsa_benchmarks", plan.gates)
         self.assertFalse({"core", "sphincs_source", "sphincs_proofs", "verifier_proofs"} & plan.gates)
 
     def test_library_and_dev_only_lock_updates_have_different_proof_scope(self):

@@ -16,7 +16,7 @@ CORE = {"lean-sphincs", "lean-aggregation", "lean-verifier"}
 ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa", "lean-keccak"}
 GATES = ("quality", "core", "adapters", "rust", "public_types", "library_proofs", "sphincs_proofs",
          "sphincs_source", "verifier_proofs", "security", "aggregate_fuzz",
-         "benchmark_checks", "benchmarks")
+         "benchmark_checks", "benchmarks", "dsa_benchmarks", "ecdsa_benchmarks")
 WORKFLOWS = {
     "rust.yml": {"quality", "rust"},
     "formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
@@ -24,7 +24,7 @@ WORKFLOWS = {
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
     "benchmark-tests.yml": {"benchmark_checks"},
-    "codspeed.yml": {"benchmarks"},
+    "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 SCRIPTS = {
     "check_dsa.py": {"library_proofs"},
@@ -214,6 +214,8 @@ def select(paths, before, after, force=False):
             relative = path[len(next(prefix for prefix in owners if path.startswith(prefix))):]
             if not relative.startswith(("tests/", "benches/", "examples/")) and not path.endswith(".md"):
                 production.add(owner)
+                if owner == "lean-crypto" and relative in {"Cargo.toml", "src/lib.rs", "src/traits.rs", "src/dsa.rs"}:
+                    plan.gates.add("dsa_benchmarks")
             continue
         if path == "Cargo.lock":
             affected = lock_affected(before, after)
@@ -262,8 +264,14 @@ def select(paths, before, after, force=False):
             plan.gates.add("security")
         elif path.startswith("fuzz/"):
             plan.gates.update({"quality", "security", "aggregate_fuzz"})
+        elif path.startswith("benchmarks/evm2/dsa/"):
+            plan.gates.update({"quality", "dsa_benchmarks"})
+        elif path.startswith("benchmarks/evm2/ecdsa/"):
+            plan.gates.update({"quality", "ecdsa_benchmarks"})
         elif path.startswith("benchmarks/"):
             plan.gates.update({"quality", "benchmark_checks", "benchmarks"})
+            if path in {"benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock"}:
+                plan.gates.update({"dsa_benchmarks", "ecdsa_benchmarks"})
         else:
             plan.full("Unmapped file: run the complete suite", after)
     plan.packages.update(dependents(dirty, before, after) & after.packages.keys())
@@ -277,6 +285,10 @@ def select(paths, before, after, force=False):
         plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source", "security", "benchmarks"})
     if "lean-ml-dsa" in production:
         plan.gates.add("library_proofs")
+    if production & {"lean-ml-dsa", "lean-slh-dsa"}:
+        plan.gates.add("dsa_benchmarks")
+    if "lean-ecdsa" in production:
+        plan.gates.add("ecdsa_benchmarks")
     if "lean-sphincs" in tested:
         plan.gates.update({"sphincs_proofs", "security"})
     if production & CORE:

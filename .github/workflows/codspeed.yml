@@ -9,9 +9,16 @@ on:
 permissions:
   contents: read
 
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+
+defaults:
+  run:
+    working-directory: benchmarks/evm2
+
 concurrency:
   group: codspeed-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -46,20 +53,19 @@ jobs:
             features: asm-keccak
             flags: '-C target-cpu=x86-64-v3'
             avx2: '1'
-    defaults:
-      run:
-        working-directory: benchmarks/evm2
     env:
-      RUSTUP_TOOLCHAIN: 1.97.1
+      BENCH_PACKAGE: lean-sphincs-evm2-bench
       FEATURES: ${{ matrix.features }}
       RUSTFLAGS: ${{ matrix.flags }}
       LEAN_SPHINCS_EXPECT_AVX2: ${{ matrix.avx2 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install Rust toolchain
-        run: rustup toolchain install 1.97.1 --profile minimal
+      - &install-rust
+        name: Install Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Check runner instruction support
         run: |
           if [[ "$LEAN_SPHINCS_EXPECT_AVX2" == 1 ]] && ! grep -qw avx2 /proc/cpuinfo; then
@@ -68,13 +74,61 @@ jobs:
           fi
       - name: Validate signatures
         run: cargo test -p lean-sphincs --manifest-path ../../Cargo.toml --release --locked --features "$FEATURES"
-      - name: Install cargo-codspeed
+      - &install-codspeed
+        name: Install cargo-codspeed
         run: cargo install cargo-codspeed --git https://github.com/CodSpeedHQ/codspeed-rust --rev aa1bc87957a9c69f09c40fc2de1cf2355a96b7aa --locked
       - name: Build benchmarks
-        run: cargo codspeed build --bench codspeed --features "$FEATURES"
-      - name: Run and upload benchmarks
+        run: cargo codspeed build --locked --measurement-mode simulation -p "$BENCH_PACKAGE" --bench codspeed --features "$FEATURES"
+      - &upload
+        name: Run and upload benchmarks
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5
         with:
           mode: simulation
           working-directory: benchmarks/evm2
-          run: cargo codspeed run
+          run: cargo codspeed run -p ${{ env.BENCH_PACKAGE }}
+
+  dsa:
+    needs: changes
+    if: needs.changes.outputs.dsa_benchmarks == 'true'
+    name: Benchmarks (ML-DSA and SLH-DSA)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BENCH_PACKAGE: lean-dsa-bench
+      BENCH_TARGET: codspeed_dsa
+      RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - *checkout
+      - *install-rust
+      - name: Validate DSA signatures
+        run: cargo test --manifest-path ../../Cargo.toml --locked --release -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --test dsa
+      - *install-codspeed
+      - &build-signatures
+        name: Build signature benchmarks
+        run: cargo codspeed build --locked --measurement-mode simulation -p "$BENCH_PACKAGE" --bench "$BENCH_TARGET"
+      - *upload
+
+  ecdsa:
+    needs: changes
+    if: needs.changes.outputs.ecdsa_benchmarks == 'true'
+    name: Benchmarks (P-384 and P-521)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BENCH_PACKAGE: lean-ecdsa-bench
+      BENCH_TARGET: codspeed_ecdsa
+      RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - *checkout
+      - *install-rust
+      - name: Validate ECDSA signatures
+        run: cargo test --manifest-path ../../Cargo.toml --locked --release -p lean-ecdsa --all-features
+      - *install-codspeed
+      - *build-signatures
+      - *upload

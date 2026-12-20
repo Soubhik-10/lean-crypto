@@ -1,0 +1,16 @@
+[package]
+name = "lean-dsa-bench"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[dependencies]
+divan.workspace = true
+lean-crypto = { path = "../../../crates/crypto", default-features = false, features = ["ml-dsa", "slh-dsa"] }
+chacha20.workspace = true
+
+[[bench]]
+name = "codspeed_dsa"
+path = "codspeed_dsa.rs"
+harness = false
