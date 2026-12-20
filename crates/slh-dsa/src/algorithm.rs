@@ -111,6 +111,41 @@ impl<const N: usize> Params<N> {
         })
     }
 
+    pub(crate) const fn top_tree_cache_len(&self) -> usize {
+        // All levels below the root, which is already in the signing key.
+        ((2 << self.xmss_height) - 2) * N
+    }
+
+    pub(crate) fn prepare_top_tree(&self, sk: &[u8], nodes: &mut [u8]) -> bool {
+        let sk_seed = &sk[..N];
+        let (pk_seed, root) = sk[2 * N..].split_at(N);
+        let hashes = Hashes::<N>::new(pk_seed);
+        let addr = Address::new(self.layers - 1, 0);
+        let tree = addr.domain(TREE, 0);
+        let mut count = 1 << self.xmss_height;
+        // Store full levels contiguously, from the leaves upwards.
+        let (mut children, mut rest) = nodes.split_at_mut(count * N);
+        for (i, leaf) in children.chunks_exact_mut(N).enumerate() {
+            leaf.copy_from_slice(&hashes.wots_leaf(addr, i, sk_seed, None));
+        }
+        for level in 1..self.xmss_height {
+            count >>= 1;
+            let (parents, remaining) = rest.split_at_mut(count * N);
+            for (i, (pair, parent)) in children
+                .chunks_exact(2 * N)
+                .zip(parents.chunks_exact_mut(N))
+                .enumerate()
+            {
+                let (left, right) = pair.split_at(N);
+                parent.copy_from_slice(&hashes.parent(tree.position(level, i), left, right));
+            }
+            children = parents;
+            rest = remaining;
+        }
+        let (left, right) = children.split_at(N);
+        hashes.parent(tree.position(self.xmss_height, 0), left, right) == root
+    }
+
     pub(crate) fn sign(
         &self,
         sk: &[u8],
@@ -118,6 +153,7 @@ impl<const N: usize> Params<N> {
         ctx: &[u8],
         opt_rand: Option<&[u8]>,
         signature: &mut [u8],
+        top_nodes: Option<&[u8]>,
     ) -> bool {
         if ctx.len() > 255 || sk.len() != 4 * N || signature.len() != self.signature_len() {
             return false;
@@ -162,6 +198,19 @@ impl<const N: usize> Params<N> {
             let (sig, auth) = part.split_at_mut(Self::WOTS_BYTES);
             let addr = Address::new(layer, path.tree);
             let digits = wots::digits(&node);
+            if let Some(mut nodes) = top_nodes.filter(|_| layer == self.layers - 1) {
+                hashes.wots_leaf(addr, path.leaf, sk_seed, Some((digits.as_slice(), sig)));
+                // The index comes from H_msg over the public R, public key and message.
+                let mut index = path.leaf;
+                let mut count = 1 << self.xmss_height;
+                for sibling in auth.chunks_exact_mut(N) {
+                    sibling.copy_from_slice(&nodes[(index ^ 1) * N..][..N]);
+                    nodes = &nodes[count * N..];
+                    count >>= 1;
+                    index >>= 1;
+                }
+                break;
+            }
             node = hashes.build(
                 addr.domain(TREE, 0),
                 self.xmss_height,

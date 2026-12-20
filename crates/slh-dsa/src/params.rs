@@ -16,8 +16,14 @@ macro_rules! parameter_set {
         }
 
         impl Algorithm for $name {
+            const TOP_TREE_CACHE_LEN: usize = algorithm::$params.top_tree_cache_len();
+
             fn public_root(seed: &[u8], pk_seed: &[u8], root: &mut [u8]) {
                 root.copy_from_slice(&algorithm::$params.public_root(seed, pk_seed));
+            }
+
+            fn prepare_top_tree(sk: &[u8], nodes: &mut [u8]) -> bool {
+                algorithm::$params.prepare_top_tree(sk, nodes)
             }
 
             fn sign(
@@ -26,8 +32,9 @@ macro_rules! parameter_set {
                 context: &[u8],
                 randomness: Option<&[u8]>,
                 output: &mut [u8],
+                top_nodes: Option<&[u8]>,
             ) -> bool {
-                algorithm::$params.sign(sk, message, context, randomness, output)
+                algorithm::$params.sign(sk, message, context, randomness, output, top_nodes)
             }
 
             fn verify(pk: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
