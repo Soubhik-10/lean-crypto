@@ -111,7 +111,7 @@ def signRandomized {E : Type} (sk : Secret n) (msg ctx : Bytes)
 
 variable {E : Type} (rng : (size : Nat) → Except E (Field size))
 
-/-- RustCrypto's pure-mode call with separate arguments. The outer none denotes
+/-- The pure-mode call with separate arguments. The outer none denotes
 a failed fixed-array conversion of opt_rand, distinct from a signing error. -/
 def signCall (sk : Secret n) (msg ctx : Bytes) (optRand : Option Bytes) :
     Option (Except Error (Field w)) :=
@@ -125,48 +125,21 @@ theorem deterministic_call (sk : Secret n) (msg ctx : Bytes) :
   · simp [signCall, signWithContext, h, show ¬ 255 < ctx.length by omega, parse_exact]
   · simp [signCall, signWithContext, h, show 255 < ctx.length by omega]
 
-/-- Model a successful fill as overwriting the prefix with the RNG output.
-This holds even for an arbitrary initial buffer of the public key width. -/
-theorem random_slice (buffer : Public n) (r : Field n) :
-    let xs := buffer.toList
-    let k := xs.length / 2
-    let filled := r.toList ++ xs.drop k
-    k ≤ xs.length ∧ k = n ∧ filled.take k = r.toList ∧ filled.drop k = xs.drop k := by
-  dsimp only
-  have len : buffer.toList.length / 2 = n := by simp
-  refine ⟨Nat.div_le_self _ _, len, ?_, ?_⟩
-  · exact List.take_left' (by simp)
-  · exact List.drop_left' (by simp)
-
-/-- Outer none covers an invalid slice or failed randomizer conversion. -/
-def randomizedCall (sk : Secret n) (msg ctx : Bytes) (buffer : Public n) :
+/-- The caller fills one n-byte buffer. The outer none denotes an invalid
+randomizer width in the delegated operation. -/
+def randomizedCall (sk : Secret n) (msg ctx : Bytes) :
     Option (Option Nat × Except Error (Field w)) :=
   if 255 < ctx.length then some (none, .error b.error)
-  else
-    let xs := buffer.toList
-    let k := xs.length / 2
-    if k > xs.length then none
-    else match rng k with
-      | .error _ => some (some k, .error b.error)
-      | .ok r =>
-        let filled := r.toList ++ xs.drop k
-        (signCall b sk msg ctx (some (filled.take k))).map fun result => (some k, result)
+  else match rng n with
+    | .error _ => some (some n, .error b.error)
+    | .ok r =>
+      (signCall b sk msg ctx (some r.toList)).map fun result => (some n, result)
 
-theorem randomized_call (sk : Secret n) (msg ctx : Bytes) (buffer : Public n) :
-    randomizedCall b rng sk msg ctx buffer = some (signRandomized b sk msg ctx rng) := by
+theorem randomized_call (sk : Secret n) (msg ctx : Bytes) :
+    randomizedCall b rng sk msg ctx = some (signRandomized b sk msg ctx rng) := by
   by_cases h : ctx.length < 256
   · have short : ¬ 255 < ctx.length := by omega
-    have len : buffer.toList.length / 2 = n := by simp
-    have bound : ¬ n > buffer.toList.length := by simp; omega
-    rw [randomizedCall, ite_eq_right short, signRandomized, ite_eq_left h]
-    dsimp only
-    rw [len, ite_eq_right bound]
-    cases hr : rng n with
-    | error e => rfl
-    | ok r =>
-      have filled : (r.toList ++ buffer.toList.drop n).take n = r.toList := by
-        simpa only [len] using (random_slice buffer r).2.2.1
-      simp [filled, signCall, short, parse_exact]
+    cases hr : rng n <;> simp [randomizedCall, signRandomized, signCall, short, h, hr, parse_exact]
   · simp [randomizedCall, signRandomized, h, show 255 < ctx.length by omega]
 
 theorem context_limit (sk : Secret n) (pk : Public n) (msg ctx raw : Bytes)

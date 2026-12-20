@@ -1,0 +1,420 @@
+//! FIPS 204 algorithms 6–8, with cached matrix and key transforms.
+
+use super::Error;
+use super::polynomial::{N, Poly, Q, canonical, center, div_rem};
+use core::array;
+use shake::{ExtendableOutput, Shake256, Update, XofReader};
+use zeroize::{Zeroize, Zeroizing};
+
+const D: u32 = 13;
+
+const T1_BYTES: usize = N * 10 / 8;
+
+#[derive(Clone, Copy)]
+pub(super) struct Params {
+    pub eta: i32,
+    pub tau: usize,
+    pub beta: i32,
+    pub gamma1: i32,
+    pub omega: usize,
+    pub challenge_len: usize,
+}
+
+pub(super) const ML44: Params = Params {
+    eta: 2,
+    tau: 39,
+    beta: 78,
+    gamma1: 1 << 17,
+    omega: 80,
+    challenge_len: 32,
+};
+pub(super) const ML65: Params = Params {
+    eta: 4,
+    tau: 49,
+    beta: 196,
+    gamma1: 1 << 19,
+    omega: 55,
+    challenge_len: 48,
+};
+
+type Matrix<const K: usize, const L: usize> = [[Poly; L]; K];
+
+#[derive(Clone)]
+#[allow(
+    unnameable_types,
+    missing_debug_implementations,
+    reason = "sealed parameter storage"
+)]
+pub struct Public<const K: usize, const L: usize> {
+    matrix: Matrix<K, L>,
+    t1_ntt: [Poly; K],
+    tr: [u8; 64],
+}
+
+struct SecretMaterial<const K: usize, const L: usize> {
+    k: [u8; 32],
+    s1_ntt: [Poly; L],
+    s2_ntt: [Poly; K],
+    t0_ntt: [Poly; K],
+}
+
+impl<const K: usize, const L: usize> Zeroize for SecretMaterial<K, L> {
+    fn zeroize(&mut self) {
+        self.k.zeroize();
+        self.s1_ntt.zeroize();
+        self.s2_ntt.zeroize();
+        self.t0_ntt.zeroize();
+    }
+}
+
+#[allow(
+    unnameable_types,
+    missing_debug_implementations,
+    reason = "sealed parameter storage"
+)]
+pub struct Secret<const K: usize, const L: usize, const PK: usize> {
+    pub(super) public: Public<K, L>,
+    pub(super) encoded: [u8; PK],
+    secret: Zeroizing<SecretMaterial<K, L>>,
+}
+
+fn xof(output: &mut [u8], inputs: &[&[u8]]) {
+    let mut state = Shake256::default();
+    for part in inputs {
+        state.update(part);
+    }
+    state.finalize_xof().read(output);
+}
+
+fn message_hash(tr: &[u8; 64], message: &[u8], context: &[u8], len: u8) -> [u8; 64] {
+    let mut mu = [0; 64];
+    xof(&mut mu, &[tr, &[0, len], context, message]);
+    mu
+}
+
+fn matrix<const K: usize, const L: usize>(rho: &[u8; 32]) -> Matrix<K, L> {
+    array::from_fn(|row| array::from_fn(|col| Poly::uniform(rho, row as u8, col as u8)))
+}
+
+fn row_product<const L: usize>(row: &[Poly; L], ntt: &[Poly; L]) -> Poly {
+    let mut result = Poly::ZERO;
+    for (a, b) in row.iter().zip(ntt) {
+        result.add_pointwise(a, b);
+    }
+    result
+}
+
+/// FIPS 204 BitPack and SimpleBitPack use the same little-endian bit order.
+/// Callback results must fit in the requested public width.
+fn pack(dst: &mut [u8], bits: usize, mut coefficient: impl FnMut(usize) -> u32) {
+    let mut buffer = 0;
+    let mut pending = 0;
+    let mut bytes = dst.iter_mut();
+    for i in 0..N {
+        buffer |= coefficient(i) << pending;
+        pending += bits;
+        while pending >= 8 {
+            *bytes.next().expect("fixed encoding width") = buffer as u8;
+            buffer >>= 8;
+            pending -= 8;
+        }
+    }
+}
+
+/// Iterate over one fixed-width encoded polynomial without allocation.
+fn unpack(src: &[u8], bits: usize, mut coefficient: impl FnMut(usize, i32)) {
+    let mut buffer = 0;
+    let mut pending = 0;
+    let mut bytes = src.iter().copied();
+    let mask = (1 << bits) - 1;
+    for i in 0..N {
+        while pending < bits {
+            buffer |= u32::from(bytes.next().expect("fixed encoding width")) << pending;
+            pending += 8;
+        }
+        coefficient(i, (buffer & mask) as i32);
+        buffer >>= bits;
+        pending -= bits;
+    }
+}
+
+impl<const K: usize, const L: usize> Public<K, L> {
+    /// Algorithms 22–23. Every fixed-width public key encoding is valid.
+    pub(super) fn from_bytes(encoded: &[u8]) -> Self {
+        let rho = encoded[..32].try_into().expect("fixed public key width");
+        let mut t1_ntt = [const { Poly::ZERO }; K];
+        for (poly, bytes) in t1_ntt.iter_mut().zip(encoded[32..].chunks_exact(T1_BYTES)) {
+            unpack(bytes, 10, |i, value| poly.0[i] = value << D);
+            poly.ntt();
+        }
+        let mut tr = [0; 64];
+        xof(&mut tr, &[encoded]);
+        Self {
+            matrix: matrix(rho),
+            t1_ntt,
+            tr,
+        }
+    }
+
+    /// Algorithm 8, accepting only canonical encodings from Algorithm 27.
+    pub(super) fn verify<const GAMMA2: i32>(
+        &self,
+        params: Params,
+        message: &[u8],
+        context: &[u8],
+        signature: &[u8],
+    ) -> bool {
+        let Ok(len) = u8::try_from(context.len()) else {
+            return false;
+        };
+        let z_bits = params.gamma1.ilog2() as usize + 1;
+        let z_width = N * z_bits / 8;
+        if signature.len() != params.challenge_len + L * z_width + params.omega + K {
+            return false;
+        }
+        let (challenge_bytes, rest) = signature.split_at(params.challenge_len);
+        let (z_bytes, packed_hint) = rest.split_at(L * z_width);
+        let (hint_positions, hint_counts) = packed_hint.split_at(params.omega);
+        let mut z_ntt = [const { Poly::ZERO }; L];
+        for (poly, bytes) in z_ntt.iter_mut().zip(z_bytes.chunks_exact(z_width)) {
+            let mut norm = 0;
+            unpack(bytes, z_bits, |i, value| {
+                let z = params.gamma1 - value;
+                norm = norm.max(z.abs());
+                poly.0[i] = canonical(z);
+            });
+            if norm >= params.gamma1 - params.beta {
+                return false;
+            }
+            poly.ntt();
+        }
+        let mut start = 0;
+        for count in hint_counts {
+            let end = usize::from(*count);
+            if end < start || end > params.omega {
+                return false;
+            }
+            if !hint_positions[start..end]
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+            {
+                return false;
+            }
+            start = end;
+        }
+        if !hint_positions[start..].iter().all(|&value| value == 0) {
+            return false;
+        }
+
+        let mu = message_hash(&self.tr, message, context, len);
+        let mut digest = Shake256::default();
+        digest.update(&mu);
+        let mut c_ntt = Poly::challenge(challenge_bytes, params.tau);
+        c_ntt.ntt();
+        let mut start = 0;
+        let mut packed = [0; N * 6 / 8];
+        let w1_bits = w1_bits::<GAMMA2>();
+        let packed = &mut packed[..N * w1_bits / 8];
+        for (i, row) in self.matrix.iter().enumerate() {
+            let mut approx = row_product(row, &z_ntt);
+            approx.sub(&c_ntt.pointwise(&self.t1_ntt[i]));
+            approx.intt();
+            let end = usize::from(hint_counts[i]);
+            let modulus = (Q - 1) / (2 * GAMMA2);
+            let mut high: [u8; N] = array::from_fn(|j| decompose::<GAMMA2>(approx.0[j]).0 as u8);
+            for &position in &hint_positions[start..end] {
+                let index = usize::from(position);
+                let (value, low) = decompose::<GAMMA2>(approx.0[index]);
+                high[index] = if low > 0 {
+                    ((value + 1) % modulus) as u8
+                } else {
+                    ((value + modulus - 1) % modulus) as u8
+                };
+            }
+            pack(packed, w1_bits, |j| u32::from(high[j]));
+            digest.update(packed);
+            start = end;
+        }
+        let mut expected = [0; 48];
+        let expected = &mut expected[..params.challenge_len];
+        digest.finalize_xof().read(expected);
+        expected == challenge_bytes
+    }
+}
+
+impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
+    /// Algorithm 6. Split H(seed || k || l, 128) into rho, rho_prime and K.
+    pub(super) fn from_seed(seed: &[u8; 32], eta: i32) -> Self {
+        let mut expanded = Zeroizing::new([0u8; 128]);
+        xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
+        let (rho, rest) = expanded.split_at(32);
+        let (rho_prime, k) = rest.split_at(64);
+        let rho_prime = rho_prime.try_into().expect("64-byte sampling seed");
+        let mut secret = Zeroizing::new(SecretMaterial {
+            k: k.try_into().expect("32-byte signing seed"),
+            s1_ntt: array::from_fn(|i| Poly::sample_eta(rho_prime, i as u16, eta)),
+            s2_ntt: array::from_fn(|i| Poly::sample_eta(rho_prime, (L + i) as u16, eta)),
+            t0_ntt: [const { Poly::ZERO }; K],
+        });
+        for poly in &mut secret.s1_ntt {
+            poly.ntt();
+        }
+
+        let matrix = matrix(rho.try_into().expect("32-byte matrix seed"));
+        let mut encoded = [0; PK];
+        encoded[..32].copy_from_slice(rho);
+        let mut t1_ntt = [const { Poly::ZERO }; K];
+        for (i, (row, bytes)) in matrix
+            .iter()
+            .zip(encoded[32..].chunks_exact_mut(T1_BYTES))
+            .enumerate()
+        {
+            let mut t = Zeroizing::new(row_product(row, &secret.s1_ntt));
+            t.intt();
+            t.add(&secret.s2_ntt[i]);
+            pack(bytes, 10, |j| {
+                let high = (t.0[j] + (1 << (D - 1)) - 1) >> D;
+                let scaled = high << D;
+                t1_ntt[i].0[j] = scaled;
+                secret.t0_ntt[i].0[j] = canonical(t.0[j] - scaled);
+                high as u32
+            });
+            t1_ntt[i].ntt();
+            secret.t0_ntt[i].ntt();
+            secret.s2_ntt[i].ntt();
+        }
+        let mut tr = [0; 64];
+        xof(&mut tr, &[&encoded]);
+        Self {
+            public: Public { matrix, t1_ntt, tr },
+            encoded,
+            secret,
+        }
+    }
+
+    /// Algorithm 7. Each attempt reserves L consecutive, distinct 16-bit nonces.
+    pub(super) fn sign<const GAMMA2: i32>(
+        &self,
+        params: Params,
+        message: &[u8],
+        context: &[u8],
+        len: u8,
+        random: &[u8; 32],
+        signature: &mut [u8],
+    ) -> Result<(), Error> {
+        let mu = message_hash(&self.public.tr, message, context, len);
+        let mut mask_seed = Zeroizing::new([0; 64]);
+        xof(&mut mask_seed[..], &[&self.secret.k, random, &mu]);
+        let (challenge_bytes, rest) = signature.split_at_mut(params.challenge_len);
+        let z_bits = params.gamma1.ilog2() as usize + 1;
+        let z_width = N * z_bits / 8;
+        let (z_bytes, packed_hint) = rest.split_at_mut(L * z_width);
+        let (hint_positions, hint_counts) = packed_hint.split_at_mut(params.omega);
+        let w1_bits = w1_bits::<GAMMA2>();
+
+        for nonce in (0..=usize::from(u16::MAX) + 1 - L).step_by(L) {
+            let mut z = Zeroizing::new(array::from_fn(|i| {
+                Poly::sample_mask(&mask_seed, (nonce + i) as u16, params.gamma1)
+            }));
+            let mut w: Zeroizing<[Poly; K]> = {
+                let mut y_ntt = Zeroizing::new((*z).clone());
+                for poly in &mut *y_ntt {
+                    poly.ntt();
+                }
+                Zeroizing::new(array::from_fn(|i| {
+                    let mut poly = row_product(&self.public.matrix[i], &y_ntt);
+                    poly.intt();
+                    poly
+                }))
+            };
+            let mut digest = Shake256::default();
+            digest.update(&mu);
+            let mut packed = Zeroizing::new([0; N * 6 / 8]);
+            let packed = &mut packed[..N * w1_bits / 8];
+            for poly in w.iter() {
+                pack(packed, w1_bits, |i| decompose::<GAMMA2>(poly.0[i]).0 as u32);
+                digest.update(packed);
+            }
+            let mut trial_challenge = Zeroizing::new([0; 48]);
+            let trial_challenge = &mut trial_challenge[..params.challenge_len];
+            digest.finalize_xof().read(trial_challenge);
+            let mut c_ntt = Zeroizing::new(Poly::challenge(trial_challenge, params.tau));
+            c_ntt.ntt();
+
+            // Accumulate whole-vector bounds before making a rejection decision.
+            let mut invalid = 0u32;
+            for (poly, secret) in z.iter_mut().zip(&self.secret.s1_ntt) {
+                let mut cs = Zeroizing::new(c_ntt.pointwise(secret));
+                cs.intt();
+                poly.add(&cs);
+                for &value in &poly.0 {
+                    invalid |= u32::from(center(value).abs() >= params.gamma1 - params.beta);
+                }
+            }
+            for (poly, secret) in w.iter_mut().zip(&self.secret.s2_ntt) {
+                let mut cs = Zeroizing::new(c_ntt.pointwise(secret));
+                cs.intt();
+                poly.sub(&cs);
+                for &value in &poly.0 {
+                    invalid |=
+                        u32::from(decompose::<GAMMA2>(value).1.abs() >= GAMMA2 - params.beta);
+                }
+            }
+            if invalid != 0 {
+                continue;
+            }
+
+            let mut hints = Zeroizing::new([[0u8; N]; K]);
+            let mut weight = 0;
+            for (i, (poly, secret)) in w.iter().zip(&self.secret.t0_ntt).enumerate() {
+                let mut ct0 = Zeroizing::new(c_ntt.pointwise(secret));
+                ct0.intt();
+                for ((hint, &value), &delta) in hints[i].iter_mut().zip(&poly.0).zip(&ct0.0) {
+                    invalid |= u32::from(center(delta).abs() >= GAMMA2);
+                    let original = decompose::<GAMMA2>(value).0;
+                    let adjusted = decompose::<GAMMA2>(canonical(value + delta - Q)).0;
+                    *hint = u8::from(original != adjusted);
+                    weight += usize::from(*hint);
+                }
+            }
+            if invalid != 0 || weight > params.omega {
+                continue;
+            }
+
+            for (poly, bytes) in z.iter().zip(z_bytes.chunks_exact_mut(z_width)) {
+                pack(bytes, z_bits, |i| {
+                    (params.gamma1 - center(poly.0[i])) as u32
+                });
+            }
+            challenge_bytes.copy_from_slice(trial_challenge);
+            // At this point the accepted hint is public.
+            let mut written = 0;
+            for (row, count) in hints.iter().zip(hint_counts.iter_mut()) {
+                for (index, bit) in row.iter().enumerate() {
+                    if *bit != 0 {
+                        hint_positions[written] = index as u8;
+                        written += 1;
+                    }
+                }
+                *count = written as u8;
+            }
+            hint_positions[written..].fill(0);
+            return Ok(());
+        }
+        Err(Error::new())
+    }
+}
+
+const fn w1_bits<const GAMMA2: i32>() -> usize {
+    ((Q - 1) / (2 * GAMMA2) - 1).ilog2() as usize + 1
+}
+
+/// Algorithm 36. Input is in [0, q). The top interval wraps to high bits
+/// zero and its signed low part is one smaller because q ≡ 1 mod 2γ₂.
+#[inline]
+fn decompose<const GAMMA2: i32>(value: i32) -> (i32, i32) {
+    let (high, remainder) = div_rem::<GAMMA2>(value + GAMMA2 - 1);
+    let low = remainder - (GAMMA2 - 1);
+    let wrap = i32::from(high == (Q - 1) / (2 * GAMMA2));
+    (high & (wrap - 1), low - wrap)
+}

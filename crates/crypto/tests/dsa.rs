@@ -33,6 +33,7 @@ mod ml_dsa {
         pk_len: usize,
         sig_len: usize,
         ctx_len: usize,
+        hints: (usize, usize),
     ) {
         let (pk, rest) = vector.split_at(pk_len);
         let (signature, rest) = rest.split_at(sig_len);
@@ -45,6 +46,19 @@ mod ml_dsa {
         let mut malformed = signature.to_vec();
         malformed[sig_len - 1] = 0xff; // Impossible hint count.
         assert!(!public.verify_with_context(message, context, &malformed));
+
+        let (rows, capacity) = hints;
+        let positions = sig_len - rows - capacity;
+        let used = usize::from(signature[sig_len - 1]);
+        assert!(used < capacity && signature[sig_len - rows] >= 2);
+
+        // Both mutations preserve the set of hints for a permissive parser.
+        malformed.copy_from_slice(signature);
+        malformed[positions + used] = 1;
+        assert!(!public.verify_with_context(message, context, &malformed));
+        malformed.copy_from_slice(signature);
+        malformed.swap(positions, positions + 1);
+        assert!(!public.verify_with_context(message, context, &malformed));
     }
 
     #[test]
@@ -52,7 +66,7 @@ mod ml_dsa {
         let key = SigningKey::<MlDsa44>::from_seed(&[7; 32]);
         check_signer(&key, Scheme::MlDsa44, 1312, 2420);
         let public = key.verifying_key();
-        check_vector(&public, ML44, 1312, 2420, 255);
+        check_vector(&public, ML44, 1312, 2420, 255, (4, 80));
         assert!(VerifyingKey::<MlDsa44>::try_from(&ML65[..1952]).is_err());
         assert!(!public.verify(b"message", &ML65[1952..1952 + 3309]));
     }
@@ -62,7 +76,7 @@ mod ml_dsa {
         let key = SigningKey::<MlDsa65>::from_seed(&[7; 32]);
         check_signer(&key, Scheme::MlDsa65, 1952, 3309);
         let public = key.verifying_key();
-        check_vector(&public, ML65, 1952, 3309, 217);
+        check_vector(&public, ML65, 1952, 3309, 217, (6, 55));
         assert!(VerifyingKey::<MlDsa65>::try_from(&ML44[..1312]).is_err());
         assert!(!public.verify(b"message", &ML44[1312..1312 + 2420]));
     }

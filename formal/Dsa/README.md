@@ -28,22 +28,23 @@ A compiler output format change may require updating this translator.
 
 The [ML-DSA](../../crates/ml-dsa/src/lib.rs) and
 [SLH-DSA](../../crates/slh-dsa/src/lib.rs) wrappers are **handwritten Lean models**.
-Their normalized source hashes and the locked versions of ml-dsa, slh-dsa and
-hybrid-array are checked for drift. Changing a pin requires reviewing the model
-and its assumptions. The hashes do not prove Rust-to-Lean equivalence.
-The pinned Aeneas toolchain could not translate the complete generic wrappers.
+The checker records normalized hashes of each family's Rust sources and manifest.
+Changing a pin requires reviewing the model and its assumptions. The hashes
+do not prove Rust-to-Lean equivalence. The current proofs also apply to the
+in-tree backends through the same abstract interfaces. No translation or
+equivalence proof for their algorithm bodies is included.
 
 | Methods | Modeled behavior |
 | --- | --- |
 | ML `from_seed`, `verifying_key`, `try_from`, `as_ref` | A 32-byte seed expands through the backend. The cached key matches its encoding. Import preserves every exact-width byte string and rejects other widths. |
 | SLH `new`, `to_bytes`, `verifying_key`, both `try_from` and `as_ref` implementations | Raw keys and signatures are fixed-width byte vectors. The public key is the last two fields of the secret. Secret import checks length only. The signing-key Debug model omits all fields. |
-| `sign_with_context`, `sign_randomized` | Pure framing, 255-byte context limit, encoding and returned errors. SLH requests exactly half the public-key width and skips the draw on an oversized context. ML models the mapped RNG result. |
+| `sign_with_context`, `sign_randomized` | Pure framing, 255-byte context limit, encoding and returned errors. SLH requests exactly one seed width and skips the draw on an oversized context. ML models the mapped RNG result. |
 | `verify_with_context` | Wrong lengths, failed decoding and oversized contexts return false. Accepted encodings delegate with the original message and context. |
 
 ## Assumptions and checks
 
-RustCrypto supplies the codecs, primitives, pure-mode framing inside the
-library and the specified randomizer behavior. The round-trip results assume
+The family model assumes the codecs, primitives, pure-mode framing and
+specified randomizer behavior of its backend. The round-trip results assume
 backend correctness on successful signing. SLH requires generated keys or
 equivalent intact encodings. The proofs do not establish the validity of an
 arbitrary imported secret, cryptographic security, timing, zeroization,

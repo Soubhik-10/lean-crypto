@@ -18,7 +18,7 @@ private def required (variants : List String) : List Name := Id.run do
       `Dsa.Slh.generated_key, `Dsa.Slh.debug_redacted, `Dsa.Slh.generated_valid,
       `Dsa.Slh.imported_secret, `Dsa.Slh.imported_public, `Dsa.Slh.imports, `Dsa.Slh.import_widths,
       `Dsa.Slh.try_from_bytes, `Dsa.Slh.try_from_error, `Dsa.Slh.deterministic_call,
-      `Dsa.Slh.random_slice, `Dsa.Slh.randomized_call, `Dsa.Slh.context_limit, `Dsa.Slh.rng_length,
+      `Dsa.Slh.randomized_call, `Dsa.Slh.context_limit, `Dsa.Slh.rng_length,
       `Dsa.Slh.rng_failure, `Dsa.Slh.deterministic_input, `Dsa.Slh.sign_failure,
       `Dsa.Slh.randomized_input, `Dsa.Slh.randomized_failure, `Dsa.Slh.malformed,
       `Dsa.Slh.wrong_length, `Dsa.Slh.verify_refines, `Dsa.Slh.verify_encoded, `Dsa.Slh.encoded_verifies,

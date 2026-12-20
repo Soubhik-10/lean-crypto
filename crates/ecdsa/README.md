@@ -90,7 +90,7 @@ CPU.
 
 ### Local comparison
 
-Rust 1.97.1 on x86-64 WSL, pinned to logical CPU 0 on an Intel Core i5-1340P.
+Rust 1.97.1 on x86-64, pinned to logical CPU 0 on an Intel Core i5-1340P.
 Each cell is `lean-ecdsa / RustCrypto` in microseconds per operation, the median
 of seven alternating batches of 32 operations. The pre-fix column uses commit
 `0eaeeed` with the same benchmark harness. The RustCrypto references are

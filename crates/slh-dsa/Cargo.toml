@@ -15,5 +15,7 @@ categories = ["cryptography", "no-std"]
 workspace = true
 
 [dependencies]
-hybrid-array = { version = "0.4", default-features = false }
-slh-dsa = { version = "0.2.0", default-features = false, features = ["zeroize"] }
+hybrid-array = { version = "0.4", default-features = false, features = ["extra-sizes", "zeroize"] }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+signature = { version = "3", default-features = false, features = ["rand_core"] }
+zeroize = { version = "1.9", default-features = false }

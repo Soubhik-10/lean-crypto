@@ -1,6 +1,7 @@
 """Rebuild DSA trait bindings, variant proofs and their transitive axiom audit."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,23 +13,25 @@ from dsa_mir import PARAMETERS, bindings
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 
-# The family wrappers are modeled by hand. Require review if these inputs change.
-WRAPPERS = {
-    "ml-dsa": "972de72da3967502af77ae1d7c755df97b361b1d0d162899b05f67a3f1a6c1c2",
-    "slh-dsa": "e6fc58d7c589417e4a3c6aa2d182e3897818c1bf8d5c2e8010124dbb32d94be6",
-}
-
-
 def check_inputs():
-    for family, digest in WRAPPERS.items():
-        path = ROOT / "crates" / family / "src/lib.rs"
-        if hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest() != digest:
-            raise SystemExit(f"Review {path} against its Lean model before updating the pin")
+    for family in ("ml-dsa", "slh-dsa"):
+        crate = ROOT / "crates" / family
+        manifest = FORMAL / "Dsa" / (family + ".json")
+        expected = json.loads(manifest.read_text(encoding="utf-8"))
+        paths = [crate / "Cargo.toml", *(crate / "src").rglob("*.rs")]
+        actual = {p.relative_to(crate).as_posix():
+                  hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
+                  for p in paths}
+        if expected != actual:
+            raise SystemExit(f"Review {crate} against its Lean model before updating {manifest}")
+    # Pin residual reference backends during migration. Native crates use the
+    # workspace lockfile like the other in-tree verification targets.
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))
-    deps = {"ml-dsa": "0.1.3", "slh-dsa": "0.2.0", "hybrid-array": "0.4.15"}
-    found = [(p["name"], p["version"]) for p in lock["package"] if p["name"] in deps]
-    if sorted(found) != sorted(deps.items()):
-        raise SystemExit(f"Review DSA backend contracts for {found}")
+    backends = {"ml-dsa": "0.1.3", "slh-dsa": "0.2.0"}
+    for entry in lock["package"]:
+        name = entry["name"]
+        if name in backends and entry["version"] != backends[name]:
+            raise SystemExit(f"Review the DSA model against {name} {entry['version']}")
     version = (FORMAL / "lean-toolchain").read_text().strip().split(":v")[1]
     lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True)
     if f"version {version}," not in lean:

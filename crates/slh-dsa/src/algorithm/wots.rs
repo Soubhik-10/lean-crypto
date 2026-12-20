@@ -1,0 +1,81 @@
+//! WOTS+ with w = 16. Stream chain endpoints directly into the public-key hash.
+
+use super::hash::{Address, Hashes, finish};
+use shake::{ExtendableOutput, Update};
+
+const WOTS_HASH: u32 = 0;
+const WOTS_PK: u32 = 1;
+const WOTS_PRF: u32 = 5;
+const MAX_CHAINS: usize = 2 * 32 + 3;
+
+// Two base-16 digits per message byte, then three big-endian checksum digits.
+pub(super) fn digits(msg: &[u8]) -> [u8; MAX_CHAINS] {
+    let mut out = [0; MAX_CHAINS];
+    let mut checksum = 0u16;
+    for (i, &byte) in msg.iter().enumerate() {
+        let (hi, lo) = (byte >> 4, byte & 15);
+        out[2 * i] = hi;
+        out[2 * i + 1] = lo;
+        checksum += u16::from(30 - hi - lo);
+    }
+    let end = 2 * msg.len();
+    out[end] = (checksum >> 8) as u8;
+    out[end + 1] = (checksum >> 4) as u8 & 15;
+    out[end + 2] = checksum as u8 & 15;
+    out
+}
+
+impl<const N: usize> Hashes<N> {
+    fn walk(&self, addr: Address, chain: usize, steps: core::ops::Range<u8>, value: &mut [u8; N]) {
+        for step in steps {
+            let mut hash = self.start(addr.position(chain, step.into()));
+            hash.update(value);
+            hash.finalize_xof_into(value);
+        }
+    }
+
+    pub(super) fn wots_leaf(
+        &self,
+        addr: Address,
+        key: usize,
+        sk_seed: &[u8],
+        mut sign: Option<(&[u8], &mut [u8])>,
+    ) -> [u8; N] {
+        let prf = addr.domain(WOTS_PRF, key);
+        let hash = addr.domain(WOTS_HASH, key);
+        let mut ends = self.start(addr.domain(WOTS_PK, key));
+        for i in 0..2 * N + 3 {
+            let mut value = self.node(prf.position(i, 0), sk_seed);
+            // Each chain runs all 15 steps, saving the requested intermediate
+            // value only for the leaf selected by the message digest.
+            let mut start = 0;
+            if let Some((digits, sig)) = &mut sign {
+                start = digits[i];
+                self.walk(hash, i, 0..start, &mut value);
+                sig[i * N..][..N].copy_from_slice(&value);
+            }
+            self.walk(hash, i, start..15, &mut value);
+            ends.update(&value);
+        }
+        finish(ends)
+    }
+
+    pub(super) fn wots_recover(
+        &self,
+        addr: Address,
+        key: usize,
+        msg: &[u8; N],
+        signature: &[u8],
+    ) -> [u8; N] {
+        let lengths = digits(msg);
+        let hash = addr.domain(WOTS_HASH, key);
+        let mut ends = self.start(addr.domain(WOTS_PK, key));
+        for (i, part) in signature.chunks_exact(N).enumerate() {
+            let mut value = [0; N];
+            value.copy_from_slice(part);
+            self.walk(hash, i, lengths[i]..15, &mut value);
+            ends.update(&value);
+        }
+        finish(ends)
+    }
+}
