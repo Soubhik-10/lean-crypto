@@ -67,6 +67,13 @@ SEC1 parsing, raw signature parsing and message hashing on both paths. The
 compressed-key case measures SEC1 parsing alone. Backend order alternates
 between batches, and the benchmark checks cross-verification before timing.
 
+The key reuse comparison verifies 1, 8, 64 and 256 distinct messages per key.
+The raw path imports the uncompressed key for each message. The reuse path
+imports it once inside each timed group. Both parse every signature and hash
+each message. Compare the median and range in nanoseconds per message across
+seven samples. The prehash comparison excludes key import, signature parsing
+and hashing.
+
 The workspace provides three benchmark profiles. Each uses optimization level
 3 and one codegen unit; only link-time optimization changes.
 
