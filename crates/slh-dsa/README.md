@@ -35,7 +35,7 @@ The `lean-crypto` feature `slh-dsa` provides deterministic `Signer` and
 the 32-byte digest directly as the message to `Shake128s`. The adapter
 performs no transaction hashing or HashSLH-DSA prehashing.
 
-The in-tree FIPS 205 implementation handles `Shake128s`. The remaining parameter sets still use the previous implementation.
+The in-tree FIPS 205 implementation handles `Shake128s` and `Shake256s`. The remaining parameter sets still use the previous implementation.
 The implementation clears stored secret-key bytes and its randomized signing
 input buffer. Signing returns a fixed-size signature
 by value. Measure stack usage on the deployment target, especially in
