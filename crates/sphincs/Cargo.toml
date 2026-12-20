@@ -24,6 +24,7 @@ sha3.workspace = true
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 wide.workspace = true
+cpufeatures = { version = "0.2.17", optional = true }
 
 [dev-dependencies]
 reference-sphincs.workspace = true
@@ -32,4 +33,10 @@ serde_json.workspace = true
 [features]
 default = []
 v160 = []
+fast-keccak = ["dep:cpufeatures"]
 asm-keccak = ["alloy-primitives/asm-keccak"]
+
+[[bench]]
+name = "keccak_backend"
+harness = false
+required-features = ["v160"]

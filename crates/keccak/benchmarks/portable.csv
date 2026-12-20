@@ -1,0 +1,5 @@
+operation,existing_min_us,existing_median_us,existing_max_us,fast_min_us,fast_median_us,fast_max_us
+key_generation,202767,203411,205963,66970,67029,68219
+one_shot_signing,238051,238520,240561,92039,92175,94871
+cached_signing,34055,34207,36640,25337,25473,26192
+verification,308,309,312,127,127,129

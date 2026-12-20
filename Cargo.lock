@@ -538,6 +538,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-keccak"
+version = "0.1.0"
+dependencies = [
+ "alloy-primitives",
+ "cpufeatures 0.2.17",
+ "hex-literal",
+ "sha3-asm",
+ "wide",
+]
+
+[[package]]
 name = "lean-ml-dsa"
 version = "0.1.0"
 dependencies = [
@@ -557,6 +568,7 @@ name = "lean-sphincs"
 version = "0.1.0"
 dependencies = [
  "alloy-primitives",
+ "cpufeatures 0.2.17",
  "lean_sphincs",
  "serde_json",
  "sha3",

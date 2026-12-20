@@ -16,7 +16,8 @@
 //! vectors is not a security audit or a proof of this implementation.
 
 #![no_std]
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "fast-keccak"), forbid(unsafe_code))]
+#![deny(unsafe_code)]
 // Both parameter sets compile the same modules with distinct constants and types.
 #![allow(clippy::duplicate_mod)]
 

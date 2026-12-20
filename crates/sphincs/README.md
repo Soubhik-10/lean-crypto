@@ -56,6 +56,10 @@ parameter set.
 
 Verification streams signature fields and batches independent hashes on SSE2
 or AVX2.
+The experimental `fast-keccak` feature adds CPU-checked AVX-512 acceleration for
+160-v1. It retains the existing fallback on unsupported hosts. The accelerated
+kernel contains scoped unsafe intrinsics and is outside the current source
+certificate. See the [measurements and commands](../keccak/README.md).
 Reuse `SigningKey` to avoid rebuilding the public tree for each message. Its
 inline cache occupies about 36 KiB. A stack-allocated key needs additional stack
 space during construction and signing. Secret
