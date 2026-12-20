@@ -17,6 +17,10 @@ Run the primitive comparison with the following command.
 cargo bench -p lean-keccak --bench short_inputs --features asm
 ```
 
+The `x1` rows measure single-message latency. The `x4` rows report time per
+message across four distinct inputs, including two pairs on SSE2. Compare
+`node20` rows for 160-v1 and use `digest32` as a full-digest control.
+
 Run complete 160-v1 operations before and after enabling the experiment.
 
 ```sh
@@ -24,15 +28,16 @@ cargo bench -p lean-sphincs --bench keccak_backend --features v160,asm-keccak
 cargo bench -p lean-sphincs --bench keccak_backend --features v160,asm-keccak,fast-keccak
 ```
 
-Both commands use the same target settings. The portable build intentionally
-has no `RUSTFLAGS`. Compiling the existing backend for a native AVX-512 CPU
-already improves it substantially, so its gains from dispatch are smaller.
-Native AVX-512 builds keep the existing backend for 160-v1.
+Use the same target settings for both commands. Record the CPU, OS, compiler
+version, `RUSTFLAGS` and reported backend with each result. Leave `RUSTFLAGS`
+unset for a portable build. Native AVX-512 builds keep the existing SIMD
+backend for 160-v1 even with `fast-keccak`. The end-to-end harness uses seven
+distinct seed and message pairs and checks correctness outside each timer.
 
-On an AMD Ryzen 9 8940HX with Rust 1.97.1, Thin LTO and one codegen unit,
-portable builds produced the following medians. Each operation has seven
-samples in one process. Verification samples contain 100 operations. CPU
-affinity was unrestricted. Both configurations enabled `asm-keccak`.
+The historical medians below used one fixed seed and message on an AMD Ryzen
+9 8940HX with Rust 1.97.1, Thin LTO and one codegen unit. Each operation had
+seven samples in one process, with 100 operations per verification sample.
+CPU affinity was unrestricted. Both portable builds enabled `asm-keccak`.
 
 | 160-v1 operation | Existing backend | `fast-keccak` | Speedup |
 | --- | --- | --- | --- |

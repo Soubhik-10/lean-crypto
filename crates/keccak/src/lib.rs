@@ -39,12 +39,19 @@ pub fn keccak256_asm(input: impl AsRef<[u8]>) -> [u8; 32] {
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 pub const BATCH_WIDTH: usize = 4;
 
+/// Whether the short-input batch dispatcher selects the AVX-512 kernel.
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[inline(always)]
+pub fn batch_uses_avx512() -> bool {
+    avx512_available::get()
+}
+
 /// Hashes independent short messages, each shorter than 136 bytes.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[inline(always)]
 #[allow(unsafe_code)]
 pub fn keccak256_batch<const N: usize>(inputs: [[u8; N]; BATCH_WIDTH]) -> [[u8; 32]; BATCH_WIDTH] {
-    if avx512_available::get() {
+    if batch_uses_avx512() {
         // SAFETY: cpufeatures checks CPU support and the OS register-save state
         // for every target feature required by this entry point.
         unsafe { avx512_4::hash(inputs) }
