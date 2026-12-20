@@ -1,0 +1,16 @@
+module
+
+public import Dsa.Native.Slh
+
+@[expose] public section
+namespace Dsa.Native.SlhDsaShake128s
+
+theorem parameters : RustSlh.SlhDsaShake128s = ⟨16, 7, 9, 14, 12⟩ := by decide
+
+theorem core :
+    RustSlh.signatureLen RustSlh.SlhDsaShake128s = 7856 ∧
+    RustSlh.SlhDsaShake128s.Bounds ∧ Slh.Roundtrip RustSlh.SlhDsaShake128s :=
+  ⟨by decide, by unfold SlhParams.Bounds; decide,
+    Slh.parameter_roundtrip _ (by unfold SlhParams.Bounds; decide)⟩
+
+end Dsa.Native.SlhDsaShake128s
