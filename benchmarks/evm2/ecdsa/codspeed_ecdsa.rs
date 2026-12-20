@@ -1,5 +1,7 @@
 use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
 use divan::{Bencher, black_box};
+use p384_reference as rustcrypto_p384;
+use p521_reference as rustcrypto_p521;
 use signature::{RandomizedSigner, Verifier};
 
 #[derive(Clone, Copy, Debug)]
@@ -18,9 +20,9 @@ fn rng() -> ChaCha20Rng {
 macro_rules! suite {
     ($curve:ident, $reference:ident) => {
         mod $curve {
+            use super::$reference::{ecdsa as reference, elliptic_curve::Generate};
             use super::*;
             use lean_ecdsa::$curve as native;
-            use $reference::{ecdsa as reference, elliptic_curve::Generate};
 
             fn keys() -> (native::SigningKey, reference::SigningKey) {
                 let mut secret = [0; native::SECRET_KEY_BYTES];
@@ -107,8 +109,8 @@ macro_rules! suite {
     };
 }
 
-suite!(p384, p384_reference);
-suite!(p521, p521_reference);
+suite!(p384, rustcrypto_p384);
+suite!(p521, rustcrypto_p521);
 
 fn main() {
     divan::main();

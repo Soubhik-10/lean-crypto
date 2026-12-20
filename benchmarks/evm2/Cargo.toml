@@ -22,7 +22,8 @@ secp256k1 = { version = "0.33.1", features = ["recovery"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-divan.workspace = true
+# Keep the root package resolvable by dependency scans from the outer workspace.
+divan = { package = "codspeed-divan-compat", git = "https://github.com/CodSpeedHQ/codspeed-rust", rev = "aa1bc87957a9c69f09c40fc2de1cf2355a96b7aa", version = "6.0.0" }
 
 tiny-keccak = { version = "=2.0.2", optional = true, features = ["keccak"] }
 
