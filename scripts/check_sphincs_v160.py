@@ -136,6 +136,7 @@ def main():
         "LeanSphincs/RecoverChains": PROFILE / "RecoverChains.lean",
         "LeanSphincs/RecoverWots": PROFILE / "RecoverWots.lean",
         "LeanSphincs/RecoverLayer": PROFILE / "RecoverLayer.lean",
+        "LeanSphincs/ForsClimb": PROFILE / "ForsClimb.lean",
         "Audit": PROFILE / "Audit.lean",
     }
     models = {module: path.read_bytes() for module, path in contracts.items()}

@@ -45,6 +45,7 @@ to that older source. The new scalar check uses a separate, fresh extraction.
 | [Parent](Parent.lean), [Climb](Climb.lean) | The translated path reader and parent hashes reconstruct the reference root from a complete sibling path, preserving the remaining bytes. |
 | [Walk](Walk.lean), [RecoverChains](RecoverChains.lean), [RecoverWots](RecoverWots.lean) | The translated WOTS recovery uses all 40 chain values and agrees with the reference on a complete field, including rejection of an invalid digit sum. |
 | [RecoverLayer](RecoverLayer.lean) | For the correct seed and input index, Rust recovers the reference result at each layer. On success it preserves the seed, advances the index and consumes exactly 904 or 1,204 bytes. |
+| [ForsClimb](ForsClimb.lean) | From the absolute FORS position, a leaf hash and ten siblings, Rust reconstructs the reference tree root and preserves the remaining input. |
 | [Signer](Signer.lean), [Source](Source.lean) | Erasing the failure location from `signDetailed` recovers the specification's `Option` result. The translated cached and one-shot signers agree as computations, including all signature bytes or the exact Rust error and layer. |
 
 The signing loop theorem starts at an arbitrary layer with the corresponding

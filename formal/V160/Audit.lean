@@ -36,6 +36,7 @@ import all LeanSphincs.Walk
 import all LeanSphincs.RecoverChains
 import all LeanSphincs.RecoverWots
 import all LeanSphincs.RecoverLayer
+import all LeanSphincs.ForsClimb
 import all RustCrypto.Common.ByteBridge
 import all RustCrypto.Serialization.ReadBytes
 import all RustCrypto.Common.ByteRelations
@@ -69,7 +70,7 @@ run_cmd do
     `V160.Source.write_top_path, `V160.Source.domain_address, `V160.Source.set_position,
     `V160.Source.hash_parent, `V160.Source.climb_path_bytes, `V160.Source.hash_node,
     `V160.Source.walk_chain, `V160.Source.recover_chains, `V160.Source.recover_wots,
-    `V160.Source.recover_layer,
+    `V160.Source.recover_layer, `V160.Source.climb_fors,
     `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
   for declName in required do
     match env.find? declName with
