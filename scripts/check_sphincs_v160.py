@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import time
 from urllib.request import urlopen
@@ -53,17 +52,17 @@ def reference_sources(pin):
     return sources
 
 
-def check(folder, module, env, *, negative=False):
+def check(folder, module, env, *, reject=()):
     path = folder / (module + ".lean")
     cmd = ["lean", "-j2", "-DwarningAsError=true", "-R", folder, path]
-    if not negative:
+    if not reject:
         cmd += ["-o", path.with_suffix(".olean")]
     result = subprocess.run(cmd, env=env, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     path.with_suffix(".log").write_bytes(result.stdout)
     log = result.stdout.decode("utf-8", errors="replace")
-    if negative:
-        if result.returncode == 0 or "params.TARGET_SUM" not in log or "unsolved goals" not in log:
-            raise RuntimeError("expected changed target sum to fail the parameter theorem\n" + log)
+    if reject:
+        if result.returncode == 0 or any(reason not in log for reason in reject):
+            raise RuntimeError(f"{module} did not fail as expected\n{log}")
     elif result.returncode:
         raise RuntimeError(f"{module} failed\n{log}")
     return log
@@ -74,7 +73,7 @@ def main():
     parser.add_argument("--translation-run", type=Path, required=True)
     args = parser.parse_args()
     translated = args.translation_run.resolve(strict=True)
-    report = translation.load_translation(translated, v160=True)
+    report = translation.load_translation(translated, v160_scalar=True)
     pin = json.loads((PROFILE / "upstream.json").read_text())
     if report["sources"] != pin["rust"]["sources"]:
         raise RuntimeError("Rust sources differ from the 160-v1 pin")
@@ -93,10 +92,13 @@ def main():
     common = reference_sources(pin)
     common["Implementation/Shake256.lean"] = (PROFILE / "Shake256.lean").read_bytes()
     for module in ("Batching/Keccak", "RustCrypto/Hash/Statement", "RustCrypto/Models/Simd",
-                   "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks"):
+                   "RustCrypto/Models/Compat", "RustCrypto/Models/Parser", "RustCrypto/Common/Chunks",
+                   "LeanCrypto/Bytes", "LeanCrypto/BigEndian", "LeanCrypto/Merkle",
+                   "LeanCrypto/Signature", "Adapters/V160"):
         path = f"{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
-    for module in ("Semantics", "Encoding", "Digest", "Verify", "Roots", "Chains", "Openings", "Layers", "Roundtrip"):
+    for module in ("Semantics", "Encoding", "Digest", "Verify", "Roots", "Chains",
+                   "Openings", "Layers", "Roundtrip", "Adapter"):
         path = f"V160/{module}.lean"
         common[path] = (FORMAL / path).read_bytes()
     contracts = {
@@ -110,6 +112,10 @@ def main():
         "LeanSphincs/Hash": PROFILE / "Hash.lean",
         "LeanSphincs/Wots": PROFILE / "Wots.lean",
         "LeanSphincs/Counter": PROFILE / "Counter.lean",
+        "LeanSphincs/PublicKey": PROFILE / "PublicKey.lean",
+        "LeanSphincs/Path": PROFILE / "Path.lean",
+        "LeanSphincs/Layer": PROFILE / "Layer.lean",
+        "LeanSphincs/Exhaustion": PROFILE / "Exhaustion.lean",
         "LeanSphincs/Randomizer": PROFILE / "Randomizer.lean",
         "LeanSphincs/Signer": PROFILE / "Signer.lean",
         "Audit": PROFILE / "Audit.lean",
@@ -135,46 +141,56 @@ def main():
         "proof_inputs": {p: sha(data) for p, data in {**common, **models}.items()},
         "driver_sha256": sha(Path(__file__).read_bytes()), "backends": {},
     }
-    for variant in sorted(report["results"], key=lambda v: v["variant"] != "scalar"):
-        name = variant["variant"]
-        folder = run / name
-        # Lean resolves the entire RustCrypto namespace from its first root.
-        shutil.copytree(run / "RustCrypto", folder / "RustCrypto")
-        env["LEAN_PATH"] = os.pathsep.join([str(folder), str(run), deps])
-        for module, data in models.items():
-            path = folder / (module + ".lean")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-            log = check(folder, module, env)
-            if module in ("LeanSphincs/TypesExternal", "LeanSphincs/FunsExternal"):
-                body = module.removesuffix("External")
-                file = Path(body).name + ".lean"
-                content = (translated / name / file).read_bytes()
-                if sha(content) != variant["generated_sha256"][file]:
-                    raise RuntimeError("changed translated body: " + name)
-                (folder / (body + ".lean")).write_bytes(content)
-                check(folder, body, env)
-        if "audited " not in log:
-            raise RuntimeError("missing 160-v1 audit result")
-        evidence["backends"][name] = {"audit": log.strip(), "bodies": variant["generated_sha256"]}
-        print(name, log.strip(), flush=True)
-        if name == "scalar":
-            # Recompile a private copy. A parse error or failed import is not a passing control.
-            changed = run / "changed"
-            (changed / "LeanSphincs").mkdir(parents=True)
-            for file in (folder / "LeanSphincs").glob("*"):
-                if file.name.startswith(("Types.", "TypesExternal.", "FunsExternal.")) or file.name == "Contracts.lean":
-                    (changed / "LeanSphincs" / file.name).write_bytes(file.read_bytes())
-            body = (folder / "LeanSphincs/Funs.lean").read_bytes()
-            site = b"def v160.params.TARGET_SUM : Std.U16 := 375#u16"
-            if body.count(site) != 1:
-                raise RuntimeError("changed target sum control site")
-            (changed / "LeanSphincs/Funs.lean").write_bytes(body.replace(site, site.replace(b"375", b"374")))
-            env["LEAN_PATH"] = os.pathsep.join([str(changed), str(run), deps])
-            check(changed, "LeanSphincs/Funs", env)
-            check(changed, "LeanSphincs/Contracts", env, negative=True)
-            evidence["negative_control"] = "translated WOTS+C sum 374 rejected"
-    if translation.load_translation(translated, v160=True) != report:
+    variant, = report["results"]
+    name = variant["variant"]
+    for module, data in models.items():
+        path = run / (module + ".lean")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        log = check(run, module, env)
+        if module in ("LeanSphincs/TypesExternal", "LeanSphincs/FunsExternal"):
+            body = module.removesuffix("External")
+            file = Path(body).name + ".lean"
+            content = (translated / name / file).read_bytes()
+            if sha(content) != variant["generated_sha256"][file]:
+                raise RuntimeError("changed translated body: " + name)
+            (run / (body + ".lean")).write_bytes(content)
+            check(run, body, env)
+    if "audited " not in log:
+        raise RuntimeError("missing 160-v1 audit result")
+    evidence["backends"][name] = {"audit": log.strip(), "bodies": variant["generated_sha256"]}
+    print(name, log.strip(), flush=True)
+
+    # Compile bad audit inputs separately, with the same already-checked imports.
+    audit = models["Audit"]
+    controls = {
+        "MissingTheorem": (b"`V160.Source.counter_exhausted,", b"`V160.missing,",
+                           "missing required 160-v1 theorem V160.missing"),
+        "UnexpectedAxiom": (b"run_cmd do", b"public axiom V160.unsupported : False\nrun_cmd do",
+                            "unexpected assumption V160.unsupported"),
+    }
+    for module, (site, replacement, error) in controls.items():
+        if audit.count(site) != 1:
+            raise RuntimeError("changed audit control site")
+        (run / (module + ".lean")).write_bytes(audit.replace(site, replacement))
+        check(run, module, env, reject=(error,))
+
+    # Recompile a private copy. A parse error or failed import is not a passing control.
+    changed = run / "changed"
+    (changed / "LeanSphincs").mkdir(parents=True)
+    for file in (run / "LeanSphincs").glob("*"):
+        if file.name.startswith(("Types.", "TypesExternal.", "FunsExternal.")) or file.name == "Contracts.lean":
+            (changed / "LeanSphincs" / file.name).write_bytes(file.read_bytes())
+    body = (run / "LeanSphincs/Funs.lean").read_bytes()
+    site = b"def v160.params.TARGET_SUM : Std.U16 := 375#u16"
+    if body.count(site) != 1:
+        raise RuntimeError("changed target sum control site")
+    (changed / "LeanSphincs/Funs.lean").write_bytes(body.replace(site, site.replace(b"375", b"374")))
+    env["LEAN_PATH"] = os.pathsep.join([str(changed), str(run), deps])
+    check(changed, "LeanSphincs/Funs", env)
+    check(changed, "LeanSphincs/Contracts", env, reject=("params.TARGET_SUM", "unsolved goals"))
+    evidence["negative_controls"] = [*controls, "translated target sum 374 rejected"]
+    if translation.load_translation(translated, v160_scalar=True) != report:
         raise RuntimeError("translation changed during proof run")
     (run / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(run / "evidence.json", flush=True)
