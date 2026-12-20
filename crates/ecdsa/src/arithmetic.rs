@@ -232,10 +232,16 @@ impl<const N: usize> Modulus<N> {
             }
             product[i + N] = carry as u64;
         }
+        let result = self.reduce_product(&mut product);
+        product.zeroize();
+        result
+    }
+
+    // Keep the product and its reduction in the same arithmetic frame.
+    #[inline(always)]
+    fn reduce_product(&self, product: &mut [u64; 20]) -> Uint<N> {
         if self.mersenne {
-            let result = self.reduce_mersenne(&product);
-            product.zeroize();
-            return result;
+            return self.reduce_mersenne(product);
         }
 
         for i in 0..N {
@@ -264,9 +270,7 @@ impl<const N: usize> Modulus<N> {
         // REDC is below 2*m, so at most one subtraction is needed. A high
         // limb of one represents the carry above the N-limb candidate.
         let subtract = Choice::from((product[2 * N] | (borrow ^ 1)) as u8);
-        let result = Uint::conditional_select(&candidate, &reduced, subtract);
-        product.zeroize();
-        result
+        Uint::conditional_select(&candidate, &reduced, subtract)
     }
 
     fn reduce_mersenne(&self, product: &[u64; 20]) -> Uint<N> {
@@ -282,7 +286,8 @@ impl<const N: usize> Modulus<N> {
     }
 
     pub(crate) fn square(&self, a: Uint<N>) -> Uint<N> {
-        if !self.mersenne {
+        // Use the Montgomery square only at the measured P-384 width.
+        if N != 6 && !self.mersenne {
             return self.mul(a, a);
         }
 
@@ -314,7 +319,7 @@ impl<const N: usize> Modulus<N> {
             product[2 * i + 1] = high as u64;
             carry = high >> 64;
         }
-        let result = self.reduce_mersenne(&product);
+        let result = self.reduce_product(&mut product);
         product.zeroize();
         result
     }
@@ -462,6 +467,9 @@ mod tests {
             assert_eq!(big(field.from_mont(field.square(ma))), (a * a) % &m);
         };
         for a in &boundary {
+            let mont = field.to_mont(uint(a));
+            let inverse = field.from_mont(field.invert(mont));
+            assert_eq!(big(inverse), a.modpow(&(&m - BigUint::from(2u8)), &m));
             for b in &boundary {
                 check(a, b);
             }
@@ -563,5 +571,52 @@ mod tests {
             Uint::conditional_select(&Uint::<9>::ZERO, &number, 1u8.into()),
             number
         );
+    }
+
+    #[cfg(all(feature = "p384", feature = "p521"))]
+    #[test]
+    #[ignore = "release measurement"]
+    fn fixed_moduli_timings() {
+        extern crate std;
+
+        use crate::constants::{p384, p521};
+        use std::{hint::black_box, println, time::Instant};
+
+        fn measure<const N: usize>(
+            name: &str,
+            operation: &str,
+            iterations: usize,
+            value: Uint<N>,
+            mut run: impl FnMut(Uint<N>) -> Uint<N>,
+        ) {
+            let mut samples = [0; 9];
+            for elapsed in &mut samples {
+                let start = Instant::now();
+                let mut input = black_box(value);
+                for _ in 0..iterations {
+                    input = black_box(run(input));
+                }
+                *elapsed = start.elapsed().as_nanos() / iterations as u128;
+            }
+            samples.sort_unstable();
+            println!(
+                "{name} {operation}: {} ns [{}, {}]",
+                samples[4], samples[0], samples[8]
+            );
+        }
+
+        fn modulus<const N: usize>(name: &str, field: Modulus<N>) {
+            let mut seed = 0xd7a5_f1e3_492c_68b0;
+            let field = black_box(field);
+            let value = field.to_mont(Uint(core::array::from_fn(|_| next(&mut seed))));
+            measure(name, "multiply", 8192, value, |a| field.mul(a, value));
+            measure(name, "square", 8192, value, |a| field.square(a));
+            measure(name, "invert", 128, value, |a| field.invert(a));
+        }
+
+        modulus("P-384 field", Modulus::new(p384::FIELD_PRIME));
+        modulus("P-384 order", Modulus::new(p384::SCALAR_ORDER));
+        modulus("P-521 field", Modulus::p521_field(p521::FIELD_PRIME));
+        modulus("P-521 order", Modulus::new(p521::SCALAR_ORDER));
     }
 }
