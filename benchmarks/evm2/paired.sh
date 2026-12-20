@@ -38,6 +38,14 @@ measure() {
             gsub(/│/, " ", row)
             split(row, fields, " ")
             if (cross && !depth) fields[1]="sphincs"
+            # Match older bases and show the scheme just once in the full path.
+            if (depth == 1) {
+                sub("^" path[0] "_", "", fields[1])
+                if (fields[1] == "key_gen")
+                    fields[1] = path[0] ~ /^ml_dsa_/ ? "keypair_from_seed" : "keypair_from_rng"
+                if (fields[1] == "v160_key_gen")
+                    fields[1] = "lean_sphincs_v160_public_key_from_seed"
+            }
             path[depth]=(depth ? path[depth-1] "/" : "") fields[1]
             if (fields[2] == "") next
             if (fields[6] <= 0 || !(fields[7] in scale)) exit 1
