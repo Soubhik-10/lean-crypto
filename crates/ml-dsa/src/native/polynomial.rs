@@ -81,7 +81,7 @@ const fn mul_mod(a: i32, b: i32) -> i32 {
     const fn fold(x: u64) -> u64 {
         let high = x >> 23;
         (x & ((1 << 23) - 1)) + (high << 13) - high
-    };
+    }
     canonical(fold(fold(fold(x))) as i32 - Q)
 }
 
