@@ -1,7 +1,8 @@
 [workspace]
-members = ["dsa"]
+members = ["dsa", "ecdsa"]
 
 [workspace.dependencies]
+chacha20 = { version = "0.10.2", default-features = false, features = ["rng"] }
 divan = { package = "codspeed-divan-compat", git = "https://github.com/CodSpeedHQ/codspeed-rust", rev = "aa1bc87957a9c69f09c40fc2de1cf2355a96b7aa", version = "6.0.0" }
 
 [package]

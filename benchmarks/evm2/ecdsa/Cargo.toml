@@ -1,0 +1,19 @@
+[package]
+name = "lean-ecdsa-bench"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[dependencies]
+chacha20.workspace = true
+divan.workspace = true
+lean-ecdsa = { path = "../../../crates/ecdsa" }
+p384_reference = { package = "p384", version = "0.14.0", default-features = false, features = ["ecdsa"] }
+p521_reference = { package = "p521", version = "0.14.1", default-features = false, features = ["ecdsa"] }
+signature = { version = "3.0", default-features = false, features = ["rand_core"] }
+
+[[bench]]
+name = "codspeed_ecdsa"
+path = "codspeed_ecdsa.rs"
+harness = false

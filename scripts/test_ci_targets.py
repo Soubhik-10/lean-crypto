@@ -60,11 +60,13 @@ class SelectionTests(unittest.TestCase):
                 state = snapshot()
                 plan = select([f"crates/{crate}/src/lib.rs"], state, state)
                 self.assertEqual(plan.packages, {f"lean-{crate}"})
-                self.assertEqual(plan.gates, {"quality", "rust", "adapters"})
+                expected = {"quality", "rust", "adapters"}
                 if crate == "ecdsa":
+                    expected.add("ecdsa_benchmarks")
                     out = plan.outputs(state)
                     self.assertEqual(out["no_std_features"], "lean-ecdsa/p384,lean-ecdsa/p521")
                     self.assertEqual(out["adapter_features"], out["no_std_features"])
+                self.assertEqual(plan.gates, expected)
 
     def test_facade_does_not_reprove_unchanged_dependencies(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
@@ -74,13 +76,15 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
 
     def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
-        for path in ("codspeed_dsa.rs", "Cargo.toml"):
-            self.assertEqual(self.plan(f"benchmarks/evm2/dsa/{path}").gates, {"quality", "dsa_benchmarks"})
+        for suite in ("dsa", "ecdsa"):
+            for path in (f"codspeed_{suite}.rs", "Cargo.toml"):
+                plan = self.plan(f"benchmarks/evm2/{suite}/{path}")
+                self.assertEqual(plan.gates, {"quality", f"{suite}_benchmarks"})
         for path in ("benchmarks/evm2/codspeed.rs", "crates/sphincs/src/lib.rs",
-                     "crates/ml-dsa/tests/vector.rs", "crates/slh-dsa/README.md"):
-            self.assertNotIn("dsa_benchmarks", self.plan(path).gates)
+                     "crates/ml-dsa/tests/vector.rs", "crates/slh-dsa/README.md", "crates/ecdsa/tests/p521.rs"):
+            self.assertFalse({"dsa_benchmarks", "ecdsa_benchmarks"} & self.plan(path).gates)
         for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
-            self.assertTrue({"benchmarks", "dsa_benchmarks"} <= self.plan(path).gates)
+            self.assertTrue({"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"} <= self.plan(path).gates)
 
     def test_sphincs_source_includes_all_consumers_and_its_proofs(self):
         plan = self.plan("crates/sphincs/src/params.rs")

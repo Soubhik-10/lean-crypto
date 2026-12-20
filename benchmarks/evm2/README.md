@@ -94,3 +94,14 @@ cd benchmarks/evm2
 cargo codspeed build --locked --measurement-mode simulation -p lean-dsa-bench --bench codspeed_dsa
 cargo codspeed run -p lean-dsa-bench
 ```
+
+The `codspeed_ecdsa` target compares native P-384 and P-521 against RustCrypto
+for key generation, signing, verification and compressed SEC1 key parsing.
+Both verifiers parse the same uncompressed public key and raw signature.
+CI selects the curve suite independently of ML-DSA and SLH-DSA.
+
+```sh
+cd benchmarks/evm2
+cargo codspeed build --locked --measurement-mode simulation -p lean-ecdsa-bench --bench codspeed_ecdsa
+cargo codspeed run -p lean-ecdsa-bench
+```

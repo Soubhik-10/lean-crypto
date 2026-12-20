@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 divan.workspace = true
 lean-crypto = { path = "../../../crates/crypto", default-features = false, features = ["ml-dsa", "slh-dsa"] }
-chacha20 = { version = "0.10.2", default-features = false, features = ["rng"] }
+chacha20.workspace = true
 
 [[bench]]
 name = "codspeed_dsa"
