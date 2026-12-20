@@ -217,6 +217,18 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
                 values[lane] = Node::new(secrets.take());
                 lane += 1;
             }
+            // Only the four-lane AVX2 backend benefits from reusing packed inputs.
+            #[cfg(all(
+                feature = "v160",
+                target_feature = "avx2",
+                not(feature = "fast-keccak")
+            ))]
+            if NODE_BYTES == 20 {
+                let nodes = address.chain_ends(chain, values);
+                super::hash::append_nodes(&mut ends, &nodes);
+                chain += WIDTH;
+                continue;
+            }
             let mut step = 0;
             while step < CHAIN_END {
                 let mut lane = 0;
@@ -242,6 +254,35 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
         }
     }
     truncate(ends.finalize())
+}
+
+#[cfg(all(
+    test,
+    feature = "v160",
+    not(feature = "fast-keccak"),
+    target_arch = "x86_64",
+    target_feature = "avx2"
+))]
+#[test]
+fn batched_chain_endpoints_match_scalar_walks() {
+    use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
+    let mut address = HashContext::new(&super::PublicKey::repeat_byte(0x55));
+    address.set_tree(1, 0x1234);
+    let mut secrets = chain_secrets(&mut address, &B256::repeat_byte(0x42), 19);
+    for first in (0..WOTS_CHAINS).step_by(WIDTH) {
+        let starts = core::array::from_fn(|_| Node::new(secrets.take()));
+        let ends = address.chain_ends(first, starts);
+        for lane in 0..WIDTH {
+            let expected = walk_chain(
+                &mut address,
+                (first + lane) as u32,
+                0,
+                CHAIN_END,
+                starts[lane],
+            );
+            assert_eq!(ends[lane], expected);
+        }
+    }
 }
 
 pub(crate) fn sign(
