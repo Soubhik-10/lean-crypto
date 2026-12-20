@@ -203,7 +203,12 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
                 values[lane] = Node::new(secrets.take());
                 lane += 1;
             }
-            #[cfg(feature = "v160")]
+            // Only the four-lane AVX2 backend benefits from reusing packed inputs.
+            #[cfg(all(
+                feature = "v160",
+                target_feature = "avx2",
+                not(feature = "fast-keccak")
+            ))]
             if NODE_BYTES == 20 {
                 let nodes = address.chain_ends(chain, values);
                 super::hash::append_nodes(&mut ends, &nodes);
@@ -240,8 +245,9 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
 #[cfg(all(
     test,
     feature = "v160",
+    not(feature = "fast-keccak"),
     target_arch = "x86_64",
-    target_feature = "sse2"
+    target_feature = "avx2"
 ))]
 #[test]
 fn batched_chain_endpoints_match_scalar_walks() {

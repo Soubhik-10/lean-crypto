@@ -143,7 +143,11 @@ impl HashContext {
     }
 
     /// Each lane walks a whole WOTS+C chain with a fixed key and chain address.
-    #[cfg(feature = "v160")]
+    #[cfg(all(
+        feature = "v160",
+        target_feature = "avx2",
+        not(feature = "fast-keccak")
+    ))]
     pub(crate) fn chain_ends(
         &self,
         first: usize,

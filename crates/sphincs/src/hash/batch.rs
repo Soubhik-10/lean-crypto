@@ -51,8 +51,6 @@ const fn rotations() -> [u32; STATE_LANES] {
     rotations
 }
 
-// Keep fixed lane prefixes live across consecutive WOTS+C steps.
-#[inline(always)]
 pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [Node; WIDTH] {
     const { assert!(N < RATE_LANES * 8) };
 
