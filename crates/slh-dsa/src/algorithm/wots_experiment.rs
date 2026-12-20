@@ -22,7 +22,11 @@ use crate::algorithm::{Params, SHAKE128S, SHAKE256F, SHAKE256S};
 )]
 mod batch;
 
-use batch::{WIDTH, Word};
+use batch::WIDTH;
+#[cfg(not(target_feature = "avx2"))]
+use wide::u64x2 as Word;
+#[cfg(target_feature = "avx2")]
+use wide::u64x4 as Word;
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
