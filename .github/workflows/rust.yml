@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed, labeled, unlabeled, edited]
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
   workflow_dispatch:
@@ -13,14 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Unrelated metadata edits must not cancel the running checks for this PR.
-  group: >-
-    ci-${{ github.event_name }}-${{
-      (github.event.action != 'closed' || github.event.pull_request.merged) &&
-      (!github.event.label || github.event.label.name == 'bench') &&
-      (github.event.action != 'edited' || github.event.changes.base ||
-        (github.event.changes.title && startsWith(github.event.changes.title.from, 'perf') != startsWith(github.event.pull_request.title, 'perf'))) &&
-      github.event.number || github.run_id }}
+  # The ref changes on merge. Use the PR number to supersede its run without touching main.
+  group: ci-${{ github.event_name }}-${{ (github.event.action != 'closed' || github.event.pull_request.merged) && github.event.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -34,11 +28,7 @@ defaults:
 
 jobs:
   changes:
-    if: >-
-      github.event.action != 'closed' &&
-      (!github.event.label || github.event.label.name == 'bench') &&
-      (github.event.action != 'edited' || github.event.changes.base ||
-        (github.event.changes.title && startsWith(github.event.changes.title.from, 'perf') != startsWith(github.event.pull_request.title, 'perf')))
+    if: github.event.action != 'closed'
     uses: ./.github/workflows/ci-changes.yml
 
   security:
@@ -261,9 +251,9 @@ jobs:
           cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$NATIVE_FEATURES"
 
   status:
-    name: ${{ needs.changes.result == 'skipped' && 'Ignored event' || 'Rust CI' }}
+    name: Rust CI
     needs: [changes, quality, test, adapters, portability, no-std, msrv, security, aggregate-fuzz, benchmark-tests, codspeed]
-    if: always() && needs.changes.result != 'skipped'
+    if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -83,23 +83,11 @@ class SelectionTests(unittest.TestCase):
         for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
             self.assertTrue({"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"} <= self.plan(path).gates)
 
-    def test_codspeed_needs_an_affected_suite_and_pr_opt_in_or_main_push(self):
+    def test_main_push_runs_affected_codspeed_suites(self):
         for family in ("ml-dsa", "sphincs", "ecdsa", "keccak"):
             plan = self.plan(f"crates/{family}/src/lib.rs")
-            normal = plan.required_jobs("pull_request", {"pull_request": {"title": "fix(ml): adjust perf test"}})
-            self.assertNotIn("codspeed", normal)
-            for pr in ({"title": "perf(ml): batch hashing"}, {"labels": [{"name": "bench"}]}):
-                self.assertEqual(plan.required_jobs("pull_request", {"pull_request": pr}),
-                                 sorted(normal + ["codspeed"]))
-                self.assertEqual(self.plan("README.md").required_jobs("pull_request", {"pull_request": pr}), [])
-            self.assertEqual(plan.required_jobs("push", {}), sorted(normal + ["codspeed"]))
-
-    def test_full_ci_requires_all_selected_checks_even_without_benchmarks(self):
-        plan = self.plan("Cargo.toml")
-        rust = {"quality", "test", "adapters", "portability", "no-std", "msrv"}
-        self.assertEqual(set(plan.required_jobs("schedule", {})), rust)
-        self.assertEqual(set(plan.required_jobs("pull_request", {})),
-                         rust | {"security", "aggregate-fuzz", "benchmark-tests"})
+            self.assertIn("codspeed", plan.required_jobs("push"))
+        self.assertEqual(self.plan("README.md").required_jobs("push"), [])
 
     def test_sphincs_source_includes_all_consumers(self):
         plan = self.plan("crates/sphincs/src/params.rs")
@@ -118,7 +106,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(plan.gates, {"quality", "rust", "core", "public_types",
                                       "aggregate_fuzz", "benchmark_checks"})
 
-    def test_formal_inputs_are_independent_of_push_and_pr_checks(self):
+    def test_formal_inputs_do_not_expand_push_checks(self):
         paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
                  "scripts/check_verifier_conformance.py", "scripts/check_sphincs_source.py",
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml")
@@ -216,12 +204,13 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(dependency_names(manifest, shared, False), {"lean-sphincs", "builder"})
 
     def test_event_comparisons_and_fallback_publish_the_complete_plan(self):
-        base, head, ancestor = "a" * 40, "b" * 40, "c" * 40
+        base, head = "a" * 40, "b" * 40
         cases = [
-            ("pull_request", {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}, ancestor),
+            ("pull_request", {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}, None),
             ("push", {"before": base, "after": head}, base),
             ("push", {"before": "0" * 40, "after": head}, None),
             ("schedule", {}, None),
+            ("workflow_dispatch", {}, None),
         ]
         for event, payload, comparison in cases:
             with self.subTest(event=event, comparison=comparison), tempfile.TemporaryDirectory() as directory:
@@ -231,7 +220,6 @@ class SelectionTests(unittest.TestCase):
                        "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
                 with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["ci_targets.py"]), \
                      patch("ci_targets.Snapshot.load", return_value=snapshot()) as load, \
-                     patch("ci_targets.git", return_value=ancestor.encode()) as git, \
                      patch("ci_targets.changed_paths", return_value=["crates/ml-dsa/src/lib.rs"]) as paths, \
                      redirect_stdout(io.StringIO()) as stdout:
                     main()
@@ -244,14 +232,15 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(load.call_args.args, (comparison,))
                     self.assertEqual(result["packages"], ["lean-crypto", "lean-ml-dsa"])
                     self.assertEqual(outputs["dsa_benchmarks"], "true")
-                    self.assertEqual("codspeed" in json.loads(outputs["required_jobs"]), event == "push")
+                    self.assertIn("codspeed", json.loads(outputs["required_jobs"]))
                 else:
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
-                if event == "pull_request":
-                    git.assert_called_once_with("merge-base", base, head)
-                else:
-                    git.assert_not_called()
+                    self.assertEqual(outputs["packages"], "--workspace")
+                    jobs = {"quality", "test", "adapters", "portability", "no-std", "msrv"}
+                    if event in {"pull_request", "push"}:
+                        jobs.update({"security", "aggregate-fuzz", "benchmark-tests", "codspeed"})
+                    self.assertEqual(set(json.loads(outputs["required_jobs"])), jobs)
 
 
 if __name__ == "__main__":

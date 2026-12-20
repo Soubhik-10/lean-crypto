@@ -159,7 +159,7 @@ class Plan:
         self.packages.update(snapshot.packages)
         self.reasons.append(reason)
 
-    def required_jobs(self, event, payload):
+    def required_jobs(self, event):
         jobs = self.gates & {"quality", "adapters"}
         if "core" in self.gates:
             jobs.add("test")
@@ -172,11 +172,8 @@ class Plan:
                 jobs.add("aggregate-fuzz")
             if "benchmark_checks" in self.gates:
                 jobs.add("benchmark-tests")
-            pr = payload.get("pull_request", {})
-            requested = (event == "push" or pr.get("title", "").lower().startswith("perf")
-                         or any(label["name"].lower() == "bench" for label in pr.get("labels", [])))
             suites = self.gates & {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"}
-            if requested and (suites or "lean-keccak" in self.packages):
+            if suites or "lean-keccak" in self.packages:
                 jobs.add("codspeed")
         return sorted(jobs)
 
@@ -206,7 +203,7 @@ class Plan:
 def select(paths, before, after, force=False):
     plan = Plan()
     if force:
-        plan.full("Scheduled or manual full run", after)
+        plan.full("Full workspace run", after)
         return plan
     if not (before.packages.keys() | after.packages.keys()) <= CORE | ADAPTERS:
         plan.full("New workspace package needs an explicit CI mapping", after)
@@ -301,28 +298,22 @@ def main():
     parser.add_argument("--path", action="append", help="Preview selection for a path instead of the event diff")
     args = parser.parse_args()
     after = Snapshot.load("HEAD")
-    event = os.environ.get("GITHUB_EVENT_NAME", "workflow_dispatch")
-    payload = {}
+    event = "push" if args.path else os.environ.get("GITHUB_EVENT_NAME", "workflow_dispatch")
     try:
-        payload_path = os.environ.get("GITHUB_EVENT_PATH")
-        payload = json.loads(Path(payload_path).read_text()) if payload_path else {}
-        force = not args.path and event not in {"pull_request", "push"}
-        if args.path or force:
+        if args.path or event != "push":
             before, paths = after, args.path or []
         else:
-            base = payload["pull_request"]["base"]["sha"] if event == "pull_request" else payload["before"]
-            head = payload["pull_request"]["head"]["sha"] if event == "pull_request" else payload["after"]
+            payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            base, head = payload["before"], payload["after"]
             if not all(re.fullmatch(r"[0-9a-f]{40,64}", value) and int(value, 16) for value in (base, head)):
                 raise ValueError("missing comparison revision")
-            if event == "pull_request":
-                base = git("merge-base", base, head).decode().strip()
             before, paths = Snapshot.load(base), changed_paths(base, head)
-        plan = select(paths, before, after, force)
+        plan = select(paths, before, after, force=event != "push")
     except (ValueError, KeyError, subprocess.CalledProcessError, OSError) as error:
         plan = Plan()
         plan.full(f"Cannot determine affected targets ({type(error).__name__})", after)
     outputs = plan.outputs(after)
-    jobs = plan.required_jobs(event, payload)
+    jobs = plan.required_jobs(event)
     outputs["required_jobs"] = json.dumps(jobs)
     print(json.dumps({"outputs": outputs, "packages": sorted(plan.packages), "reasons": plan.reasons}, indent=2))
     if path := os.environ.get("GITHUB_OUTPUT"):

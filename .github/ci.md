@@ -1,10 +1,15 @@
 # CI selection
 
-On pull requests and pushes to `main`, `ci-changes.yml` reads the Git diff and Cargo
-manifests at both revisions, then includes reverse dependencies, including test
-and optional dependencies. Lockfile updates follow the changed dependency's
-consumers. `Rust CI` requires selection and every selected job to succeed, including
-Clippy, security, fuzzing, benchmark adapter checks and any requested CodSpeed runs.
+Opening, reopening or pushing commits to a pull request runs all workspace tests,
+Clippy, formatting, documentation, dependency checks, portability, no_std,
+minimum Rust version checks, security tests, fuzzing, benchmark adapter checks
+and all CodSpeed suites. `Rust CI` requires all these jobs to succeed.
+
+## Pushes to main
+
+On pushes to `main`, `ci-changes.yml` uses the Git diff and Cargo manifests at
+both revisions to select affected crates, their consumers and relevant benchmark
+baselines. Lockfile updates follow the changed dependency's consumers.
 
 | Change | Selected checks |
 | --- | --- |
@@ -15,17 +20,9 @@ Clippy, security, fuzzing, benchmark adapter checks and any requested CodSpeed r
 | Verifier code or reference pin | Verifier Rust checks, aggregate fuzzing and benchmark adapter checks |
 | Formal verification files or root documentation alone | Selection only |
 
-## Benchmarks
-
-Start the PR title with `perf` (for example, `perf(ml): batch hashing`) or add the
-`bench` label to run the affected CodSpeed suites. Changing the prefix or adding
-or removing the label refreshes CI. Pushes to `main` refresh affected baselines.
-The manual CodSpeed workflow runs every suite. Benchmark adapter tests and
-Clippy run whenever selected, regardless of the label.
-
 ## Formal verification
 
-The [formal workflow](workflows/formal.yml) runs Mondays at 06:17 UTC on the
+The [formal workflow](workflows/formal.yml) runs daily at 00:00 UTC on the
 default branch. It checks the shared Lean library, DSA proofs, SPHINCS models and
 source, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
@@ -38,10 +35,10 @@ cancellations do not open issues.
 ## Selection details
 
 New crates, shared configuration, selection logic changes, unmapped files and
-unavailable comparisons select all applicable checks. CodSpeed still requires
-PR opt-in. Invalid current manifests fail selection.
+unavailable comparisons select all applicable checks. Invalid current manifests
+fail selection.
 
-Preview affected targets and test the selector with these commands.
+Preview affected targets on a push and test the selector with these commands.
 
 ```sh
 python3 scripts/ci_targets.py --path crates/ml-dsa/src/lib.rs
