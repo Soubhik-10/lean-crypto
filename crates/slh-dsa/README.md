@@ -78,3 +78,70 @@ a guide for repeated signing.
 ```sh
 cargo +1.97.1 test --release --locked -p lean-slh-dsa --test top_tree_cache -- --ignored --nocapture --test-threads=1
 ```
+
+## FORS leaf batching experiment
+
+The test-only path groups adjacent leaves within each FORS tree. Each group
+derives the lane secrets, saves the selected secret, and hashes the lane values
+into leaves. It feeds those leaves in order into the existing tree reduction.
+SHAKE256 absorbs the public seed and complete address with distinct PRF and
+leaf domains. Tree-global positions, authentication path and root order follow
+the scalar path. The experiment clears the named secret buffers, extracted
+words and permutation state. It falls back to scalar for incomplete groups
+and retains at most two or four computed leaves at a time, depending on the
+build. The real tree sizes are multiples of both widths.
+
+Run the following in a shell with Rust 1.97.1 and an x86-64 CPU. Use the
+AVX2 flags only on hosts that support AVX2.
+
+```sh
+RUSTFLAGS="-C target-cpu=x86-64" cargo +1.97.1 test --locked --release -p lean-slh-dsa --lib scalar_agreement
+
+RUSTFLAGS="-C target-cpu=x86-64" cargo +1.97.1 test --locked --release -p lean-slh-dsa --lib signing_profile -- --ignored --nocapture
+
+RUSTFLAGS="-C target-cpu=x86-64 -C target-feature=+avx2" cargo +1.97.1 test --locked --release -p lean-slh-dsa --lib signing_profile -- --ignored --nocapture
+```
+
+The [paired observations](../../benchmarks/data/slh-fors-batching-2026-12-20.csv)
+were recorded with the experiment at revision
+`47786825d650cfcd914783f73e0094f428cc0a0d`, based on native source
+revision `2c9f3e8`, using Rust 1.97.1 on x86_64-pc-windows-msvc on an
+Intel Core i5-1340P. The samples use uncached signing.
+Each backend used one generated key and three deterministic messages per
+parameter set. The benchmark alternates the order of scalar and batched signing
+and checks signature equality for every pair. Key generation is outside the
+timed region. The FORS stage includes leaf and parent hashes and root compression.
+The remaining signing time is mostly XMSS and its WOTS+ work. The table shows
+median milliseconds per signature or stage. Divide 1,000 by the signing
+column to obtain signatures per second.
+
+| Build | Parameter set | Scalar FORS | Batched FORS | Scalar signing | Batched signing |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SSE2 | SHAKE-128s | 55.7 | 46.3 | 728.9 | 720.7 |
+| SSE2 | SHAKE-256s | 360.5 | 265.2 | 1177.0 | 976.6 |
+| SSE2 | SHAKE-256f | 18.8 | 13.5 | 113.5 | 110.9 |
+| AVX2 | SHAKE-128s | 64.6 | 44.5 | 723.8 | 721.8 |
+| AVX2 | SHAKE-256s | 397.7 | 254.2 | 1176.4 | 1011.2 |
+| AVX2 | SHAKE-256f | 19.2 | 12.8 | 123.6 | 119.6 |
+
+AVX2 SHAKE-256s was about 14–16% faster end to end in the three pairs on
+this machine. SHAKE-128s and SHAKE-256f were mixed at end-to-end level.
+The production path remains scalar.
+
+The x64 unwind records and direct calls in the optimized test binaries give
+the lower bounds below along the live signing → tree reduction → leaf batch →
+short hash → permutation path. The sums include return addresses and saved
+registers. They exclude caller storage, extra dynamic alignment and any higher
+stack use on other paths. Whole-call peak stack needs a separate measurement.
+
+| Build | SHAKE-128s | SHAKE-256s and SHAKE-256f |
+| --- | ---: | ---: |
+| SSE2 | 4,216 bytes | 4,552 bytes |
+| AVX2 | 5,192 bytes | 5,560 bytes |
+
+The agreement test covers the first and last leaves at multiple tree indices,
+every residual group width, exact selected bytes, roots and authentication
+paths, and complete deterministic and fixed-entropy signatures across all
+three parameter sets. These are focused equivalence checks on the two test
+builds. Runtime dispatch and compiler-level erasure of spills are outside
+this experiment.
