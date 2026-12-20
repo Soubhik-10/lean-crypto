@@ -2,24 +2,14 @@
 
 import re
 
-# Expanded RustCrypto type -> (scheme, required proof in this checkout).
-# SHAKE is parameterized by n and m. Check the MIR for every scheme.
+# Public marker -> (scheme, required proof in this checkout).
 PARAMETERS = {
     "MlDsa44": ("MlDsa44", True),
-
     "MlDsa65": ("MlDsa65", True),
-
-    "slh_dsa::hashes::shake::Shake<32, 47>": ("SlhDsaShake256s", True),
-
-    "slh_dsa::hashes::shake::Shake<32, 49>": ("SlhDsaShake256f", True),
-
-    "slh_dsa::hashes::shake::Shake<16, 30>": ("SlhDsaShake128s", True),
+    "Shake256s": ("SlhDsaShake256s", True),
+    "Shake256f": ("SlhDsaShake256f", True),
+    "Shake128s": ("SlhDsaShake128s", True),
 }
-
-
-def typenum(match):
-    return str(int("".join(re.findall(r"::B([01])>", match[0])), 2))
-
 
 def translate(method, receiver, promoted, body):
     """Accept only a tag or a single call returning directly to the caller."""
@@ -59,8 +49,6 @@ def translate(method, receiver, promoted, body):
 
 
 def bindings(mir):
-    mir = re.sub(r"(?:typenum::uint::UInt<)+typenum::uint::UTerm(?:, typenum::bit::B[01]>)+",
-                 typenum, mir)
     rows = {name: {} for name, _ in PARAMETERS.values()}
     for header, body in re.findall(r"^fn dsa::(.*?)\n(.*?)^}", mir, re.M | re.S):
         match = re.fullmatch(
@@ -82,7 +70,7 @@ def bindings(mir):
         if field in row:
             raise ValueError(f"duplicate method {header}")
         trait = "Signer" if key == "SigningKey" else "Verifier"
-        full = f"{crate}::{param}" if scheme.startswith("Ml") else param
+        full = f"{crate}::{param}"
         promoted = f"dsa::<impl traits::{trait} for {crate}::{key}<{full}>>::{method}::promoted[0]"
         row[field] = translate(method, f"{crate}::{key}::<{param}>", promoted, body)
 

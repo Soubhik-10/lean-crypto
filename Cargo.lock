@@ -562,7 +562,10 @@ name = "lean-slh-dsa"
 version = "0.1.0"
 dependencies = [
  "hybrid-array",
+ "shake",
+ "signature",
  "slh-dsa",
+ "zeroize",
 ]
 
 [[package]]
