@@ -1,4 +1,4 @@
-//! The 24-round Keccak-f[1600] permutation with fixed lane operations.
+//! The 24-round `Keccak-f[1600]` permutation with fixed lane operations.
 
 const ROUND_CONSTANTS: [u64; 24] = [
     0x0000000000000001,
