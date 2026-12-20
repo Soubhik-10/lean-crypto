@@ -1,6 +1,10 @@
 //! Pure ML-DSA with a cached signing key and prepared public key.
 
 mod algorithm;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod keccak_lanes;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod matrix_batch;
 mod polynomial;
 
 use core::fmt;
