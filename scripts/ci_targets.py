@@ -14,38 +14,27 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 CORE = {"lean-sphincs", "lean-aggregation", "lean-verifier"}
 ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa", "lean-keccak"}
-GATES = ("quality", "core", "adapters", "rust", "public_types", "library_proofs", "sphincs_proofs",
-         "sphincs_source", "verifier_proofs", "security", "aggregate_fuzz",
+GATES = ("quality", "core", "adapters", "rust", "public_types", "security", "aggregate_fuzz",
          "benchmark_checks", "benchmarks", "dsa_benchmarks", "ecdsa_benchmarks")
 WORKFLOWS = {
-    "formal.yml": {"library_proofs", "sphincs_proofs", "verifier_proofs"},
-    "sphincs-source.yml": {"sphincs_source"},
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
     "benchmark-tests.yml": {"benchmark_checks"},
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
+FORMAL_ONLY = {
+    ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
+    "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
+    "scripts/check_lean_library.py", "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
+    "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
+    "scripts/extract_sphincs.py", "scripts/translate_sphincs.py", "scripts/check_sphincs_source.py",
+    "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
+    "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
+}
 SCRIPTS = {
-    "check_dsa.py": {"library_proofs"},
-    "dsa_mir.py": {"library_proofs"},
-    "dsa_native_mir.py": {"library_proofs"},
-    "check_lean_library.py": {"library_proofs", "sphincs_proofs", "sphincs_source"},
-    "check_sphincs_spec.py": {"sphincs_proofs", "sphincs_source"},
-    "prepare_formal.py": {"sphincs_proofs"},
-    "run_formal.py": {"sphincs_proofs"},
-    "test_run_formal.py": {"sphincs_proofs"},
-    "check_formal_rejection.py": {"sphincs_proofs"},
-    "extract_sphincs.py": {"sphincs_source"},
-    "translate_sphincs.py": {"sphincs_source"},
-    "check_sphincs_source.py": {"sphincs_source"},
-    "test_translation.py": {"sphincs_source"},
-    "prepare_rust_runtime.py": {"sphincs_source"},
-    "prepare_batching.py": {"sphincs_source"},
-    "check_verifier_reference.py": {"verifier_proofs"},
-    "check_verifier_conformance.py": {"verifier_proofs"},
     "seed_fuzz.sh": {"security"},
     "seed_aggregate_fuzz.sh": {"aggregate_fuzz"},
-    "sync_vectors.sh": {"security", "sphincs_proofs"},
+    "sync_vectors.sh": {"security"},
 }
 
 
@@ -170,6 +159,24 @@ class Plan:
         self.packages.update(snapshot.packages)
         self.reasons.append(reason)
 
+    def required_jobs(self, event):
+        jobs = self.gates & {"quality", "adapters"}
+        if "core" in self.gates:
+            jobs.add("test")
+        if "rust" in self.gates:
+            jobs.update({"portability", "no-std", "msrv"})
+        if event in {"pull_request", "push"}:
+            if "security" in self.gates:
+                jobs.add("security")
+            if "aggregate_fuzz" in self.gates:
+                jobs.add("aggregate-fuzz")
+            if "benchmark_checks" in self.gates:
+                jobs.add("benchmark-tests")
+            suites = self.gates & {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"}
+            if suites or "lean-keccak" in self.packages:
+                jobs.add("codspeed")
+        return sorted(jobs)
+
     def outputs(self, snapshot):
         packages = sorted(self.packages & snapshot.packages.keys())
 
@@ -196,7 +203,7 @@ class Plan:
 def select(paths, before, after, force=False):
     plan = Plan()
     if force:
-        plan.full("Scheduled or manual full run", after)
+        plan.full("Full workspace run", after)
         return plan
     if not (before.packages.keys() | after.packages.keys()) <= CORE | ADAPTERS:
         plan.full("New workspace package needs an explicit CI mapping", after)
@@ -231,23 +238,8 @@ def select(paths, before, after, force=False):
             plan.gates.add("quality")
         elif path == "clippy.toml":
             dirty.update(after.packages)
-        elif path.endswith(".md"):
+        elif path.endswith(".md") or path.startswith("formal/") or path in FORMAL_ONLY:
             continue
-        elif path.startswith("formal/Verifier/"):
-            plan.gates.add("verifier_proofs")
-        elif path.startswith(("formal/Adapters/", "formal/Dsa/")):
-            plan.gates.add("library_proofs")
-        elif path == "formal/LeanCrypto.lean" or path.startswith("formal/LeanCrypto/"):
-            plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source"})
-        elif path.startswith(("formal/RustCrypto/", "formal/Runtime/", "formal/Batching/")):
-            plan.gates.add("sphincs_source")
-        elif path.startswith(("formal/Implementation", "formal/Current/")) or path in {
-            "formal/upstream.json", "formal/ethlib.json", "formal/extractor.json",
-            "formal/lean-toolchain", "formal/lakefile.toml", "formal/lake-manifest.json",
-        }:
-            plan.gates.update({"sphincs_proofs", "sphincs_source"})
-            if path in {"formal/lean-toolchain", "formal/lakefile.toml", "formal/lake-manifest.json"}:
-                plan.gates.add("library_proofs")
         elif path.startswith("scripts/") and path.removeprefix("scripts/") in SCRIPTS:
             plan.gates.update(SCRIPTS[path.removeprefix("scripts/")])
         elif path.startswith("testing/public-types/"):
@@ -278,19 +270,15 @@ def select(paths, before, after, force=False):
     if plan.packages & ADAPTERS:
         plan.gates.add("adapters")
     if "lean-sphincs" in production:
-        plan.gates.update({"library_proofs", "sphincs_proofs", "sphincs_source", "security", "benchmarks"})
-    if "lean-ml-dsa" in production:
-        plan.gates.add("library_proofs")
+        plan.gates.update({"security", "benchmarks"})
     if production & {"lean-ml-dsa", "lean-slh-dsa"}:
         plan.gates.add("dsa_benchmarks")
     if "lean-ecdsa" in production:
         plan.gates.add("ecdsa_benchmarks")
     if "lean-sphincs" in tested:
-        plan.gates.update({"sphincs_proofs", "security"})
+        plan.gates.add("security")
     if production & CORE:
         plan.gates.update({"aggregate_fuzz", "benchmark_checks"})
-    if "lean-verifier" in tested | production:
-        plan.gates.add("verifier_proofs")
     return plan
 
 
@@ -310,26 +298,23 @@ def main():
     parser.add_argument("--path", action="append", help="Preview selection for a path instead of the event diff")
     args = parser.parse_args()
     after = Snapshot.load("HEAD")
+    event = "push" if args.path else os.environ.get("GITHUB_EVENT_NAME", "workflow_dispatch")
     try:
-        event = os.environ.get("GITHUB_EVENT_NAME", "workflow_dispatch")
-        payload_path = os.environ.get("GITHUB_EVENT_PATH")
-        payload = json.loads(Path(payload_path).read_text()) if payload_path else {}
-        force = not args.path and event not in {"pull_request", "push"}
-        if args.path or force:
+        if args.path or event != "push":
             before, paths = after, args.path or []
         else:
-            base = payload["pull_request"]["base"]["sha"] if event == "pull_request" else payload["before"]
-            head = payload["pull_request"]["head"]["sha"] if event == "pull_request" else payload["after"]
+            payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            base, head = payload["before"], payload["after"]
             if not all(re.fullmatch(r"[0-9a-f]{40,64}", value) and int(value, 16) for value in (base, head)):
                 raise ValueError("missing comparison revision")
-            if event == "pull_request":
-                base = git("merge-base", base, head).decode().strip()
             before, paths = Snapshot.load(base), changed_paths(base, head)
-        plan = select(paths, before, after, force)
+        plan = select(paths, before, after, force=event != "push")
     except (ValueError, KeyError, subprocess.CalledProcessError, OSError) as error:
         plan = Plan()
         plan.full(f"Cannot determine affected targets ({type(error).__name__})", after)
     outputs = plan.outputs(after)
+    jobs = plan.required_jobs(event)
+    outputs["required_jobs"] = json.dumps(jobs)
     print(json.dumps({"outputs": outputs, "packages": sorted(plan.packages), "reasons": plan.reasons}, indent=2))
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a", encoding="utf-8") as stream:
@@ -339,7 +324,7 @@ def main():
         with open(path, "a", encoding="utf-8") as stream:
             print("### Selected CI\n", file=stream)
             print("Packages: " + (", ".join(sorted(plan.packages)) or "none") + "\n", file=stream)
-            print("Checks: " + (", ".join(sorted(plan.gates)) or "documentation only") + "\n", file=stream)
+            print("Required jobs: " + (", ".join(jobs) or "selection only") + "\n", file=stream)
             for reason in plan.reasons:
                 print(f"- {reason}", file=stream)
 

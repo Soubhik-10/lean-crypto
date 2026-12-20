@@ -3,30 +3,12 @@ name: Select affected checks
 on:
   workflow_call:
     outputs:
-      quality:
-        value: ${{ jobs.select.outputs.quality }}
-      core:
-        value: ${{ jobs.select.outputs.core }}
-      adapters:
-        value: ${{ jobs.select.outputs.adapters }}
+      required_jobs:
+        value: ${{ jobs.select.outputs.required_jobs }}
       rust:
         value: ${{ jobs.select.outputs.rust }}
       public_types:
         value: ${{ jobs.select.outputs.public_types }}
-      library_proofs:
-        value: ${{ jobs.select.outputs.library_proofs }}
-      sphincs_proofs:
-        value: ${{ jobs.select.outputs.sphincs_proofs }}
-      sphincs_source:
-        value: ${{ jobs.select.outputs.sphincs_source }}
-      verifier_proofs:
-        value: ${{ jobs.select.outputs.verifier_proofs }}
-      security:
-        value: ${{ jobs.select.outputs.security }}
-      aggregate_fuzz:
-        value: ${{ jobs.select.outputs.aggregate_fuzz }}
-      benchmark_checks:
-        value: ${{ jobs.select.outputs.benchmark_checks }}
       benchmarks:
         value: ${{ jobs.select.outputs.benchmarks }}
       dsa_benchmarks:
@@ -56,18 +38,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      quality: ${{ steps.plan.outputs.quality }}
-      core: ${{ steps.plan.outputs.core }}
-      adapters: ${{ steps.plan.outputs.adapters }}
+      required_jobs: ${{ steps.plan.outputs.required_jobs }}
       rust: ${{ steps.plan.outputs.rust }}
       public_types: ${{ steps.plan.outputs.public_types }}
-      library_proofs: ${{ steps.plan.outputs.library_proofs }}
-      sphincs_proofs: ${{ steps.plan.outputs.sphincs_proofs }}
-      sphincs_source: ${{ steps.plan.outputs.sphincs_source }}
-      verifier_proofs: ${{ steps.plan.outputs.verifier_proofs }}
-      security: ${{ steps.plan.outputs.security }}
-      aggregate_fuzz: ${{ steps.plan.outputs.aggregate_fuzz }}
-      benchmark_checks: ${{ steps.plan.outputs.benchmark_checks }}
       benchmarks: ${{ steps.plan.outputs.benchmarks }}
       dsa_benchmarks: ${{ steps.plan.outputs.dsa_benchmarks }}
       ecdsa_benchmarks: ${{ steps.plan.outputs.ecdsa_benchmarks }}
@@ -81,10 +54,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
       - name: Test CI selection
         run: python3 -m unittest discover -s scripts -p test_ci_targets.py
-      - name: Select affected crates and proof groups
+      - name: Select affected crates and checks
         id: plan
         run: python3 scripts/ci_targets.py
