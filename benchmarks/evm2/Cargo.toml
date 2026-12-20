@@ -14,6 +14,7 @@ publish = false
 
 [dependencies]
 lean-sphincs = { path = "../../crates/sphincs" }
+lean-keccak = { path = "../../crates/keccak", optional = true }
 reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
 reference-sphincs-v160 = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "9e2be15fa108cebd2b374f20e7e5955af6cacdbf", optional = true }
@@ -31,6 +32,7 @@ tiny-keccak = { version = "=2.0.2", optional = true, features = ["keccak"] }
 [features]
 default = ["secp256k1"]
 v160 = ["lean-sphincs/v160", "dep:reference-sphincs-v160"]
+fast-keccak = ["v160", "lean-sphincs/fast-keccak", "dep:lean-keccak"]
 secp256k1 = ["evm2/secp256k1"]
 asm-keccak = ["lean-sphincs/asm-keccak", "evm2/asm-keccak"]
 tiny-keccak = ["alloy-primitives/tiny-keccak", "dep:tiny-keccak"]

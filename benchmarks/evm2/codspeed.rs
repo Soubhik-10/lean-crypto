@@ -1,18 +1,26 @@
 mod reference;
 
-// Keep existing SSE2 series stable and track AVX2 separately.
+// Never mix runtime dispatch with the fixed-backend series.
+#[cfg(feature = "fast-keccak")]
+#[path = "codspeed_cases.rs"]
+mod fast_keccak;
+
+#[cfg(not(feature = "fast-keccak"))]
 #[cfg(all(not(feature = "asm-keccak"), not(target_feature = "avx2")))]
 #[path = "codspeed_cases.rs"]
 mod portable;
 
+#[cfg(not(feature = "fast-keccak"))]
 #[cfg(all(feature = "asm-keccak", not(target_feature = "avx2")))]
 #[path = "codspeed_cases.rs"]
 mod assembly;
 
+#[cfg(not(feature = "fast-keccak"))]
 #[cfg(all(not(feature = "asm-keccak"), target_feature = "avx2"))]
 #[path = "codspeed_cases.rs"]
 mod portable_avx2;
 
+#[cfg(not(feature = "fast-keccak"))]
 #[cfg(all(feature = "asm-keccak", target_feature = "avx2"))]
 #[path = "codspeed_cases.rs"]
 mod assembly_avx2;

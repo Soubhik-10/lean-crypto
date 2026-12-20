@@ -1,6 +1,23 @@
 use super::{fixtures, native};
 use divan::{Bencher, black_box};
 
+#[cfg(all(feature = "fast-keccak", target_arch = "x86_64"))]
+#[divan::bench(consts = [62, 66, 82, 112, 120], args = ["portable", "dispatch"])]
+fn v160_keccak_x4<const N: usize>(bencher: Bencher, backend: &str) {
+    use lean_keccak::{keccak256_batch, keccak256_batch_portable};
+    let inputs = core::array::from_fn(|lane| {
+        core::array::from_fn::<_, N, _>(|i| (37 * i + 83 * lane + 11) as u8)
+    });
+    let expected = inputs.map(|input| alloy_primitives::keccak256_uncached(input).0);
+    assert_eq!(keccak256_batch_portable(inputs), expected);
+    assert_eq!(keccak256_batch(inputs), expected);
+    match backend {
+        "portable" => bencher.bench(|| keccak256_batch_portable(black_box(inputs))),
+        "dispatch" => bencher.bench(|| keccak256_batch(black_box(inputs))),
+        _ => unreachable!(),
+    }
+}
+
 #[divan::bench(args = [0, 1, 2])]
 fn v160_verify(bencher: Bencher, index: usize) {
     let case = &fixtures().cases[index];

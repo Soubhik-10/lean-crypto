@@ -83,6 +83,31 @@ measurement. Both use the same three inputs. CI tracks simulated results for
 SSE2 and AVX2 with RustCrypto and assembly hashing separately. The recovery
 and Keccak controls keep their existing names.
 
+The `fast_keccak` series enables `v160,asm-keccak,fast-keccak`. Its
+`v160_keccak_x4` cases check four distinct messages against Alloy before timing
+portable and runtime-dispatched batches of 62, 66, 82, 112 and 120 bytes.
+Each result covers a whole four-message batch.
+
+### Same-runner comparisons
+
+PR job summaries include native timings for the base and candidate on one
+logical CPU. Both use the same toolchain and flags. The harness runs base,
+candidate, candidate, base and averages each pair of medians. Negative time
+changes indicate less time per operation. These timings supplement CodSpeed
+simulation when historical results come from different machines.
+
+On `main` the fast Keccak job compares dispatch off and on at the same commit.
+Check the CPU features in the summary before interpreting the fallback.
+To repeat this comparison locally on Linux with Bash, jq and taskset, run
+
+```sh
+cd benchmarks/evm2
+BENCH_PACKAGE=lean-sphincs-evm2-bench BASE_FEATURES=v160,asm-keccak \
+  FEATURES=v160,asm-keccak,fast-keccak bash paired.sh .
+```
+
+### Signature benchmarks
+
 The `codspeed_dsa` target tracks key generation, deterministic signing and
 verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses a
 fixed 32-byte message, an empty context and a prepared verification key.

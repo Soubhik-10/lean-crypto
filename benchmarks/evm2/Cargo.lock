@@ -2259,6 +2259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-keccak"
+version = "0.1.0"
+dependencies = [
+ "cpufeatures 0.2.17",
+ "wide",
+]
+
+[[package]]
 name = "lean-ml-dsa"
 version = "0.1.0"
 dependencies = [
@@ -2283,6 +2291,7 @@ name = "lean-sphincs"
 version = "0.1.0"
 dependencies = [
  "alloy-primitives",
+ "cpufeatures 0.2.17",
  "sha3",
  "wide",
 ]
@@ -2295,6 +2304,7 @@ dependencies = [
  "codspeed-divan-compat",
  "evm2",
  "keccak256 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365)",
+ "lean-keccak",
  "lean-sphincs",
  "lean_sphincs 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=9e2be15fa108cebd2b374f20e7e5955af6cacdbf)",
  "lean_sphincs 0.1.0 (git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365)",
