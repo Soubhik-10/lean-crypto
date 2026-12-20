@@ -1,8 +1,7 @@
 {
-  "Cargo.toml": "5154f629a63bddaa901fa547f63e3d39ef6124efdd25fc2d1ed64d1141192427",
+  "Cargo.toml": "8699c305caa2b313b03ef80a4188c1e9a24e41d60f34ce7eb6aa018ebfe489db",
   "src/lib.rs": "4bb0c873b7225d1f3f54a1686277f3796aecb3d54d75604350571dc6df581330",
-  "src/native/algorithm.rs": "c6e31d0a16d55259229f3488c3fd8e1843f7c604c10dfe94ca6fc3c2668659f8",
-  "src/native/legacy65.rs": "64b7343e3a1ae4da2419e94e49fdfefde365cb9b7a8a45836cf9b1781bef1fe1",
-  "src/native/mod.rs": "46b9ad904250600c7cd79d4fd16b4091ec91ab305cf8c123aacc6d8ceb6597b5",
+  "src/native/algorithm.rs": "e910eca79d6e30f6458b901793527a6ef3554df146cdd760e36c56e573b3035c",
+  "src/native/mod.rs": "3cf90bbd5df0387bb3cfd0bc6cc6b62635f0ec1961b60119565e8629e8f9469a",
   "src/native/polynomial.rs": "06758704940a1ccd71ba4dce225669e804e8318ee27a7d159a17d109a9a3aef8"
 }

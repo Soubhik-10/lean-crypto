@@ -28,6 +28,14 @@ pub(super) const ML44: Params = Params {
     omega: 80,
     challenge_len: 32,
 };
+pub(super) const ML65: Params = Params {
+    eta: 4,
+    tau: 49,
+    beta: 196,
+    gamma1: 1 << 19,
+    omega: 55,
+    challenge_len: 48,
+};
 
 type Matrix<const K: usize, const L: usize> = [[Poly; L]; K];
 
