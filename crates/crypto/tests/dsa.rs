@@ -28,7 +28,7 @@ mod ml_dsa {
     const ML65: &[u8] = include_bytes!("vectors/ml-dsa-65.bin");
 
     fn check_vector<P: MlDsaParams>(
-        wrong: &VerifyingKey<P>,
+        signer: &SigningKey<P>,
         vector: &[u8],
         pk_len: usize,
         sig_len: usize,
@@ -38,11 +38,16 @@ mod ml_dsa {
         let (pk, rest) = vector.split_at(pk_len);
         let (signature, rest) = rest.split_at(sig_len);
         let (context, message) = rest.split_at(ctx_len);
+        let borrowed = signer.verifying_key_ref();
+        assert_eq!(borrowed.as_ref(), signer.verifying_key().as_ref());
+        let signed = signer.sign_with_context(message, context).unwrap();
+        assert!(borrowed.verify_with_context(message, context, &signed));
+        assert!(!borrowed.verify_with_context(message, context, signature));
+
         let public = VerifyingKey::<P>::try_from(pk).unwrap();
         assert_eq!(public.as_ref(), pk);
         assert!(public.verify_with_context(message, context, signature));
         assert!(!public.verify_with_context(message, b"", signature));
-        assert!(!wrong.verify_with_context(message, context, signature));
         let mut malformed = signature.to_vec();
         malformed[sig_len - 1] = 0xff; // Impossible hint count.
         assert!(!public.verify_with_context(message, context, &malformed));
@@ -51,6 +56,13 @@ mod ml_dsa {
         let positions = sig_len - rows - capacity;
         let used = usize::from(signature[sig_len - 1]);
         assert!(used < capacity && signature[sig_len - rows] >= 2);
+
+        malformed.copy_from_slice(signature);
+        malformed[sig_len - rows + 1] = 0; // Decreasing cumulative count.
+        assert!(!public.verify_with_context(message, context, &malformed));
+        malformed.copy_from_slice(signature);
+        malformed[positions - 3..positions].fill(0); // Last response coefficient equals gamma1.
+        assert!(!public.verify_with_context(message, context, &malformed));
 
         // Both mutations preserve the set of hints for a permissive parser.
         malformed.copy_from_slice(signature);
@@ -65,8 +77,8 @@ mod ml_dsa {
     fn ml_dsa_44() {
         let key = SigningKey::<MlDsa44>::from_seed(&[7; 32]);
         check_signer(&key, Scheme::MlDsa44, 1312, 2420);
-        let public = key.verifying_key();
-        check_vector(&public, ML44, 1312, 2420, 255, (4, 80));
+        let public = key.verifying_key_ref();
+        check_vector(&key, ML44, 1312, 2420, 255, (4, 80));
         assert!(VerifyingKey::<MlDsa44>::try_from(&ML65[..1952]).is_err());
         assert!(!public.verify(b"message", &ML65[1952..1952 + 3309]));
     }
@@ -75,8 +87,8 @@ mod ml_dsa {
     fn ml_dsa_65() {
         let key = SigningKey::<MlDsa65>::from_seed(&[7; 32]);
         check_signer(&key, Scheme::MlDsa65, 1952, 3309);
-        let public = key.verifying_key();
-        check_vector(&public, ML65, 1952, 3309, 217, (6, 55));
+        let public = key.verifying_key_ref();
+        check_vector(&key, ML65, 1952, 3309, 217, (6, 55));
         assert!(VerifyingKey::<MlDsa65>::try_from(&ML44[..1312]).is_err());
         assert!(!public.verify(b"message", &ML44[1312..1312 + 2420]));
     }
@@ -93,6 +105,11 @@ mod ml_dsa {
         let key = SigningKey::<MlDsa44>::from_seed(&[9; 32]);
         let public = key.verifying_key();
         let mut rng = ChaCha20Rng::from_seed([3; 32]);
+        assert!(
+            key.sign_randomized(b"message", &[1; 256], &mut rng)
+                .is_err()
+        );
+        assert_eq!(rng.get_word_pos(), 0);
         let context = [1; 255];
         let sig = key.sign_randomized(b"message", &context, &mut rng).unwrap();
         assert!(public.verify_with_context(b"message", &context, &sig));

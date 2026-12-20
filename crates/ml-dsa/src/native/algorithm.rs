@@ -73,8 +73,6 @@ impl<const K: usize, const L: usize> Zeroize for SecretMaterial<K, L> {
     reason = "sealed parameter storage"
 )]
 pub struct Secret<const K: usize, const L: usize, const PK: usize> {
-    pub(super) public: Public<K, L>,
-    pub(super) encoded: [u8; PK],
     secret: Zeroizing<SecretMaterial<K, L>>,
 }
 
@@ -175,19 +173,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let (challenge_bytes, rest) = signature.split_at(params.challenge_len);
         let (z_bytes, packed_hint) = rest.split_at(L * z_width);
         let (hint_positions, hint_counts) = packed_hint.split_at(params.omega);
-        let mut z_ntt = [const { Poly::ZERO }; L];
-        for (poly, bytes) in z_ntt.iter_mut().zip(z_bytes.chunks_exact(z_width)) {
-            let mut norm = 0;
-            unpack(bytes, z_bits, |i, value| {
-                let z = params.gamma1 - value;
-                norm = norm.max(z.abs());
-                poly.0[i] = canonical(z);
-            });
-            if norm >= params.gamma1 - params.beta {
-                return false;
-            }
-            poly.ntt();
-        }
+        // Reject noncanonical public hints before transforming the response.
         let mut start = 0;
         for count in hint_counts {
             let end = usize::from(*count);
@@ -204,6 +190,20 @@ impl<const K: usize, const L: usize> Public<K, L> {
         }
         if !hint_positions[start..].iter().all(|&value| value == 0) {
             return false;
+        }
+
+        let mut z_ntt = [const { Poly::ZERO }; L];
+        for (poly, bytes) in z_ntt.iter_mut().zip(z_bytes.chunks_exact(z_width)) {
+            let mut norm = 0;
+            unpack(bytes, z_bits, |i, value| {
+                let z = params.gamma1 - value;
+                norm = norm.max(z.abs());
+                poly.0[i] = canonical(z);
+            });
+            if norm >= params.gamma1 - params.beta {
+                return false;
+            }
+            poly.ntt();
         }
 
         let mu = message_hash(&self.tr, message, context, len);
@@ -244,7 +244,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
 
 impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
     /// Algorithm 6. Split H(seed || k || l, 128) into rho, rho_prime and K.
-    pub(super) fn from_seed(seed: &[u8; 32], eta: i32) -> Self {
+    pub(super) fn from_seed(seed: &[u8; 32], eta: i32) -> (Self, Public<K, L>, [u8; PK]) {
         let mut expanded = Zeroizing::new([0u8; 128]);
         xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
         let (rho, rest) = expanded.split_at(32);
@@ -285,24 +285,21 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
         }
         let mut tr = [0; 64];
         xof(&mut tr, &[&encoded]);
-        Self {
-            public: Public { matrix, t1_ntt, tr },
-            encoded,
-            secret,
-        }
+        (Self { secret }, Public { matrix, t1_ntt, tr }, encoded)
     }
 
     /// Algorithm 7. Each attempt reserves L consecutive, distinct 16-bit nonces.
     pub(super) fn sign<const GAMMA2: i32>(
         &self,
         params: Params,
+        public: &Public<K, L>,
         message: &[u8],
         context: &[u8],
-        len: u8,
         random: &[u8; 32],
         signature: &mut [u8],
     ) -> Result<(), Error> {
-        let mu = message_hash(&self.public.tr, message, context, len);
+        let len = u8::try_from(context.len()).map_err(|_| Error::new())?;
+        let mu = message_hash(&public.tr, message, context, len);
         let mut mask_seed = Zeroizing::new([0; 64]);
         xof(&mut mask_seed[..], &[&self.secret.k, random, &mu]);
         let (challenge_bytes, rest) = signature.split_at_mut(params.challenge_len);
@@ -322,7 +319,7 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
                     poly.ntt();
                 }
                 Zeroizing::new(array::from_fn(|i| {
-                    let mut poly = row_product(&self.public.matrix[i], &y_ntt);
+                    let mut poly = row_product(&public.matrix[i], &y_ntt);
                     poly.intt();
                     poly
                 }))

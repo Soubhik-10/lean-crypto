@@ -10,8 +10,10 @@ The optional `ml-dsa` feature of `lean-crypto` reexports this API as `ml_dsa`.
 
 Generate a fresh 32-byte seed with a cryptographic random number generator.
 Use `SigningKey::<MlDsa44>::from_seed(&seed)` to expand it once. Store the seed
-as the secret key, protect it and erase your copy when done. The signing key clears its stored secret material on drop. Keep the expanded signer and its
-`verifying_key()` for repeated operations. Import raw public keys with
+as the secret key, protect it and erase your copy when done. The signing key
+clears its stored secret material on drop. Use `verifying_key_ref()` to borrow
+the prepared public key or `verifying_key()` to keep an independent copy.
+Import raw public keys with
 `VerifyingKey::<MlDsa44>::try_from(bytes)`. The parameter set is explicit.
 Public keys and signatures use the raw FIPS encodings without DER headers.
 
