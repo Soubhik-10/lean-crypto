@@ -9,14 +9,13 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 pub use signature::{Error, rand_core};
 
 mod algorithm;
-mod legacy;
 mod params;
 pub use params::{Shake128s, Shake256f, Shake256s};
 
 mod sealed {
     #[allow(unnameable_types, reason = "Seals the parameter sets")]
     pub trait Algorithm {
-        fn public_root(seed: &[u8], prf: &[u8], pk_seed: &[u8], root: &mut [u8]);
+        fn public_root(seed: &[u8], pk_seed: &[u8], root: &mut [u8]);
         fn sign(
             sk: &[u8],
             message: &[u8],
@@ -68,7 +67,7 @@ impl<P: SlhDsaParams> SigningKey<P> {
         rng.fill_bytes(seed);
         rng.fill_bytes(prf);
         rng.fill_bytes(pk_seed);
-        P::public_root(seed, prf, pk_seed, root);
+        P::public_root(seed, pk_seed, root);
         key
     }
 
