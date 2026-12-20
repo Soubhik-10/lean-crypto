@@ -1,9 +1,20 @@
 name: CodSpeed
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+    inputs:
+      benchmarks:
+        type: boolean
+        required: true
+      keccak_benchmarks:
+        type: boolean
+        required: true
+      dsa_benchmarks:
+        type: boolean
+        required: true
+      ecdsa_benchmarks:
+        type: boolean
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -21,12 +32,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    uses: ./.github/workflows/ci-changes.yml
-
   benchmarks:
-    needs: changes
-    if: needs.changes.outputs.benchmarks == 'true'
+    if: inputs.benchmarks || github.event_name == 'workflow_dispatch'
     name: Benchmarks (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -107,8 +114,7 @@ jobs:
           fi
 
   keccak:
-    needs: changes
-    if: needs.changes.outputs.benchmarks == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-keccak')
+    if: inputs.benchmarks || inputs.keccak_benchmarks || github.event_name == 'workflow_dispatch'
     name: Benchmarks (fast-keccak / runtime dispatch)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -124,8 +130,7 @@ jobs:
     steps: *sphincs-steps
 
   dsa:
-    needs: changes
-    if: needs.changes.outputs.dsa_benchmarks == 'true'
+    if: inputs.dsa_benchmarks || github.event_name == 'workflow_dispatch'
     name: Benchmarks (ML-DSA and SLH-DSA)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -150,8 +155,7 @@ jobs:
       - *compare
 
   ecdsa:
-    needs: changes
-    if: needs.changes.outputs.ecdsa_benchmarks == 'true'
+    if: inputs.ecdsa_benchmarks || github.event_name == 'workflow_dispatch'
     name: Benchmarks (P-384 and P-521)
     runs-on: ubuntu-24.04
     timeout-minutes: 45

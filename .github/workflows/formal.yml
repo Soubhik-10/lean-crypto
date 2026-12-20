@@ -1,9 +1,20 @@
 name: Lean proofs and Rust conformance
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      library_proofs:
+        type: boolean
+        required: true
+      dsa_proofs:
+        type: boolean
+        required: true
+      sphincs_proofs:
+        type: boolean
+        required: true
+      verifier_proofs:
+        type: boolean
+        required: true
   schedule:
     - cron: '12 4 * * 1'
   workflow_dispatch:
@@ -25,12 +36,8 @@ defaults:
     shell: bash
 
 jobs:
-  changes:
-    uses: ./.github/workflows/ci-changes.yml
-
   library:
-    needs: changes
-    if: needs.changes.outputs.library_proofs == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
+    if: inputs.library_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
     name: Shared Lean library and adapter models
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -56,10 +63,7 @@ jobs:
           if-no-files-found: error
 
   dsa-proofs:
-    needs: changes
-    if: >-
-      (needs.changes.outputs.library_proofs == 'true' || contains(needs.changes.outputs.adapter_packages, 'lean-crypto')) &&
-      (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
+    if: inputs.dsa_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
     name: Check DSA adapter proofs and Rust trait bindings
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -81,8 +85,7 @@ jobs:
           python3 scripts/check_dsa.py
 
   proofs:
-    needs: changes
-    if: needs.changes.outputs.sphincs_proofs == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.verifier_only)
+    if: inputs.sphincs_proofs || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.verifier_only)
     name: Kernel-check SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -203,9 +206,8 @@ jobs:
           retention-days: 30
 
   conformance:
-    if: needs.changes.outputs.sphincs_proofs == 'true'
     name: Rust versus Lean (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
-    needs: [changes, proofs]
+    needs: proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -266,8 +268,7 @@ jobs:
           retention-days: 30
 
   verifier-proofs:
-    needs: changes
-    if: needs.changes.outputs.verifier_proofs == 'true'
+    if: inputs.verifier_proofs || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: Kernel-check pinned VM proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -368,9 +369,8 @@ jobs:
           retention-days: 30
 
   verifier-conformance:
-    if: needs.changes.outputs.verifier_proofs == 'true'
     name: Aggregate verifier versus Lean (${{ matrix.backend.name }})
-    needs: [changes, verifier-proofs]
+    needs: verifier-proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:

@@ -122,9 +122,6 @@ class SelectionTests(unittest.TestCase):
         for path, expected in cases.items():
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).gates, expected)
-        rust = self.plan(".github/workflows/rust.yml")
-        self.assertEqual(rust.packages, CORE | ADAPTERS)
-        self.assertFalse({"sphincs_proofs", "sphincs_source", "verifier_proofs"} & rust.gates)
 
     def test_docs_skip_heavy_checks_but_crate_docs_are_compiled(self):
         self.assertEqual(self.plan("README.md", "formal/README.md").gates, set())
@@ -139,7 +136,8 @@ class SelectionTests(unittest.TestCase):
     def test_unknown_paths_routing_and_manual_runs_run_everything(self):
         state = snapshot()
         for path in ("new-shared-input.toml", "formal/NewLibrary/Proof.lean",
-                     "scripts/ci_targets.py", ".github/workflows/ci-changes.yml", "Cargo.toml"):
+                     "scripts/ci_targets.py", ".github/workflows/ci-changes.yml",
+                     ".github/workflows/rust.yml", "Cargo.toml"):
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).gates, set(GATES))
         self.assertEqual(select([], state, state, True).gates, set(GATES))

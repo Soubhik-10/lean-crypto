@@ -1,9 +1,7 @@
 name: SPHINCS source verification
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
@@ -20,12 +18,7 @@ defaults:
     shell: bash
 
 jobs:
-  changes:
-    uses: ./.github/workflows/ci-changes.yml
-
   source:
-    needs: changes
-    if: needs.changes.outputs.sphincs_source == 'true'
     name: Extract and kernel-check every SPHINCS configuration
     runs-on: ubuntu-24.04
     timeout-minutes: 360

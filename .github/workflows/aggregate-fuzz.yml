@@ -1,9 +1,7 @@
 name: Aggregate fuzzing
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   schedule:
     - cron: '47 3 * * *'
   workflow_dispatch:
@@ -20,12 +18,7 @@ defaults:
     shell: bash
 
 jobs:
-  changes:
-    uses: ./.github/workflows/ci-changes.yml
-
   fuzz:
-    needs: changes
-    if: needs.changes.outputs.aggregate_fuzz == 'true'
     name: Aggregate (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
