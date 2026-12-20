@@ -32,29 +32,23 @@ pub type Signature<P> = Array<u8, <P as MlDsaParams>::SignatureSize>;
 type EncodedKey<P> = Array<u8, <P as MlDsaParams>::VerifyingKeySize>;
 
 mod private {
-    use super::{Error, rand_core};
+    use super::{Error, MlDsaParams, SigningKey};
 
     #[allow(unnameable_types, reason = "sealed parameter dispatch")]
     pub trait Backend: Sized {
         type Secret;
-        type Public;
+        type Public: Clone;
 
-        fn expand(seed: &[u8; 32]) -> Self::Secret;
-        fn public(sk: &Self::Secret) -> (Self::Public, &[u8]);
+        fn expand(seed: &[u8; 32]) -> SigningKey<Self>
+        where
+            Self: MlDsaParams;
         fn decode(encoded: &[u8]) -> Self::Public;
         fn sign(
             sk: &Self::Secret,
+            pk: &Self::Public,
             message: &[u8],
             context: &[u8],
-            len: u8,
-            output: &mut [u8],
-        ) -> Result<(), Error>;
-        fn sign_randomized<R: rand_core::TryCryptoRng + ?Sized>(
-            sk: &Self::Secret,
-            message: &[u8],
-            context: &[u8],
-            len: u8,
-            rng: &mut R,
+            random: &[u8; 32],
             output: &mut [u8],
         ) -> Result<(), Error>;
         fn verify(pk: &Self::Public, message: &[u8], context: &[u8], signature: &[u8]) -> bool;
@@ -72,12 +66,8 @@ macro_rules! native_params {
             type Secret = algorithm::Secret<$k, $l, $pk>;
             type Public = algorithm::Public<$k, $l>;
 
-            fn expand(seed: &[u8; 32]) -> Self::Secret {
+            fn expand(seed: &[u8; 32]) -> SigningKey<Self> {
                 Self::Secret::from_seed(seed, $params.eta)
-            }
-
-            fn public(sk: &Self::Secret) -> (Self::Public, &[u8]) {
-                (sk.public.clone(), &sk.encoded)
             }
 
             fn decode(encoded: &[u8]) -> Self::Public {
@@ -86,26 +76,13 @@ macro_rules! native_params {
 
             fn sign(
                 sk: &Self::Secret,
+                pk: &Self::Public,
                 message: &[u8],
                 context: &[u8],
-                len: u8,
+                random: &[u8; 32],
                 output: &mut [u8],
             ) -> Result<(), Error> {
-                sk.sign::<$gamma2>($params, message, context, len, &[0; 32], output)
-            }
-
-            fn sign_randomized<R: rand_core::TryCryptoRng + ?Sized>(
-                sk: &Self::Secret,
-                message: &[u8],
-                context: &[u8],
-                len: u8,
-                rng: &mut R,
-                output: &mut [u8],
-            ) -> Result<(), Error> {
-                let mut randomness = Zeroizing::new([0; 32]);
-                rng.try_fill_bytes(&mut randomness[..])
-                    .map_err(|_| Error::new())?;
-                sk.sign::<$gamma2>($params, message, context, len, &randomness, output)
+                sk.sign::<$gamma2>($params, pk, message, context, random, output)
             }
 
             fn verify(pk: &Self::Public, message: &[u8], context: &[u8], signature: &[u8]) -> bool {
@@ -119,7 +96,10 @@ native_params!(MlDsa44, U1312, U2420, 4, 4, 1312, 95_232, algorithm::ML44);
 native_params!(MlDsa65, U1952, U3309, 6, 5, 1952, 261_888, algorithm::ML65);
 
 /// An expanded signing key. Reuse it across messages.
-pub struct SigningKey<P: MlDsaParams>(P::Secret);
+pub struct SigningKey<P: MlDsaParams> {
+    secret: P::Secret,
+    public: VerifyingKey<P>,
+}
 
 impl<P: MlDsaParams> fmt::Debug for SigningKey<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -130,23 +110,25 @@ impl<P: MlDsaParams> fmt::Debug for SigningKey<P> {
 impl<P: MlDsaParams> SigningKey<P> {
     /// Generate a key pair from a uniformly random, secret 32-byte seed.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
-        Self(P::expand(seed))
+        P::expand(seed)
     }
 
-    /// Prepare the public key for repeated verification.
+    /// Borrow the prepared public key without copying the expanded matrix.
+    pub const fn verifying_key_ref(&self) -> &VerifyingKey<P> {
+        &self.public
+    }
+
+    /// Copy the prepared public key for use independently of the signing key.
     pub fn verifying_key(&self) -> VerifyingKey<P> {
-        let (key, bytes) = P::public(&self.0);
-        let mut encoded = EncodedKey::<P>::default();
-        encoded.copy_from_slice(bytes);
-        VerifyingKey { key, encoded }
+        VerifyingKey {
+            key: self.public.key.clone(),
+            encoded: self.public.encoded.clone(),
+        }
     }
 
     /// Deterministic pure ML-DSA. Contexts longer than 255 bytes are rejected.
     pub fn sign_with_context(&self, message: &[u8], context: &[u8]) -> Result<Signature<P>, Error> {
-        let len = u8::try_from(context.len()).map_err(|_| Error::new())?;
-        let mut output = Signature::<P>::default();
-        P::sign(&self.0, message, context, len, &mut output)?;
-        Ok(output)
+        self.sign_inner(message, context, &[0; 32])
     }
 
     /// Hedged pure ML-DSA. An RNG failure or a context longer than 255 bytes returns an error.
@@ -156,9 +138,30 @@ impl<P: MlDsaParams> SigningKey<P> {
         context: &[u8],
         rng: &mut R,
     ) -> Result<Signature<P>, Error> {
-        let len = u8::try_from(context.len()).map_err(|_| Error::new())?;
+        if context.len() > 255 {
+            return Err(Error::new());
+        }
+        let mut random = Zeroizing::new([0; 32]);
+        rng.try_fill_bytes(&mut random[..])
+            .map_err(|_| Error::new())?;
+        self.sign_inner(message, context, &random)
+    }
+
+    fn sign_inner(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        random: &[u8; 32],
+    ) -> Result<Signature<P>, Error> {
         let mut output = Signature::<P>::default();
-        P::sign_randomized(&self.0, message, context, len, rng, &mut output)?;
+        P::sign(
+            &self.secret,
+            &self.public.key,
+            message,
+            context,
+            random,
+            &mut output,
+        )?;
         Ok(output)
     }
 }

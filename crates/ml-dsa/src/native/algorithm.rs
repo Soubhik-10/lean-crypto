@@ -1,7 +1,7 @@
 //! FIPS 204 algorithms 6–8, with cached matrix and key transforms.
 
-use super::Error;
 use super::polynomial::{N, Poly, Q, canonical, center, div_rem};
+use super::{EncodedKey, Error, MlDsaParams, SigningKey, VerifyingKey};
 use core::array;
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
@@ -73,8 +73,6 @@ impl<const K: usize, const L: usize> Zeroize for SecretMaterial<K, L> {
     reason = "sealed parameter storage"
 )]
 pub struct Secret<const K: usize, const L: usize, const PK: usize> {
-    pub(super) public: Public<K, L>,
-    pub(super) encoded: [u8; PK],
     secret: Zeroizing<SecretMaterial<K, L>>,
 }
 
@@ -175,19 +173,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let (challenge_bytes, rest) = signature.split_at(params.challenge_len);
         let (z_bytes, packed_hint) = rest.split_at(L * z_width);
         let (hint_positions, hint_counts) = packed_hint.split_at(params.omega);
-        let mut z_ntt = [const { Poly::ZERO }; L];
-        for (poly, bytes) in z_ntt.iter_mut().zip(z_bytes.chunks_exact(z_width)) {
-            let mut norm = 0;
-            unpack(bytes, z_bits, |i, value| {
-                let z = params.gamma1 - value;
-                norm = norm.max(z.abs());
-                poly.0[i] = canonical(z);
-            });
-            if norm >= params.gamma1 - params.beta {
-                return false;
-            }
-            poly.ntt();
-        }
+        // Reject noncanonical public hints before transforming the response.
         let mut start = 0;
         for count in hint_counts {
             let end = usize::from(*count);
@@ -204,6 +190,20 @@ impl<const K: usize, const L: usize> Public<K, L> {
         }
         if !hint_positions[start..].iter().all(|&value| value == 0) {
             return false;
+        }
+
+        let mut z_ntt = [const { Poly::ZERO }; L];
+        for (poly, bytes) in z_ntt.iter_mut().zip(z_bytes.chunks_exact(z_width)) {
+            let mut norm = 0;
+            unpack(bytes, z_bits, |i, value| {
+                let z = params.gamma1 - value;
+                norm = norm.max(z.abs());
+                poly.0[i] = canonical(z);
+            });
+            if norm >= params.gamma1 - params.beta {
+                return false;
+            }
+            poly.ntt();
         }
 
         let mu = message_hash(&self.tr, message, context, len);
@@ -244,7 +244,11 @@ impl<const K: usize, const L: usize> Public<K, L> {
 
 impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
     /// Algorithm 6. Split H(seed || k || l, 128) into rho, rho_prime and K.
-    pub(super) fn from_seed(seed: &[u8; 32], eta: i32) -> Self {
+    pub(super) fn from_seed<P>(seed: &[u8; 32], eta: i32) -> SigningKey<P>
+    where
+        P: MlDsaParams<Secret = Self, Public = Public<K, L>>,
+        EncodedKey<P>: From<[u8; PK]>,
+    {
         let mut expanded = Zeroizing::new([0u8; 128]);
         xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
         let (rho, rest) = expanded.split_at(32);
@@ -260,13 +264,20 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
             poly.ntt();
         }
 
-        let matrix = matrix(rho.try_into().expect("32-byte matrix seed"));
-        let mut encoded = [0; PK];
-        encoded[..32].copy_from_slice(rho);
-        let mut t1_ntt = [const { Poly::ZERO }; K];
+        // Fill the prepared key in place to avoid copying the expanded matrix.
+        let mut public = VerifyingKey::<P> {
+            key: Public {
+                matrix: matrix(rho.try_into().expect("32-byte matrix seed")),
+                t1_ntt: [const { Poly::ZERO }; K],
+                tr: [0; 64],
+            },
+            encoded: [0; PK].into(),
+        };
+        let Public { matrix, t1_ntt, tr } = &mut public.key;
+        public.encoded[..32].copy_from_slice(rho);
         for (i, (row, bytes)) in matrix
             .iter()
-            .zip(encoded[32..].chunks_exact_mut(T1_BYTES))
+            .zip(public.encoded[32..].chunks_exact_mut(T1_BYTES))
             .enumerate()
         {
             let mut t = Zeroizing::new(row_product(row, &secret.s1_ntt));
@@ -283,12 +294,10 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
             secret.t0_ntt[i].ntt();
             secret.s2_ntt[i].ntt();
         }
-        let mut tr = [0; 64];
-        xof(&mut tr, &[&encoded]);
-        Self {
-            public: Public { matrix, t1_ntt, tr },
-            encoded,
-            secret,
+        xof(tr, &[&public.encoded]);
+        SigningKey {
+            secret: Self { secret },
+            public,
         }
     }
 
@@ -296,13 +305,14 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
     pub(super) fn sign<const GAMMA2: i32>(
         &self,
         params: Params,
+        public: &Public<K, L>,
         message: &[u8],
         context: &[u8],
-        len: u8,
         random: &[u8; 32],
         signature: &mut [u8],
     ) -> Result<(), Error> {
-        let mu = message_hash(&self.public.tr, message, context, len);
+        let len = u8::try_from(context.len()).map_err(|_| Error::new())?;
+        let mu = message_hash(&public.tr, message, context, len);
         let mut mask_seed = Zeroizing::new([0; 64]);
         xof(&mut mask_seed[..], &[&self.secret.k, random, &mu]);
         let (challenge_bytes, rest) = signature.split_at_mut(params.challenge_len);
@@ -322,7 +332,7 @@ impl<const K: usize, const L: usize, const PK: usize> Secret<K, L, PK> {
                     poly.ntt();
                 }
                 Zeroizing::new(array::from_fn(|i| {
-                    let mut poly = row_product(&self.public.matrix[i], &y_ntt);
+                    let mut poly = row_product(&public.matrix[i], &y_ntt);
                     poly.intt();
                     poly
                 }))
