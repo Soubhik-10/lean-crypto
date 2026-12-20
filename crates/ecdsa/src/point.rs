@@ -4,16 +4,52 @@ use crate::arithmetic::{Modulus, Uint};
 use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
 
-/// Curve parameters; coordinates in the parameter table are canonical integers.
+/// Curve parameters with a read-only fixed-base table for signing and key generation.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Curve<const N: usize> {
     pub(crate) field: Modulus<N>,
     pub(crate) order: Modulus<N>,
     pub(crate) b: Uint<N>,
-    pub(crate) gx: Uint<N>,
-    pub(crate) gy: Uint<N>,
+    pub(crate) table: &'static GeneratorTable<N>,
     pub(crate) bits: usize,
     pub(crate) bytes: usize,
+}
+
+/// The seven nonzero combinations of G, 2^rows G and 2^(2*rows) G.
+/// All entries share the same projective Z coordinate.
+#[derive(Debug)]
+pub(crate) struct GeneratorTable<const N: usize> {
+    points: [(Uint<N>, Uint<N>); 7],
+    one: Uint<N>,
+}
+
+impl<const N: usize> GeneratorTable<N> {
+    pub(crate) const fn new(field: &Modulus<N>, mut points: [(Uint<N>, Uint<N>); 7]) -> Self {
+        let mut i = 0;
+        while i < points.len() {
+            points[i].0 = field.encode_constant(points[i].0);
+            points[i].1 = field.encode_constant(points[i].1);
+            i += 1;
+        }
+        Self {
+            points,
+            one: field.encode_constant(Uint::ONE),
+        }
+    }
+
+    fn select(&self, digit: u8) -> Point<N> {
+        use subtle::ConstantTimeEq;
+
+        // Zero selects infinity. Always scan every nonzero entry, including for zero.
+        let mut selected = Point::identity();
+        for (index, (x, y)) in self.points.iter().enumerate() {
+            let take = digit.ct_eq(&(index as u8 + 1));
+            selected.x.conditional_assign(x, take);
+            selected.y.conditional_assign(y, take);
+        }
+        selected.z.conditional_assign(&self.one, !digit.ct_eq(&0));
+        selected
+    }
 }
 
 /// `x / z², y / z³`, with coordinates in the field representation. Every `z = 0` is infinity.
@@ -43,12 +79,34 @@ impl<const N: usize> Zeroize for Point<N> {
 }
 
 impl<const N: usize> Curve<N> {
-    pub(crate) fn generator(&self) -> Point<N> {
+    pub(crate) const fn generator(&self) -> Point<N> {
+        let (x, y) = self.table.points[0];
         Point {
-            x: self.field.to_mont(self.gx),
-            y: self.field.to_mont(self.gy),
-            z: self.field.to_mont(Uint::ONE),
+            x,
+            y,
+            z: self.table.one,
         }
+    }
+
+    /// Three-column fixed-base comb. Each row uses one bit from each column,
+    /// so one doubling advances all three columns. Unused high bits are zero.
+    pub(crate) fn mul_generator(&self, mut scalar: Uint<N>) -> Point<N> {
+        let rows = self.bits.div_ceil(3);
+        let mut result = Point::identity();
+        for row in (0..rows).rev() {
+            let doubled = result.double(self);
+            result.zeroize();
+            result = doubled;
+            let digit =
+                scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2);
+            let mut selected = self.table.select(digit);
+            let sum = result.add(&selected, self);
+            result.zeroize();
+            selected.zeroize();
+            result = sum;
+        }
+        scalar.zeroize();
+        result
     }
 
     /// Decode public affine coordinates, requiring canonical encodings and curve membership.
@@ -156,39 +214,6 @@ impl<const N: usize> Point<N> {
         }
     }
 
-    /// Fixed-window multiplication. Scan the entire public table for each secret digit.
-    pub(crate) fn mul(&self, mut scalar: Uint<N>, curve: &Curve<N>) -> Self {
-        use subtle::ConstantTimeEq;
-
-        // A three-bit window keeps the projective table small on embedded targets.
-        let mut multiples = [Self::identity(); 8];
-        multiples[1] = *self;
-        for digit in 2..multiples.len() {
-            multiples[digit] = multiples[digit - 1].add(self, curve);
-        }
-
-        let mut result = Self::identity();
-        for index in (0..curve.bits.div_ceil(3)).rev() {
-            for _ in 0..3 {
-                let doubled = result.double(curve);
-                result.zeroize();
-                result = doubled;
-            }
-            let digit = scalar.window(index * 3, 3);
-            let mut selected = Self::identity();
-            for (index, multiple) in multiples.iter().enumerate() {
-                selected =
-                    Self::conditional_select(&selected, multiple, digit.ct_eq(&(index as u8)));
-            }
-            let sum = result.add(&selected, curve);
-            result.zeroize();
-            selected.zeroize();
-            result = sum;
-        }
-        scalar.zeroize();
-        result
-    }
-
     fn odd_multiples(&self, curve: &Curve<N>) -> [Self; 8] {
         let double = self.double(curve);
         let mut multiples = [*self; 8];
@@ -264,12 +289,23 @@ mod tests {
 
     // A small nonsingular a=-3 curve lets an independent affine implementation
     // exhaust every point pair, including equal, inverse and y=0 inputs.
+    const FIELD: Modulus<1> = Modulus::new(Uint([97]));
     const TEST_CURVE: Curve<1> = Curve {
-        field: Modulus::new(Uint([97])),
-        order: Modulus::new(Uint([97])),
+        field: FIELD,
+        order: FIELD,
         b: Uint([5]),
-        gx: Uint([1]),
-        gy: Uint([10]),
+        table: &GeneratorTable::new(
+            &FIELD,
+            [
+                (Uint([1]), Uint([10])),
+                (Uint([51]), Uint([96])),
+                (Uint([88]), Uint([46])),
+                (Uint([62]), Uint([20])),
+                (Uint([23]), Uint([50])),
+                (Uint([63]), Uint([31])),
+                (Uint([45]), Uint([94])),
+            ],
+        ),
         bits: 7,
         bytes: 1,
     };
@@ -334,7 +370,7 @@ mod tests {
         let mut expected = None;
         let mut projective = Point::identity();
         for scalar in 0..128 {
-            assert_eq!(affine(generator.mul(Uint([scalar]), &TEST_CURVE)), expected);
+            assert_eq!(affine(TEST_CURVE.mul_generator(Uint([scalar]))), expected);
             assert_eq!(affine(projective), expected);
             projective = projective.add(&generator, &TEST_CURVE);
             expected = affine_add(expected, Some((1, 10)));
@@ -355,11 +391,10 @@ mod tests {
         for (a, b) in [(0, 0), (0, 17), (13, 0), (15, 17), (127, 126)] {
             assert_eq!(
                 affine(generator.mul_add_public(Uint([a]), &twice, Uint([b]), &TEST_CURVE)),
-                affine(
-                    generator
-                        .mul(Uint([a]), &TEST_CURVE)
-                        .add(&twice.mul(Uint([b]), &TEST_CURVE), &TEST_CURVE)
-                ),
+                affine(TEST_CURVE.mul_generator(Uint([a])).add(
+                    &TEST_CURVE.mul_generator(Uint([b])).double(&TEST_CURVE),
+                    &TEST_CURVE
+                )),
             );
         }
 

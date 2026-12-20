@@ -146,7 +146,7 @@ pub(crate) fn sign_digest<const N: usize>(
     let d = Secret(order.to_mont(private.0));
     loop {
         let nonce = next_nonce();
-        let mut point = curve.generator().mul(nonce.0, curve);
+        let mut point = curve.mul_generator(nonce.0);
         let affine = point.to_affine(curve);
         point.zeroize();
         let (x, _) = affine.ok_or_else(Error::new)?;
@@ -385,7 +385,7 @@ macro_rules! curve_api {
         }
         impl SigningKey {
             fn from_scalar(scalar: Secret<$limbs>) -> Result<Self, Error> {
-                let mut point = CURVE.generator().mul(scalar.0, &CURVE);
+                let mut point = CURVE.mul_generator(scalar.0);
                 let affine = point.to_affine(&CURVE);
                 point.zeroize();
                 let (x, y) = affine.ok_or_else(Error::new)?;

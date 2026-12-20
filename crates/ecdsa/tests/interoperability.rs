@@ -69,6 +69,22 @@ macro_rules! check_curve {
         let prime = $prime;
         let width = curve::SECRET_KEY_BYTES;
         let mut rng = ChaCha20Rng::from_seed([29; 32]);
+        // Set only the bottom row of the comb, isolating each table entry.
+        let rows = (width * 8 - order[0].leading_zeros() as usize).div_ceil(3);
+        for digit in 1..8u8 {
+            let mut scalar = [0; curve::SECRET_KEY_BYTES];
+            for column in 0..3 {
+                let bit = column * rows;
+                scalar[width - 1 - bit / 8] |= ((digit >> column) & 1) << (bit % 8);
+            }
+            let key = curve::SigningKey::from_slice(&scalar).unwrap();
+            let reference = ReferenceKey::from_slice(&scalar).unwrap();
+            assert_eq!(
+                key.verifying_key().to_sec1_point(false).as_bytes(),
+                reference.verifying_key().to_sec1_point(false).as_bytes(),
+                "fixed-generator digit {digit}"
+            );
+        }
         let mut one = [0; curve::SECRET_KEY_BYTES];
         one[width - 1] = 1;
         let mut two = one;

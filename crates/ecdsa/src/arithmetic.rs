@@ -148,16 +148,33 @@ impl<const N: usize> Modulus<N> {
             inverse = inverse.wrapping_mul(2u64.wrapping_sub(modulus.0[0].wrapping_mul(inverse)));
             i += 1;
         }
-        let mut radix_squared = Uint::ONE;
-        i = 0;
-        while i < N * 128 {
+        Self {
+            modulus,
+            low_inverse: inverse.wrapping_neg(),
+            radix_squared: Self::shift_constant(Uint::ONE, modulus, N * 128),
+            mersenne: false,
+        }
+    }
+
+    /// Convert a reduced public constant to this field's representation at compile time.
+    pub(crate) const fn encode_constant(&self, value: Uint<N>) -> Uint<N> {
+        if self.mersenne {
+            value
+        } else {
+            Self::shift_constant(value, self.modulus, N * 64)
+        }
+    }
+
+    const fn shift_constant(mut value: Uint<N>, modulus: Uint<N>, bits: usize) -> Uint<N> {
+        let mut i = 0;
+        while i < bits {
             // Only constructor-time public constants take this branch. The
             // runtime add/subtract implementations below use Choice instead.
             let mut doubled = [0; N];
             let mut carry = 0u128;
             let mut j = 0;
             while j < N {
-                let sum = (radix_squared.0[j] as u128) * 2 + carry;
+                let sum = (value.0[j] as u128) * 2 + carry;
                 doubled[j] = sum as u64;
                 carry = sum >> 64;
                 j += 1;
@@ -171,19 +188,14 @@ impl<const N: usize> Modulus<N> {
                 borrow = 1 - (difference >> 64);
                 j += 1;
             }
-            radix_squared = if carry != 0 || borrow == 0 {
+            value = if carry != 0 || borrow == 0 {
                 Uint(reduced)
             } else {
                 Uint(doubled)
             };
             i += 1;
         }
-        Self {
-            modulus,
-            low_inverse: inverse.wrapping_neg(),
-            radix_squared,
-            mersenne: false,
-        }
+        value
     }
 
     /// Adds operands whose sum is less than twice the modulus.
