@@ -16,20 +16,22 @@ FORMAL = ROOT / "formal"
 
 
 def check_inputs():
-    coverage_path = FORMAL / "Dsa/Native/coverage.json"
-    coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
-    if coverage.keys() != ML.keys() | SLH.keys() or any(type(v) is not bool for v in coverage.values()):
-        raise SystemExit(f"Invalid native proof inventory in {coverage_path}")
-    for variant, enabled in coverage.items():
-        module = coverage_path.with_name(variant + ".lean")
-        if enabled != module.is_file():
+    native_root = FORMAL / "Dsa/Native"
+    required = native_root / "required"
+    selected = {path.name for path in required.iterdir()} if required.is_dir() else set()
+    known = ML.keys() | SLH.keys()
+    if not selected <= known or any(not (required / v).is_file() for v in selected):
+        raise SystemExit(f"Invalid native proof inventory in {required}")
+    for variant in known:
+        module = native_root / (variant + ".lean")
+        if (variant in selected) != module.is_file():
             raise SystemExit(f"Native proof inventory disagrees with {module}")
     native = {}
     for family, params in (("ml-dsa", ML), ("slh-dsa", SLH)):
         crate = ROOT / "crates" / family
         manifest = FORMAL / "Dsa" / (family + ".json")
         expected = json.loads(manifest.read_text(encoding="utf-8"))
-        native[family] = [variant for variant in params if coverage[variant]]
+        native[family] = [variant for variant in params if variant in selected]
         paths = [crate / "Cargo.toml", *(crate / "src").rglob("*.rs")]
         actual = {p.relative_to(crate).as_posix():
                   hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
