@@ -5,9 +5,9 @@ import re
 # Expanded RustCrypto type -> (scheme, required proof in this checkout).
 # SHAKE is parameterized by n and m. Check the MIR for every scheme.
 PARAMETERS = {
-    "MlDsa44": ("MlDsa44", False),
+    "MlDsa44": ("MlDsa44", True),
 
-    "MlDsa65": ("MlDsa65", False),
+    "MlDsa65": ("MlDsa65", True),
 
     "slh_dsa::hashes::shake::Shake<32, 47>": ("SlhDsaShake256s", True),
 
