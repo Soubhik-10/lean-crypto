@@ -7,6 +7,8 @@ mod api;
 #[cfg(any(feature = "p384", feature = "p521"))]
 mod arithmetic;
 #[cfg(any(feature = "p384", feature = "p521"))]
+mod constants;
+#[cfg(any(feature = "p384", feature = "p521"))]
 mod point;
 
 #[cfg(feature = "p384")]
