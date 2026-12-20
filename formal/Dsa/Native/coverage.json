@@ -3,7 +3,7 @@
 
   "MlDsa65": false,
 
-  "SlhDsaShake128s": false,
+  "SlhDsaShake128s": true,
 
   "SlhDsaShake256s": false,
 
