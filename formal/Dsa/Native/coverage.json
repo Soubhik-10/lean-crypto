@@ -5,7 +5,7 @@
 
   "SlhDsaShake128s": false,
 
-  "SlhDsaShake256s": false,
+  "SlhDsaShake256s": true,
 
   "SlhDsaShake256f": false
 }
