@@ -182,6 +182,27 @@ fn find_randomizer(
     limit: u64,
 ) -> Option<(Node, [u8; super::params::DIGEST_BYTES], u64)> {
     let mut attempt = 0;
+    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+    if NODE_BYTES == 20 {
+        use super::hash::search::{MessageBatch, WIDTH};
+
+        let batch = MessageBatch::new(public_key, message);
+        while limit - attempt >= WIDTH as u64 {
+            let candidates = core::array::from_fn(|_| {
+                let current = rho;
+                rho = next_randomizer(rho);
+                current
+            });
+            let digests = batch.digests(candidates);
+            for (candidate, digest) in candidates.into_iter().zip(digests) {
+                let index = digest_index(&digest);
+                if index >> (LAYER_HEIGHTS[0] + LAYER_HEIGHTS[1] + KEPT_HEIGHT as u32) == 0 {
+                    return Some((candidate, digest, index));
+                }
+            }
+            attempt += WIDTH as u64;
+        }
+    }
     while attempt < limit {
         let digest = message_digest(public_key, message, &rho.0);
         let index = digest_index(&digest);
@@ -275,5 +296,42 @@ mod tests {
             sign_with_limit(&B256::ZERO, &Message::ZERO, 0),
             Err(SignError::RandomizerExhausted)
         );
+    }
+
+    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+    #[test]
+    fn randomizer_batches_preserve_digest_order_and_budget() {
+        use super::super::hash::search::{MessageBatch, WIDTH};
+
+        let key = PublicKey::repeat_byte(0x52);
+        let message = Message::new(core::array::from_fn(|i| (i * 5) as u8));
+        let start = Node::repeat_byte(0xff);
+        let mut candidates = [start; WIDTH];
+        for i in 1..WIDTH {
+            candidates[i] = next_randomizer(candidates[i - 1]);
+        }
+        assert_eq!(candidates[1], Node::ZERO);
+        assert_eq!(
+            MessageBatch::new(&key, &message).digests(candidates),
+            candidates.map(|rho| message_digest(&key, &message, &rho.0))
+        );
+        let mut rho = start;
+        let (n, expected) = (0..100_000)
+            .find_map(|i| {
+                let digest = message_digest(&key, &message, &rho.0);
+                let index = digest_index(&digest);
+                let current = rho;
+                rho = next_randomizer(rho);
+                (index >> (LAYER_HEIGHTS[0] + LAYER_HEIGHTS[1] + KEPT_HEIGHT as u32) == 0)
+                    .then_some((i, (current, digest, index)))
+            })
+            .unwrap();
+        let width = WIDTH as u64;
+        for limit in [0, width - 1, width, width + 1, n, n + 1, n + width] {
+            assert_eq!(
+                find_randomizer(&key, &message, start, limit),
+                (limit > n).then_some(expected)
+            );
+        }
     }
 }
