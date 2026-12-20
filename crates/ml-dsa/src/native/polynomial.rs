@@ -1,6 +1,8 @@
 //! Polynomial arithmetic and sampling for FIPS 204.
 
-use shake::{ExtendableOutput, Shake128, Shake256, Update, XofReader};
+#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "sse2"))))]
+use shake::Shake128;
+use shake::{ExtendableOutput, Shake256, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) const N: usize = 256;
@@ -228,6 +230,7 @@ impl Poly {
 
     /// FIPS 204 Algorithms 30 and 32. The matrix coefficients are sampled
     /// directly in the NTT domain. The seed, row and column are public.
+    #[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "sse2"))))]
     pub(crate) fn uniform(rho: &[u8; 32], row: u8, col: u8) -> Self {
         let mut xof = Shake128::default();
         xof.update(rho);

@@ -90,8 +90,18 @@ fn message_hash(tr: &[u8; 64], message: &[u8], context: &[u8], len: u8) -> [u8; 
     mu
 }
 
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "sse2"), inline(always))]
 fn matrix<const K: usize, const L: usize>(rho: &[u8; 32]) -> Matrix<K, L> {
-    array::from_fn(|row| array::from_fn(|col| Poly::uniform(rho, row as u8, col as u8)))
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
+        let mut matrix = [const { [const { Poly::ZERO }; L] }; K];
+        super::matrix_batch::expand(rho, &mut matrix);
+        matrix
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    {
+        array::from_fn(|row| array::from_fn(|col| Poly::uniform(rho, row as u8, col as u8)))
+    }
 }
 
 fn row_product<const L: usize>(row: &[Poly; L], ntt: &[Poly; L]) -> Poly {
