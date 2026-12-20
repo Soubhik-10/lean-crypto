@@ -9,15 +9,26 @@ import tempfile
 import tomllib
 
 from dsa_mir import PARAMETERS, bindings
+from dsa_native_mir import ML, SLH, native_bindings
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 
+
 def check_inputs():
-    for family in ("ml-dsa", "slh-dsa"):
+    native = {}
+    for family, params, source in (("ml-dsa", ML, "native/polynomial.rs"),
+                                   ("slh-dsa", SLH, "algorithm.rs")):
         crate = ROOT / "crates" / family
         manifest = FORMAL / "Dsa" / (family + ".json")
         expected = json.loads(manifest.read_text(encoding="utf-8"))
+        native[family] = expected.get("native", [])
+        if "sources" in expected:
+            expected = expected["sources"]
+        if (bool(native[family]) != (crate / "src" / source).is_file() or
+                len(native[family]) != len(set(native[family])) or
+                not set(native[family]) <= params.keys()):
+            raise SystemExit(f"Invalid native proof inventory in {manifest}")
         paths = [crate / "Cargo.toml", *(crate / "src").rglob("*.rs")]
         actual = {p.relative_to(crate).as_posix():
                   hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
@@ -36,9 +47,40 @@ def check_inputs():
     lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True)
     if f"version {version}," not in lean:
         raise SystemExit(f"Expected Lean {version}, got {lean}")
+    return native
 
 
-def check(build, variants):
+def check_native(build, native, compile_module, lean):
+    if not any(native.values()):
+        return
+    compile_module("Dsa/Native/Parameters")
+    variants = []
+    for family, checked in native.items():
+        if not checked:
+            continue
+        suffix = "Ml" if family == "ml-dsa" else "Slh"
+        mir = build / f"{suffix}.mir"
+        subprocess.run(["cargo", "+1.97.1", "rustc", "--release", "--locked", "--lib",
+                        "-p", "lean-" + family, "--", f"--emit=mir={mir}"], cwd=ROOT, check=True)
+        target = build / f"Dsa/Native/Rust{suffix}.lean"
+        target.write_text(native_bindings(mir.read_text(encoding="utf-8"), family, checked),
+                          encoding="utf-8")
+        compile_module(f"Dsa/Native/Rust{suffix}", build)
+        if family == "slh-dsa":
+            for module in ("LeanCrypto/BigEndian", "LeanCrypto/Merkle",
+                           "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
+                compile_module(module)
+        else:
+            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlWire",
+                           "Dsa/Native/MlHints", "Dsa/Native/MlLink"):
+                compile_module(module)
+        for variant in checked:
+            compile_module("Dsa/Native/" + variant)
+        variants.extend(checked)
+    lean("--run", "Dsa/Native/Audit.lean", *variants)
+
+
+def check(build, variants, native):
     mir = build / "traits.mir"
     subprocess.run(["cargo", "+1.97.1", "rustc", "--locked", "--lib", "-p", "lean-crypto",
                     "--no-default-features", "--features", "ml-dsa,slh-dsa", "--",
@@ -64,12 +106,13 @@ def check(build, variants):
     for variant in variants:
         compile_module("Dsa/" + variant)
     lean("--run", "Dsa/Audit.lean", *variants)
+    check_native(build, native, compile_module, lean)
 
 
 if __name__ == "__main__":
-    check_inputs()
+    native = check_inputs()
     variants = [v for v, required in PARAMETERS.values() if required]
     if not variants:
         raise SystemExit("No DSA variant proofs found")
     with tempfile.TemporaryDirectory(prefix="dsa-proofs-") as tmp:
-        check(Path(tmp), variants)
+        check(Path(tmp), variants, native)

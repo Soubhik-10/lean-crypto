@@ -56,3 +56,6 @@ permitted axioms are `propext`, `Classical.choice` and `Quot.sound`.
 
 For independent runtime evidence, run the existing vectors with
 `cargo test --release --locked -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --test dsa`.
+
+The [native proof guide](Native/README.md) describes the additional source-linked
+checks and algorithm models for the in-tree backends.
