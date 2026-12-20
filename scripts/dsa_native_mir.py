@@ -37,7 +37,7 @@ def check(mir_body, code):
 def tables(mir, actual, family):
     params = ML if family == "ml-dsa" else SLH
     present = [variant for variant, name in params.items()
-               if re.search(r"^const " + name + r": Params\b", mir, re.M)]
+               if re.search(r"^const " + name + r": (?:algorithm::)?Params\b", mir, re.M)]
     if sorted(present) != sorted(actual):
         raise ValueError(f"Expected {actual}, MIR contains {present}")
     result = []
@@ -57,7 +57,7 @@ def tables(mir, actual, family):
                 r'assert\(move _3, "attempt to shift left by .*?", const \1_i32\) '
                 r'-> \[success: bb1, unwind continue\];\n\}\nbb1: \{\n'
                 r'_1 = Shl\(const 1_i32, const \1_i32\);\n'
-                r'_0 = Params \{ eta: const (\d+)_i32, tau: const (\d+)_usize, '
+                r'_0 = (?:algorithm::)?Params \{ eta: const (\d+)_i32, tau: const (\d+)_usize, '
                 r'beta: const (\d+)_i32, gamma1: move _1, omega: const (\d+)_usize, '
                 r'challenge_len: const (\d+)_usize \};\nreturn;\n\}', blocks(source))
             structure = "MlParams"
@@ -120,6 +120,48 @@ _15 = Shr(copy _10, const 31_i32);
 _14 = BitAnd(move _15, const 8380417_i32);
 _0 = Add(copy _10, move _14);
 """)
+    check(body(mir, r"fn div_rem\(_1: i32\) -> \(i32, i32\)"), """
+_2 = Mul(const 2_i32, const GAMMA2);
+_6 = copy _1 as u32 (IntToInt);
+_5 = Mul(const native::polynomial::div_rem::<GAMMA2>::{constant#0}, copy _6);
+_4 = Shr(move _5, const 24_i32);
+_3 = move _4 as i32 (IntToInt);
+_10 = copy _3 as u32 (IntToInt);
+_11 = copy _2 as u32 (IntToInt);
+_9 = Mul(copy _10, copy _11);
+_8 = move _9 as i32 (IntToInt);
+_7 = Sub(copy _1, move _8);
+_14 = Sub(copy _7, copy _2);
+_13 = Shr(move _14, const 31_i32);
+_12 = Not(move _13);
+_16 = BitAnd(copy _12, const 1_i32);
+_15 = Add(copy _3, move _16);
+_18 = BitAnd(copy _12, copy _2);
+_17 = Sub(copy _7, move _18);
+_0 = (move _15, move _17);
+""")
+    reciprocal = blocks(body(mir, r"div_rem::\{constant#0\}: u32 ="))
+    if reciprocal != """bb0: {
+_2 = const 24_i32 as u32 (IntToInt);
+_3 = Lt(move _2, const 32_u32);
+assert(move _3, "attempt to shift left by `{}`, which would overflow", const 24_i32) -> [success: bb1, unwind continue];
+}
+bb1: {
+_1 = Shl(const 1_u32, const 24_i32);
+_6 = MulWithOverflow(const 2_i32, const GAMMA2);
+assert(!move (_6.1: bool), "attempt to compute `{} * {}`, which would overflow", const 2_i32, const GAMMA2) -> [success: bb2, unwind continue];
+}
+bb2: {
+_5 = move (_6.0: i32);
+_4 = move _5 as u32 (IntToInt);
+_7 = Eq(copy _4, const 0_u32);
+assert(!move _7, "attempt to divide `{}` by zero", copy _1) -> [success: bb3, unwind continue];
+}
+bb3: {
+_0 = Div(move _1, move _4);
+return;
+}""":
+        raise ValueError("Unexpected reciprocal initializer:\n" + reciprocal)
     return """def canonical (x : BitVec 32) : BitVec 32 := x + (x.sshiftRight 31 &&& 8380417)
 def center (x : BitVec 32) : BitVec 32 := x - ((~~~ (x - 4190209).sshiftRight 31) &&& 8380417)
 def addMod (a b : BitVec 32) : BitVec 32 := canonical (a + b - 8380417)
@@ -127,6 +169,13 @@ def mulMod64 (a b : BitVec 32) : BitVec 32 :=
   let product := a.signExtend 64 * b.signExtend 64
   let quotient := ((product.setWidth 128 * 8396807) >>> 46).setWidth 64
   canonical ((product - quotient * 8380417).setWidth 32 - 8380417)
+
+def divRem (modulus : Nat) (x : BitVec 32) : BitVec 32 × BitVec 32 :=
+  let m := BitVec.ofNat 32 modulus
+  let k := (BitVec.ofNat 32 (2 ^ 24 / modulus) * x) >>> 24
+  let r := x - k * m
+  let reduce := ~~~ (r - m).sshiftRight 31
+  (k + (reduce &&& 1), r - (reduce &&& m))
 """
 
 

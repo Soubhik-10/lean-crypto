@@ -1,0 +1,21 @@
+module
+
+public import Dsa.Native.MlLink
+public import Dsa.Native.MlWire
+public import Dsa.Native.MlHints
+
+@[expose] public section
+namespace Dsa.Native.MlDsa44
+
+abbrev params := RustMl.MlDsa44
+
+theorem parameters : params = ⟨17, 2, 39, 78, 80, 32, 4, 4, 1312, 95232⟩ := by decide
+
+/-- FIPS widths and rejection bounds for the actual parameter initializer. -/
+theorem core :
+    params.beta = params.tau * params.eta ∧ params.publicBytes = 32 + 320 * params.k ∧
+    params.challengeBytes + 32 * (params.gammaBits + 1) * params.ell + params.omega + params.k = 2420 ∧
+    MlLink.DivisionCorrect params :=
+  ⟨by decide, by decide, by decide, MlLink.divide44 params (by decide)⟩
+
+end Dsa.Native.MlDsa44
