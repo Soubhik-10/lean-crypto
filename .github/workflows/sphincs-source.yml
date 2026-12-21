@@ -110,8 +110,19 @@ jobs:
           persist-credentials: false
       - name: Build the pinned 160-v1 specification dependencies
         if: inputs.v160
-        working-directory: formal/.cache/scheme/formal
-        run: lake build +Scheme.Spec +PolyFun.Control.Monad.Hom +Mathlib.Tactic.IntervalCases
+        run: |
+          # Lean resolves a package from the first matching search root. Build the
+          # runtime imports alongside the scheme so neither Mathlib subset hides the other.
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from scripts.prepare_rust_runtime import mathlib_imports
+          source = Path(os.environ["AENEAS_SRC"]) / "backends/lean"
+          targets = ["Scheme.Spec", "PolyFun.Control.Monad.Hom", "Batteries.Data.BitVec.Lemmas",
+                     "Batteries.Data.List.Basic", "Mathlib.Data.Nat.Notation", *mathlib_imports(source)]
+          subprocess.run(["lake", "build", *("+" + m for m in targets)],
+                         cwd="formal/.cache/scheme/formal", check=True)
+          PY
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ !inputs.v160 }}
         with:
@@ -154,8 +165,8 @@ jobs:
           runtime="$RUNNER_TEMP/sphincs-runtime"
           if [[ "${{ inputs.v160 }}" == "true" ]]; then
             export LEAN_PATH="$runtime/stdlib-model/.lake/build/lib/lean"
-            for lib in "$PWD"/formal/.cache/scheme/formal/.lake/packages/*/.lake/build/lib/lean "$runtime"/packages/*/.lake/build/lib/lean; do
-              if [[ -d "$lib" && "$lib" != "$runtime/packages/aeneas/.lake/build/lib/lean" ]]; then
+            for lib in "$PWD"/formal/.cache/scheme/formal/.lake/packages/*/.lake/build/lib/lean; do
+              if [[ -d "$lib" ]]; then
                 LEAN_PATH="$LEAN_PATH:$lib"
               fi
             done

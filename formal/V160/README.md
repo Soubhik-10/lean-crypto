@@ -90,15 +90,16 @@ mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`.
 
 From the repository root in Bash, set `RUNTIME` to the prepared proof runtime
 and `SCHEME` to the canonical specification's built `formal` directory.
-Use absolute paths. The checker fetches missing pinned Lean files into
+Run the workflow’s **Build the pinned 160-v1 specification dependencies** step
+from the repository root. It builds the Rust proof imports in the same Mathlib
+tree as the scheme. Use absolute paths. The checker fetches missing pinned Lean files into
 `formal/.cache/v160-inputs` and checks their hashes before compiling.
 
 ```bash
 set -eo pipefail
-(cd "$SCHEME" && lake build +Scheme.Spec +PolyFun.Control.Monad.Hom +Mathlib.Tactic.IntervalCases)
 export LEAN_PATH="$RUNTIME/stdlib-model/.lake/build/lib/lean"
-for lib in "$SCHEME"/.lake/packages/*/.lake/build/lib/lean "$RUNTIME"/packages/*/.lake/build/lib/lean; do
-  if [[ -d "$lib" && "$lib" != "$RUNTIME/packages/aeneas/.lake/build/lib/lean" ]]; then
+for lib in "$SCHEME"/.lake/packages/*/.lake/build/lib/lean; do
+  if [[ -d "$lib" ]]; then
     LEAN_PATH="$LEAN_PATH:$lib"
   fi
 done
