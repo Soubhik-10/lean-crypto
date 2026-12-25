@@ -20,7 +20,13 @@ def digest(text):
 def bindings(mir):
     """Recognize just the reviewed basic blocks. The loop summaries are trusted."""
     def method(signature):
-        return body(mir, r"fn <impl at [^>]+>::" + re.escape(signature) + r"(?= \{)")
+        # Select a unique definition, even when a trait and an inherent method
+        # would otherwise have the same printed MIR signature.
+        suffix = re.escape(signature) + r"(?= \{)"
+        site, = re.findall(r"^fn <impl at ([^>\n]+)>::" + suffix, mir, re.M)
+        if not site.replace("\\", "/").startswith("crates/shake/src/lib.rs:"):
+            raise ValueError(f"Unexpected SHAKE implementation site: {site}")
+        return body(mir, re.escape(f"fn <impl at {site}>::") + suffix)
 
     def rate(name):
         values = re.findall(r"^const " + name + r"::\{constant#0\}: usize = const (\d+)_usize;$",
