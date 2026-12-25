@@ -105,7 +105,7 @@ impl<P: SlhDsaParams> SigningKey<P> {
 
     /// Sign deterministically in pure mode with at most 255 bytes of context.
     pub fn sign_with_context(&self, message: &[u8], context: &[u8]) -> Result<Signature<P>, Error> {
-        self.sign(message, context, None, None)
+        self.sign(message, context, None)
     }
 
     /// Sign in pure mode using fresh randomness. An RNG failure returns an error.
@@ -125,27 +125,79 @@ impl<P: SlhDsaParams> SigningKey<P> {
         rng: &mut R,
         top_nodes: Option<&[u8]>,
     ) -> Result<Signature<P>, Error> {
-        if context.len() > 255 {
-            return Err(Error::new());
-        }
-        let mut random = Zeroizing::new(Array::<u8, P::N>::default());
-        rng.try_fill_bytes(random.as_mut_slice())
-            .map_err(|_| Error::new())?;
-        self.sign(message, context, Some(random.as_slice()), top_nodes)
+        let mut bytes = Array::<u8, P::SigLen>::default();
+        self.randomized_into(message, context, rng, top_nodes, bytes.as_mut_slice())?;
+        Ok(Signature(bytes))
     }
 
     fn sign(
         &self,
         message: &[u8],
         context: &[u8],
-        randomness: Option<&[u8]>,
         top_nodes: Option<&[u8]>,
     ) -> Result<Signature<P>, Error> {
         let mut bytes = Array::<u8, P::SigLen>::default();
-        if !P::sign(&self.0, message, context, randomness, &mut bytes, top_nodes) {
+        self.sign_into(message, context, None, top_nodes, bytes.as_mut_slice())?;
+        Ok(Signature(bytes))
+    }
+
+    /// Write a deterministic pure SLH-DSA signature into an exact-length buffer.
+    ///
+    /// A context longer than 255 bytes or an incorrect output length leaves
+    /// the output unchanged and returns an error.
+    pub fn sign_with_context_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        self.sign_into(message, context, None, None, output)
+    }
+
+    /// Write a randomized pure SLH-DSA signature into an exact-length buffer.
+    ///
+    /// Invalid context or output length is rejected before reading the RNG.
+    /// Any returned error leaves the output unchanged.
+    pub fn sign_randomized_into<R: rand_core::TryCryptoRng + ?Sized>(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut R,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        self.randomized_into(message, context, rng, None, output)
+    }
+
+    fn randomized_into<R: rand_core::TryCryptoRng + ?Sized>(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut R,
+        top_nodes: Option<&[u8]>,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if context.len() > 255 || output.len() != P::SigLen::USIZE {
             return Err(Error::new());
         }
-        Ok(Signature(bytes))
+        let mut random = Zeroizing::new(Array::<u8, P::N>::default());
+        rng.try_fill_bytes(random.as_mut_slice())
+            .map_err(|_| Error::new())?;
+        self.sign_into(message, context, Some(random.as_slice()), top_nodes, output)
+    }
+
+    fn sign_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        randomness: Option<&[u8]>,
+        top_nodes: Option<&[u8]>,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        if P::sign(&self.0, message, context, randomness, output, top_nodes) {
+            Ok(())
+        } else {
+            Err(Error::new())
+        }
     }
 }
 
@@ -177,7 +229,7 @@ impl<P: SlhDsaParams> fmt::Debug for PreparedSigningKey<'_, P> {
 impl<P: SlhDsaParams> PreparedSigningKey<'_, P> {
     /// Sign deterministically in pure mode with at most 255 bytes of context.
     pub fn sign_with_context(&self, message: &[u8], context: &[u8]) -> Result<Signature<P>, Error> {
-        self.key.sign(message, context, None, Some(self.nodes))
+        self.key.sign(message, context, Some(self.nodes))
     }
 
     /// Sign in pure mode using fresh randomness. An RNG failure returns an error.
@@ -189,6 +241,31 @@ impl<P: SlhDsaParams> PreparedSigningKey<'_, P> {
     ) -> Result<Signature<P>, Error> {
         self.key
             .sign_randomized_inner(message, context, rng, Some(self.nodes))
+    }
+
+    /// Sign into an exact-length buffer using the cached top tree.
+    /// Errors leave the output unchanged.
+    pub fn sign_with_context_into(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        self.key
+            .sign_into(message, context, None, Some(self.nodes), output)
+    }
+
+    /// Sign with fresh randomness using the cached top tree. Invalid lengths
+    /// are rejected before reading the RNG. Errors leave the output unchanged.
+    pub fn sign_randomized_into<R: rand_core::TryCryptoRng + ?Sized>(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut R,
+        output: &mut [u8],
+    ) -> Result<(), Error> {
+        self.key
+            .randomized_into(message, context, rng, Some(self.nodes), output)
     }
 }
 
