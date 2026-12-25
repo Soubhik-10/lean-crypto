@@ -28,7 +28,8 @@ The context is `leanSPHINCS:160-v1`. Its standard profile retains 1,024
 top-tree leaves and permits 130,687 signing requests per seed, including repeats
 and failures. Track requests across all devices. The cached tree uses about
 40 KiB inline, with additional stack needed during construction and signing.
-The root API continues to use the 144-bit configuration.
+The root API continues to use the 144-bit configuration. See the
+[proposed migration policy](MIGRATION.md) for compatibility requirements.
 
 ```sh
 cargo test -p lean-sphincs --release --features v160
