@@ -1,6 +1,6 @@
 module
 
-public import Dsa.Native.Slh
+public import Dsa.SlhWrapper
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256s
@@ -12,5 +12,8 @@ theorem core :
     RustSlh.SlhDsaShake256s.Bounds ∧ Slh.Roundtrip RustSlh.SlhDsaShake256s :=
   ⟨by decide, by unfold SlhParams.Bounds; decide,
     Slh.parameter_roundtrip _ (by unfold SlhParams.Bounds; decide)⟩
+
+theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256s RustSlhApi.SlhDsaShake256s :=
+  SlhWrapper.source ⟨core.2.1, by decide, by decide, by decide⟩ (by decide)
 
 end Dsa.Native.SlhDsaShake256s

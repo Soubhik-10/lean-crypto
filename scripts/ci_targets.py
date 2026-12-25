@@ -29,6 +29,7 @@ FORMAL_ONLY = {
     "scripts/check_lean_library.py", "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
     "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
     "scripts/extract_sphincs.py", "scripts/translate_sphincs.py", "scripts/check_sphincs_source.py",
+    "scripts/dsa_slh_wrapper.py",
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
 }

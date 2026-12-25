@@ -19,7 +19,19 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlHints.increasing_iff, `Dsa.Native.MlHints.parse_iff,
       `Dsa.Native.MlHints.canonical_payload]
   if variants.any (·.startsWith "Slh") then
+    for v in variants.filter (·.startsWith "Slh") do
+      required := Name.str (Name.str `Dsa.Native v) "source" :: required
+    if variants.contains "SlhDsaShake256f" then
+      required := `Dsa.Native.SlhDsaShake256f.all_tree_bits :: required
     required := required ++ [
+      `Dsa.Native.SlhWrapper.domains, `Dsa.Native.SlhWrapper.key_generation,
+      `Dsa.Native.SlhWrapper.raw_keys, `Dsa.Native.SlhWrapper.framing,
+      `Dsa.Native.SlhWrapper.deterministic, `Dsa.Native.SlhWrapper.randomized,
+      `Dsa.Native.SlhWrapper.before_draw, `Dsa.Native.SlhWrapper.draw_failure,
+      `Dsa.Native.SlhWrapper.verification, `Dsa.Native.SlhWrapper.refines, `Dsa.Native.SlhWrapper.outcomes,
+      `Dsa.Native.Slh.Wire.consume, `Dsa.Native.Slh.Wire.packet, `Dsa.Native.Slh.Engine.digest_split,
+      `Dsa.Native.Slh.Engine.layout, `Dsa.Native.Slh.Engine.public_recovery,
+      `Dsa.Native.Slh.Engine.consistent, `Dsa.Native.Slh.Engine.correct,
       `Dsa.Native.SlhLink.step_append, `Dsa.Native.SlhLink.index_word, `Dsa.Native.SlhLink.mask_mod,
       `Dsa.Native.Slh.Address.size, `Dsa.Native.Slh.Address.injective,
       `Dsa.Native.Slh.fors_read_bound, `Dsa.Native.Slh.fors_block,
