@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import tomllib
 
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 from dsa_native_mir import blocks, body, check
@@ -17,7 +18,7 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def bindings(mir):
+def bindings(mir, consumers=""):
     """Recognize just the reviewed basic blocks. The loop summaries are trusted."""
     def method(signature):
         # Select a unique definition, even when a trait and an inherent method
@@ -142,7 +143,101 @@ def finalize (m : Mode) (s : Words) (pos : Nat) : Words × Nat :=
   let t := xorLane s (pos / 8) (suffix <<< UInt64.ofNat (8 * (pos % 8)))
   (xorLane t (rateIn m / 8 - 1) marker, rateIn m)
 
+{consumers}
 end SharedShake.Rust
+"""
+
+
+def consumer_bindings(matrix, ml, slh, v160):
+    """Read scalar calls, accepting only the reviewed 1.97.1 control flow."""
+    def method(mir, signature, expected, *, site=None, order=None):
+        owner = ""
+        if site:
+            namespace, path = site
+            owner = re.escape(namespace) + r"::<impl at [^>\n]+>::"
+        head, = re.findall(r"^fn " + owner + re.escape(signature) + r"(?= \{$)", mir, re.M)
+        if site and f"<impl at {path}:" not in head.replace("\\", "/"):
+            raise ValueError(f"Unexpected consumer method site: {head}")
+        code = blocks(body(mir, re.escape(head) + r"(?= \{)"))
+        # Leave the matrix arguments to Lean. Check the whole CFG including
+        # refill back edges, cleanup, and any other uses of the same reader.
+        shape = re.sub(r"_12 = \[copy _[23], copy _[23]\];", order, code) if order else code
+        if digest(shape) != expected:
+            raise ValueError(f"Review SHAKE consumer {signature}:\n{code}")
+        return code
+
+    def mode(code):
+        rate, = set(re.findall(r"Shake(?:Reader)?(?:::)?<(\d+)>", code))
+        return {"168": ".shake128", "136": ".shake256"}[rate]
+
+    poly = ("polynomial", "crates/ml-dsa/src/native/polynomial.rs")
+    uniform = method(matrix, "uniform(_1: &[u8; 32], _2: u8, _3: u8) -> polynomial::Poly",
+                     "2bd176c71e5ff93b13eb5d292e92578f7460b185889de79f7e2b2d330a2b1bd1",
+                     site=poly, order="_12 = [copy _3, copy _2];")
+    (a, b), = re.findall(r"_12 = \[copy _([23]), copy _([23])\];", uniform)
+    indices = {"2": "row", "3": "col"}
+    block128, = re.findall(r"_16 = \[const 0_u8; (\d+)\];", uniform)
+    # On the checked little-endian target, u16::to_le_bytes lowers to a
+    # transmute. The seed update precedes the two-byte nonce update.
+    seeded = method(ml, "seeded_xof(_1: &[u8; 64], _2: u16) -> lean_shake::ShakeReader<136>",
+                    "29e66aa82886153cfe18c199149eb3bd8163e552eff6d1fd00a53477391a6f00")
+    eta = method(ml, "sample_eta(_1: &[u8; 64], _2: u16, _3: i32) -> Poly",
+                 "6258ef1b80f0765c2e8007ad952757f36c9322e56569a73619c282882fa4c1f2", site=poly)
+    block256, = re.findall(r"_7 = \[const 0_u8; (\d+)\];", eta)
+
+    # start and finish are inlined here. Each body copies self.0, chains
+    # the 32-byte address, chains the supplied slices, then emits N bytes.
+    hashes = ("algorithm::hash", "crates/slh-dsa/src/algorithm/hash.rs")
+    new = method(slh, "new(_1: &[u8]) -> Hashes<N>",
+                 "af2b97069cb3f7916bbdac7d3591d17de825838ab4236022e51d0b754c72ff42", site=hashes)
+    node = method(slh, "node(_1: &Hashes<N>, _2: Address, _3: &[u8]) -> [u8; N]",
+                  "3995a3dd8c15eabbf9dd8d8fe376351d80f99025dec241290f35fff289f2aff8", site=hashes)
+    parent = method(slh, "parent(_1: &Hashes<N>, _2: Address, _3: &[u8], _4: &[u8]) -> [u8; N]",
+                    "a399158e1fcf84bb255013f12676569c4f4111edb5b37cc59a2aaf0e94a5768a", site=hashes)
+    # Follow the chain receiver, not the textual ordering of basic blocks.
+    def argument(code, receiver, args):
+        index, = re.findall(r"::chain::<&\[u8\]>\(move _" + receiver + r", move _(\d+)\)", code)
+        return args[int(index) - 3]
+
+    children = [argument(parent, i, ["left", "right"]) for i in ("7", "6")]
+
+    # The v160 module reuses ../hash.rs with its own parameters. Distinguish
+    # the 144-bit instance and require the two inlined reads on one reader.
+    context = ("v160::hash", "crates/sphincs/src/v160/../hash.rs")
+    method(v160, "new(_1: &FixedBytes<40>) -> v160::hash::HashContext",
+           "466389e9edb5208889ea048bbaf78fc467eed14b8917fe291a0a84572ad05d3f", site=context)
+    domain = method(v160, "set_domain(_1: &mut v160::hash::HashContext, _2: u32, _3: u32) -> ()",
+                    "ffcfdee27d3780d6da9a6f7ad09aef05d89f0b2f1d2e9ae3a1ac16521f7f15b2", site=context)
+    reader = method(v160, "secrets(_1: &v160::hash::HashContext, _2: &FixedBytes<32>) -> v160::hash::SecretReader",
+                    "4be68adac6c8b436bc9ba56878af41a8d245d977d334a2c7a243a827e35b6bb0", site=context)
+    key = method(v160, "v160::signing::expand_key(_1: &FixedBytes<32>) -> (FixedBytes<20>, FixedBytes<32>)",
+                 "c21857d9448bbae96cf779a34c811453b4f84c3f612df3d355460bd435a02111")
+    tag, = re.findall(r'^const v160::params::SEED_TAG: &\[u8; 11\] = const b"([a-zA-Z]{11})";$', v160, re.M)
+    height, = re.findall(r"\(\*_6\) = const (\d+)_u8;", key)
+    end, = re.findall(r"\(\*_23\)\[(\d+) of 20\]", key)
+    kind, = re.findall(r"::set_domain\(move _10, const (\d+)_u32, const 0_u32\)", key)
+    offset, = re.findall(r"\[(\d+) of 30\] = copy _2 as u8", domain)
+    size, = re.findall(r"from \(copy _18, const (\d+)_usize\)", reader)
+    pk, prf = re.findall(r"_\d+ = \[const 0_u8; (\d+)\];", key)
+    return f"""
+def matrixMode : Mode := {mode(uniform)}
+def matrixSuffix (row col : UInt8) : Bytes := [{indices[a]}, {indices[b]}]
+def matrixBlock : Nat := {block128}
+def etaMode : Mode := {mode(seeded + eta)}
+def etaSuffix (nonce : UInt16) : Bytes := [nonce.toUInt8, (nonce >>> 8).toUInt8]
+def etaBlock : Nat := {block256}
+
+def slhMode : Mode := {mode(new + node + parent)}
+def nodeInputs (address value : Bytes) := [address, {argument(node, "5", ["value"])}]
+def parentInputs (address left right : Bytes) := [address, {", ".join(children)}]
+
+def secretMode : Mode := {mode(reader + key)}
+def secretPrefix : Bytes :=
+  let zeros : Bytes := List.replicate 82 0
+  let pk := (({list(tag.encode())} ++ zeros).take {end}) ++ [{height}]
+  let addr := ((pk ++ zeros).take {offset}) ++ [{kind}]
+  (addr ++ zeros).take {size}
+def secretWidths : Nat × Nat := ({pk}, {prf})
 """
 
 
@@ -154,6 +249,15 @@ def snapshot():
              *(FORMAL / f"LeanCrypto/{name}.lean" for name in ("Audit", "Bytes", "Hash", "Shake")),
              Path(__file__).resolve(), ROOT / "scripts/check_lean_library.py",
              ROOT / "scripts/dsa_native_mir.py", ROOT / "scripts/prepare_batching.py"]
+    for crate in ("ml-dsa", "slh-dsa", "sphincs"):
+        root = ROOT / "crates" / crate
+        manifest = root / "Cargo.toml"
+        config = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        dep = config["dependencies"]["lean-shake"]
+        if (dep.get("path") != "../shake" or dep.get("package", "lean-shake") != "lean-shake"
+                or config["features"]["shared-shake"] != ["dep:lean-shake"]):
+            raise ValueError(f"Review shared-shake dependency in {manifest}")
+        files.extend([manifest, *sorted((root / "src").rglob("*.rs"))])
     hashes = {}
     for path in files:
         if path.suffix == ".lean":
@@ -175,10 +279,29 @@ def main():
 
     logs = FORMAL / ".cache/library-evidence" / f"shake-{time.time_ns()}"
     (logs / "SharedShake").mkdir(parents=True)
-    mir = logs / "shake.mir"
-    subprocess.run(["cargo", "+1.97.1", "rustc", "--release", "--locked", "--lib",
-                    "-p", "lean-shake", "--", f"--emit=mir={mir}"], cwd=ROOT, check=True)
-    source = mir.read_text(encoding="utf-8")
+    rustc = subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True)
+    target, = re.findall(r"^host: (\S+)$", rustc, re.M)
+    if not target.startswith("x86_64-"):
+        raise ValueError("The reviewed scalar consumer MIR requires an x86-64 host")
+
+    def emit(crate, features=(), *, scalar=False):
+        dest = logs / ("matrix.mir" if scalar else f"{crate}.mir")
+        args = ["--features", ",".join(features)] if features else []
+        # SSE2 builds omit Poly::uniform outside cfg(test). Do not infer a
+        # production dispatch to this scalar path from its availability here.
+        flags = ["--cfg", "test"] if scalar else []
+        subprocess.run(["cargo", "+1.97.1", "rustc", "--release", "--locked", "--lib",
+                        "-p", "lean-" + crate, "--target", target, *args,
+                        "--", *flags, f"--emit=mir={dest}"], cwd=ROOT, check=True)
+        return dest.read_text(encoding="utf-8")
+
+    source = emit("shake")
+    shared = ["shared-shake"]
+    matrix = emit("ml-dsa", shared, scalar=True)
+    ml = emit("ml-dsa", shared)
+    slh = emit("slh-dsa", shared)
+    v160 = emit("sphincs", [*shared, "v160"])
+    consumers = consumer_bindings(matrix, ml, slh, v160)
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")]))
     generated = logs / "SharedShake/Rust.lean"
     proof = FORMAL / "SharedShake/Contracts.lean"
@@ -196,7 +319,7 @@ def main():
         ("Rate", rate, rate.replace("168", "136")),
         ("Suffix", "_2 = Shl(const 31_u64", "_2 = Shl(const 1_u64"),
     ]:
-        generated.write_text(bindings(mutate(source, site, replacement)), encoding="utf-8")
+        generated.write_text(bindings(mutate(source, site, replacement), consumers), encoding="utf-8")
         compile_module(generated, logs)
         reject(proof, "is false", logs / f"negative{name}.log", FORMAL, env)
     controls = [
@@ -213,18 +336,26 @@ def main():
         else:
             raise ValueError(f"Accepted changed {name}")
 
-    generated.write_text(bindings(source), encoding="utf-8")
+    # Let Lean catch reordered update bytes independently of the CFG pin.
+    swapped = mutate(matrix, "_12 = [copy _3, copy _2];", "_12 = [copy _2, copy _3];")
+    generated.write_text(bindings(source, consumer_bindings(swapped, ml, slh, v160)), encoding="utf-8")
+    compile_module(generated, logs)
+    reject(proof, "Rust.matrixSuffix row col = [col, row]", logs / "negativeMatrixOrder.log", FORMAL, env)
+
+    generated.write_text(bindings(source, consumers), encoding="utf-8")
     compile_module(generated, logs)
     compile_module(proof, FORMAL)
     subprocess.run([*command, "--run", audit], cwd=FORMAL, env=env, check=True)
     audit_controls(audit.read_text(encoding="utf-8"), "SharedShake", logs, FORMAL, env)
     if before != snapshot():
         raise RuntimeError("SHAKE inputs changed during checking")
-    rustc = subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True)
     evidence = {"lean": lean, "rustc": rustc, "sources": before, "mir": digest(source),
                 "bindings": digest(generated.read_text(encoding="utf-8")),
-                "scope": "lean-shake release MIR, trusted loop summaries and permutation",
-                "rejected": ["rate", "suffix", "missing contract", "injected assumption", *[c[0] for c in controls]]}
+                "consumers": {name: digest(mir) for name, mir in [
+                    ("matrix", matrix), ("ml-dsa", ml), ("slh-dsa", slh), ("sphincs", v160)]},
+                "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, trusted loops and permutation",
+                "rejected": ["rate", "suffix", "matrix input order", "missing contract",
+                             "injected assumption", *[c[0] for c in controls]]}
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
 

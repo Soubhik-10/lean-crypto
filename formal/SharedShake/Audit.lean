@@ -8,7 +8,8 @@ private def audit : CoreM Unit := do
     `SharedShake.loadLE_byte, `SharedShake.xor_byte, `SharedShake.xor_word, `SharedShake.pack_roundtrip,
     `SharedShake.packed_squeeze, `SharedShake.finalize_eq, `SharedShake.ready_pending,
     `SharedShake.absorb_eq, `SharedShake.absorb_parts, `SharedShake.read_eq, `SharedShake.stream,
-    `SharedShake.ml_refills, `SharedShake.slh_node, `SharedShake.v160_secrets,
+    `SharedShake.refill_eq, `SharedShake.matrix_order, `SharedShake.ml_refills,
+    `SharedShake.slh_node, `SharedShake.slh_parent, `SharedShake.v160_prefix, `SharedShake.v160_secrets,
     `LeanCrypto.Shake.cursor, `LeanCrypto.Shake.finish_eq, `LeanCrypto.Shake.read_append,
     `Batching.KeccakModel.project_permute]
   let count ← LeanCrypto.audit [`SharedShake, `LeanCrypto.Shake, `Batching.KeccakModel] required

@@ -264,34 +264,81 @@ theorem stream (seed : Bytes) (parts : List Bytes) (a b : Nat) :
   rw [read_bytes]
   exact ⟨by simpa [output] using first, second, last⟩
 
-/-- The matrix reader appends column then row; eta sampling appends the
-    nonce low byte first. Both consume one whole rate block per refill. -/
-theorem ml_refills (rho : Vector UInt8 32) (col row : UInt8) (seed : Vector UInt8 64)
+/-- Advance the same reader once per completed sampling-loop iteration. -/
+def afterRefills (r : Absorber) (size : Nat) : Nat → Absorber
+  | 0 => r
+  | k+1 => (read m π (afterRefills r size k) size).2
+
+theorem refill_eq (input suffix : Bytes) (size k : Nat) :
+    let r := start m π input [suffix]
+    (read m π (afterRefills m π r size k) size).1 =
+      (Xof.read (output m π) ⟨input ++ suffix, size * k⟩ size).1 := by
+  let state := finish m π (update m π initial (input ++ suffix))
+  have pos : AtOffset m π state (size * k)
+      (afterRefills m π (start m π input [suffix]) size k) := by
+    induction k with
+    | zero => simpa [state, afterRefills, read] using (stream m π input [suffix] 0 0).2.2
+    | succ k ih =>
+      rw [Nat.mul_succ, afterRefills]
+      exact (read_eq m π _ _ _ ih size).2
+  dsimp only
+  rw [read_bytes]
+  exact (read_eq m π _ _ _ pos size).1
+
+theorem matrix_order (row col : UInt8) : Rust.matrixSuffix row col = [col, row] := by rfl
+
+/-- Each scalar ML call reads the next rate block. The row and column
+arguments have the opposite order in the matrix update. -/
+theorem ml_refills (rho : Vector UInt8 32) (row col : UInt8) (seed : Vector UInt8 64)
     (nonce : UInt16) (k : Nat) :
     let refillAt := fun mode input suffix size =>
       let r := start mode π input [suffix]
-      (read mode π (read mode π r (size * k)).2 size).1 =
-        (Xof.read (output mode π) ⟨input ++ suffix, size * k⟩ size).1
-    refillAt .shake128 rho.toList [col, row] 168 ∧
-    refillAt .shake256 seed.toList [nonce.toUInt8, (nonce >>> 8).toUInt8] 136 := by
+      (read mode π (afterRefills mode π r size k) size).1
+    refillAt Rust.matrixMode rho.toList (Rust.matrixSuffix row col) Rust.matrixBlock =
+      (Xof.read (output .shake128 π) ⟨rho.toList ++ [col, row], 168 * k⟩ 168).1 ∧
+    refillAt Rust.etaMode seed.toList (Rust.etaSuffix nonce) Rust.etaBlock =
+      (Xof.read (output .shake256 π)
+        ⟨seed.toList ++ [nonce.toUInt8, (nonce >>> 8).toUInt8], 136 * k⟩ 136).1 := by
   constructor
-  · simpa using (stream .shake128 π rho.toList [[col, row]] (168 * k) 168).2.1
-  · simpa using (stream .shake256 π seed.toList
-      [[nonce.toUInt8, (nonce >>> 8).toUInt8]] (136 * k) 136).2.1
+  · simpa [Rust.matrixMode, matrix_order, Rust.matrixBlock] using
+      refill_eq .shake128 π rho.toList [col, row] 168 k
+  · simpa [Rust.etaMode, Rust.etaSuffix, Rust.etaBlock] using
+      refill_eq .shake256 π seed.toList [nonce.toUInt8, (nonce >>> 8).toUInt8] 136 k
 
-/-- Each SLH node continues a clone of the public-seed state. -/
+/-- Each scalar SLH node or parent continues a clone of the public-seed state. -/
 theorem slh_node {n : Nat} (seed : Vector UInt8 n) (addr : Vector UInt8 32) (value : Bytes) :
-    (read .shake256 π (start .shake256 π seed.toList [addr.toList, value]) n).1 =
+    let args := Rust.nodeInputs addr.toList value
+    (read Rust.slhMode π (start Rust.slhMode π seed.toList args) n).1 =
       output .shake256 π (seed.toList ++ addr.toList ++ value) n := by
-  simpa using (stream .shake256 π seed.toList [addr.toList, value] n 0).1
+  simpa [Rust.slhMode, Rust.nodeInputs] using
+    (stream .shake256 π seed.toList [addr.toList, value] n 0).1
 
-theorem v160_secrets (prefix_bytes : Bytes) (seed : Vector UInt8 32) :
-    let r := start .shake256 π prefix_bytes [seed.toList]
-    let pk := read .shake256 π r 20
-    pk.1 ++ (read .shake256 π pk.2 32).1 = output .shake256 π (prefix_bytes ++ seed.toList) 52 := by
-  dsimp only
-  have h := stream .shake256 π prefix_bytes [seed.toList] 20 32
+theorem slh_parent {n : Nat} (seed : Vector UInt8 n) (addr : Vector UInt8 32)
+    (left right : Bytes) :
+    let args := Rust.parentInputs addr.toList left right
+    (read Rust.slhMode π (start Rust.slhMode π seed.toList args) n).1 =
+      output .shake256 π (seed.toList ++ addr.toList ++ left ++ right) n := by
+  simpa [Rust.slhMode, Rust.parentInputs] using
+    (stream .shake256 π seed.toList [addr.toList, left, right] n 0).1
+
+/-- The 20-byte public seed field carries the tag and kept height. The
+22-byte compressed address selects domain 9 with all remaining fields zero. -/
+def keyPrefix : Bytes :=
+  "leanSPHINCS".toList.map (fun c => c.toNat.toUInt8) ++
+    List.replicate 8 0 ++ [10] ++ List.replicate 9 0 ++ [9] ++ List.replicate 12 0
+
+theorem v160_prefix : Rust.secretPrefix = keyPrefix ∧ keyPrefix.length = 42 ∧
+    Rust.secretWidths = (20, 32) := by decide
+
+theorem v160_secrets (seed : Vector UInt8 32) :
+    let r := start Rust.secretMode π Rust.secretPrefix [seed.toList]
+    let pk := read Rust.secretMode π r Rust.secretWidths.1
+    let prf := read Rust.secretMode π pk.2 Rust.secretWidths.2
+    pk.1 = output .shake256 π (keyPrefix ++ seed.toList) 20 ∧
+    pk.1 ++ prf.1 = output .shake256 π (keyPrefix ++ seed.toList) 52 := by
+  simp only [Rust.secretMode, v160_prefix.1, v160_prefix.2.2]
+  have h := stream .shake256 π keyPrefix [seed.toList] 20 32
   rw [h.2.1, h.1]
-  simpa [Xof.finalize, Xof.read] using seed_expansion π (prefix_bytes ++ seed.toList)
+  exact ⟨by simp, by simpa [Xof.finalize, Xof.read] using seed_expansion π (keyPrefix ++ seed.toList)⟩
 
 end SharedShake
