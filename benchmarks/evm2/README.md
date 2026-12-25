@@ -47,8 +47,8 @@ keeps its own CPU-selected backend. Isolated Keccak lengths are
 The 72-byte row is a generic Keccak control, not a SHAKE256 benchmark.
 Reference batched-hash timings are normalized per input and measure throughput.
 
-evm2 is pinned to `e681662b6d9ec59edafd112f7c8d64f49f1e6dd1`; Alloy core
-to `70a63bd609da78dcf03e593ae772fec883ce7768`. Recovery calls the actual
+evm2 is pinned to `e681662b6d9ec59edafd112f7c8d64f49f1e6dd1`.
+The lockfile selects `alloy-primitives` 1.7.3 from crates.io. Recovery calls the actual
 provider, including compact signature parsing, recovery, serialization and
 address hashing. It excludes EVM dispatch and transaction gas. The harness's
 manifest and lockfile are isolated from the library workspace.
