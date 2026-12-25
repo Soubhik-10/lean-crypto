@@ -508,3 +508,25 @@ mod tests {
         }
     }
 }
+
+#[test]
+#[ignore = "exercises all 16,384 mask attempts, run in release mode"]
+fn exhaustion_preserves_output() {
+    let key = SigningKey::<super::MlDsa44>::from_seed(&[7; 32]);
+    let mut output = [0x5a; 2420];
+    // A zero response bound rejects every candidate in the real nonce loop.
+    let reject = Params {
+        beta: ML44.gamma1,
+        ..ML44
+    };
+    let result = key.secret.sign::<95_232>(
+        reject,
+        &key.public.key,
+        &[0x11; 32],
+        &[],
+        &[0; 32],
+        &mut output,
+    );
+    assert!(result.is_err());
+    assert_eq!(output, [0x5a; 2420]);
+}

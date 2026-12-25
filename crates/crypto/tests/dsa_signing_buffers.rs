@@ -56,12 +56,26 @@ macro_rules! signing_buffers {
                 key.sign_randomized_into(message, &[0; 256], &mut failing_rng, &mut output[..$len])
                     .is_err()
             );
+            assert!(key.sign_with_context(message, &[0; 256]).is_err());
+            assert!(
+                key.sign_with_context_into(message, &[0; 256], &mut output[..$len])
+                    .is_err()
+            );
+            assert!(
+                key.sign_randomized(message, &[0; 256], &mut failing_rng)
+                    .is_err()
+            );
             assert_eq!(failing_rng.0, 0);
             assert!(
                 key.sign_randomized_into(message, &context, &mut failing_rng, &mut output[..$len])
                     .is_err()
             );
             assert_eq!(failing_rng.0, 1);
+            assert!(
+                key.sign_randomized(message, &context, &mut failing_rng)
+                    .is_err()
+            );
+            assert_eq!(failing_rng.0, 2);
             assert!(output.iter().all(|&byte| byte == 0x42));
 
             let owned = key.sign_with_context(message, &context).unwrap();
