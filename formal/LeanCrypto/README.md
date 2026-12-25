@@ -41,6 +41,22 @@ Rust binding, algorithm correctness, unforgeability or constant-time execution.
 The [144-bit certificate](../Current/README.md) applies only to the source and
 parameters it records.
 
+[SHA-384 and SHA-512](../Adapters/Sha2.lean) model byte-aligned messages
+under [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf),
+sections 5 and 6. The initial words are checked by integer bounds on the
+specified square roots. For bit lengths below 2^128, padding uses the minimum
+number of zeros and encodes the exact bit count in big-endian order. Tails
+through 111 bytes require one final block and longer tails require two.
+The model proves 16-word block parsing, ordered output of six or eight words,
+and equivalence between arbitrary updates and a single fold of padded blocks.
+
+The P-384 and P-521 input lemma covers the digest or an exact-width prehash
+before scalar reduction. Both fit without truncation or shifting. Compression
+is a parameter. The schedule, rounds, feed-forward, Rust correspondence,
+compiler and hardware behavior, and timing remain outside this proof. HMAC
+and deterministic nonce generation separately require correct keyed hashing,
+key handling, state transitions and candidate selection.
+
 ## Add and check a scheme
 
 1. Put parameters and the adapter in `formal/Adapters/<Name>.lean` under
@@ -66,7 +82,7 @@ parameters it records.
    The [144-bit runner](../../scripts/check_sphincs_source.py) shows how to bind
    proof inputs, generated bodies and evidence to the same run.
 
-From the repository root, run the standalone proofs and all four negative controls.
+From the repository root, run the standalone proofs and all negative controls.
 
 ```sh
 python3 -I scripts/check_lean_library.py
