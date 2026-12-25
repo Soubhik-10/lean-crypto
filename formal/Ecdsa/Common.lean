@@ -7,14 +7,6 @@ def valid (n x : Nat) : Prop := x ≠ 0 ∧ x < n
 def raw (w n len r s : Nat) : Prop :=
   len = 2 * w ∧ valid n r ∧ valid n s
 
--- The external ASN.1 reader supplies two canonical, unsigned, fully consumed integers.
-def der (w n rlen slen r s : Nat) (canonical : Prop) : Prop :=
-  canonical ∧ rlen ≤ w ∧ slen ≤ w ∧ raw w n (2 * w) r s
-
-theorem der_accept (w n a b r s : Nat) (ok : Prop) :
-    der w n a b r s ok ↔ ok ∧ a ≤ w ∧ b ≤ w ∧ 0 < r ∧ r < n ∧ 0 < s ∧ s < n := by
-  simp [der, raw, valid, Nat.pos_iff_ne_zero, and_assoc]
-
 theorem both_s {w n r s : Nat} (hr : valid n r) (hs : valid n s) :
     raw w n (2 * w) r s ∧ raw w n (2 * w) r (n - s) := by
   unfold raw valid at *
@@ -52,6 +44,80 @@ theorem codec (w x : Nat) (h : x < 256 ^ w) :
     simp only [encode, List.length_append, List.length_cons, List.length_nil, len,
       List.foldl_append, val, List.foldl_cons, List.foldl_nil]
     exact ⟨trivial, by omega⟩
+
+-- After decoding DER, place each unsigned magnitude at the right edge of
+-- its own fixed-width field. The external reader reports malformed input
+-- (including trailing data) as none.
+def padMagnitude (w : Nat) (xs : List Nat) := List.replicate (w - xs.length) 0 ++ xs
+
+def der (w n : Nat) (input : Option (List Nat × List Nat)) : Option (List Nat) := do
+  let (r,s) ← input
+  if w < r.length ∨ w < s.length then none else
+    let bytes := padMagnitude w r ++ padMagnitude w s
+    let x := decode (bytes.take w)
+    let y := decode (bytes.drop w)
+    if x = 0 ∨ n ≤ x ∨ y = 0 ∨ n ≤ y then none else some bytes
+
+private theorem left_pad (w : Nat) (xs : List Nat) (h : xs.length ≤ w) :
+    (padMagnitude w xs).length = w ∧ decode (padMagnitude w xs) = decode xs := by
+  constructor
+  · simp [padMagnitude, Nat.sub_add_cancel h]
+  · unfold padMagnitude
+    generalize w - xs.length = k
+    induction k with
+    | zero => simp
+    | succ k ih =>
+      rw [List.replicate_succ, List.cons_append]
+      exact ih
+
+theorem der_accept (w n : Nat) (r s bytes : List Nat) :
+    der w n (some (r,s)) = some bytes ↔
+      r.length ≤ w ∧ s.length ≤ w ∧ valid n (decode r) ∧ valid n (decode s) ∧
+      padMagnitude w r ++ padMagnitude w s = bytes := by
+  by_cases hr : r.length ≤ w
+  · by_cases hs : s.length ≤ w
+    · obtain ⟨len, x⟩ := left_pad w r hr
+      have y := (left_pad w s hs).2
+      have take := List.take_left (l₁ := padMagnitude w r) (l₂ := padMagnitude w s)
+      have drop := List.drop_left (l₁ := padMagnitude w r) (l₂ := padMagnitude w s)
+      rw [len] at take drop
+      simp [der, hr, hs, Nat.not_lt.mpr hr, Nat.not_lt.mpr hs, take, drop, x, y,
+        valid, not_or, and_assoc]
+    · simp [der, hs, Nat.lt_of_not_ge hs]
+  · simp [der, hr, Nat.lt_of_not_ge hr]
+
+private theorem restore (xs : List Nat) :
+    padMagnitude xs.length (xs.dropWhile (· == 0)) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases empty : x = 0
+    · subst x
+      have bound := (List.dropWhile_sublist (l := xs) (· == 0)).length_le
+      unfold padMagnitude at *
+      simp only [List.dropWhile_cons, BEq.rfl, ↓reduceIte, List.length_cons]
+      rw [show xs.length + 1 - (xs.dropWhile (· == 0)).length =
+        xs.length - (xs.dropWhile (· == 0)).length + 1 by omega,
+        List.replicate_succ, List.cons_append, ih]
+    · simp [padMagnitude, empty]
+
+/-- The DER library strips leading zeroes from nonzero unsigned magnitudes.
+    Reconstruct the original fixed-width encoding, including all leading zeroes. -/
+theorem der_roundtrip (w n : Nat) (r s : List Nat) (hr : r.length = w) (hs : s.length = w)
+    (vr : valid n (decode r)) (vs : valid n (decode s)) :
+    der w n (some (r.dropWhile (· == 0), s.dropWhile (· == 0))) = some (r ++ s) := by
+  have part (xs : List Nat) (len : xs.length = w) :
+      let mag := xs.dropWhile (· == 0)
+      mag.length ≤ w ∧ decode mag = decode xs ∧ padMagnitude w mag = xs := by
+    have restored := restore xs
+    rw [len] at restored
+    have h := (List.dropWhile_sublist (l := xs) (· == 0)).length_le
+    rw [len] at h
+    exact ⟨h,(left_pad _ _ h).2.symm.trans (congrArg decode restored),restored⟩
+  obtain ⟨a,b,c⟩ := part r hr
+  obtain ⟨d,e,f⟩ := part s hs
+  rw [der_accept]
+  exact ⟨a,d,b.symm ▸ vr,e.symm ▸ vs,by rw [c,f]⟩
 
 theorem carry (x y c : Nat) (hx : x < 2^64) (hy : y < 2^64) (hc : c ≤ 1) :
     let t := x + y + c

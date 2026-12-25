@@ -4,7 +4,7 @@ open Lean
 
 private def audit : CoreM Unit := do
   let required : List Name := [
-    `Ecdsa.der_accept, `Ecdsa.both_s, `Ecdsa.sec1_reject, `Ecdsa.codec,
+    `Ecdsa.der_accept, `Ecdsa.der_roundtrip, `Ecdsa.both_s, `Ecdsa.sec1_reject, `Ecdsa.codec,
     `Ecdsa.carry, `Ecdsa.borrow, `Ecdsa.mac, `Ecdsa.once, `Ecdsa.finish_correct,
     `Ecdsa.redc, `Ecdsa.square_correct, `Ecdsa.signature_x, `Ecdsa.key_valid,
     `Ecdsa.sign_errors, `Ecdsa.retry, `Ecdsa.accept, `Ecdsa.roundtrip,

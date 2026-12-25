@@ -33,6 +33,36 @@ def calls(source):
     # Group the duplicate names by their receiver. Parse only the reviewed macro.
     macro = source.split("macro_rules! curve_api {", 1)[1]
     methods = re.findall(r"^( +)(?:pub )?fn (\w+)[^{]*\{(.*?)^\1\}", macro, re.S | re.M)
+    # The ASN.1 reader is external. Match the complete wrapper through the
+    # two right-aligned copies and the subsequent raw scalar checks.
+    for method, expected in {
+        "from_der": """
+            let decode = || -> Result<_, der::Error> {
+                let mut reader = SliceReader::new(bytes)?;
+                let (r, s) = reader.sequence(|reader| {
+                    Ok::<_, der::Error>(( reader.decode::<UintRef<'_>>()?, reader.decode::<UintRef<'_>>()?, ))
+                })?;
+                reader.finish()?;
+                Ok((r.as_bytes(), s.as_bytes()))
+            };
+            let (r, s) = decode().map_err(|_| Error::new())?;
+            if r.len() > SECRET_KEY_BYTES || s.len() > SECRET_KEY_BYTES { return Err(Error::new()); }
+            let mut raw = [0; SIGNATURE_BYTES];
+            raw[SECRET_KEY_BYTES - r.len()..SECRET_KEY_BYTES].copy_from_slice(r);
+            raw[SIGNATURE_BYTES - s.len()..].copy_from_slice(s);
+            Self::from_slice(&raw)
+        """,
+        "from_slice": """
+            let bytes: [u8; SIGNATURE_BYTES] = bytes.try_into().map_err(|_| Error::new())?;
+            let r = Uint::from_be_bytes(&bytes[..SECRET_KEY_BYTES]);
+            let s = Uint::from_be_bytes(&bytes[SECRET_KEY_BYTES..]);
+            if !api::valid_scalar(&r, &CURVE) || !api::valid_scalar(&s, &CURVE) { return Err(Error::new()); }
+            Ok(Self(bytes))
+        """,
+        "to_der": "api::DerSignature::new(&self.0[..SECRET_KEY_BYTES], &self.0[SECRET_KEY_BYTES..])",
+    }.items():
+        if sum(n == method and b.split() == expected.split() for _, n, b in methods) != 1:
+            raise ValueError("unexpected signature wrapper: " + method)
     routes = []
     for name, token in (("sign", "key.try_sign_with_rng(rng, message)"),
                         ("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))"),
@@ -106,7 +136,7 @@ def translate(src):
                "let nonce = next_nonce();", "let (x, _) = affine.ok_or_else(Error::new)?;",
                "!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)",
                "mul_add_public(u, point, v, curve)", "has_signature_x(r, curve)",
-               "if bytes.len() != SECRET_KEY_BYTES", "reader.finish()?", "Self::from_slice(&raw)", "1 + 2 * curve.bytes", "prefix @ (2 | 3)"]),
+               "if bytes.len() != SECRET_KEY_BYTES", "1 + 2 * curve.bytes", "prefix @ (2 | 3)"]),
         (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
                  "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
                  "same_x & same_y", "same_x & !same_y", "if self.z == Uint::ZERO", "r.add_with_carry(curve.order.modulus)",
@@ -169,6 +199,7 @@ def main():
          "f.add(four_beta, twice_beta)", "Jacobian"),
         ("constant", "constants/p384.rs", "AA87CA22", "AA87CA23", "P384"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
+        ("magnitude", "api.rs", "s.len()..].copy_from_slice(s)", "s.len()..].copy_from_slice(r)", None),
         ("wrapper", "api.rs", "key.try_sign_with_rng(rng, message)",
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
     ]
