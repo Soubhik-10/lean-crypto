@@ -23,10 +23,21 @@ cancellation of nonzero Z squared.
 | Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | Hash and RFC 6979 behavior, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
 | Wire | [Common](Common.lean) checks big-endian round trips, raw bounds, DER component widths and SEC1 rejection conditions. | The DER reader supplies canonical, fully consumed unsigned integers. On-curve validation, decompression and the Rust byte loops are trusted. Acceptance of high s here concerns parsing. |
 | Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | The accumulator models whole integers. Array indexing, exact correspondence of each limb loop and the public inversion digits remain obligations. The inverse theorem requires the nonzero input's Fermat identity. |
-| Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, Jacobian formulas, affine conversion, scalar inverses and the public double-scalar schedule are assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
+| Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, field arithmetic, scalar inverses and the public double-scalar schedule are assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
+
+[Jacobian](Jacobian.lean) checks the straight-line Rust coordinate operations
+for both curves. The checker translates each add, subtract, multiply and square
+in `double` and `add_distinct` to Lean. For arbitrary projective scales, the
+output satisfies the affine group formulas under the tangent or chord slope
+relation. The calculation includes zero-scale doubling, zero y, equality
+flags, affine recovery and cancellation of Z squared given inverses. These
+algebraic identities assume the field representation implements the ring
+operations. The proofs do not establish prime-field construction, inversion
+for every nonzero input or the Rust limb loops.
 
 Controls bypass the outer pins and alter a generator coordinate, drop the
-carry propagation word or change the signing call. The checker also requires
+carry propagation word, change the signing call or replace eight times beta
+with six times beta in the doubling calculation. The checker also requires
 rejection of an undeclared assumption and a missing theorem. The result does
 not establish full Rust refinement, compiler behavior, constant time, memory
 safety or secret erasure.

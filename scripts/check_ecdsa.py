@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the ECDSA source contracts with the pinned Lean toolchain."""
+import ast
 import hashlib
 import json
 import os
@@ -59,6 +60,41 @@ def calls(source):
     return routes
 
 
+def point_formulas(point):
+    """Translate the straight-line coordinates before exceptional selection."""
+    result = ["variable {F : Type} [Lean.Grind.CommRing F]"]
+    for method, inputs, output, stop in [
+        ("double", "X Y Z", "x, y, z", "let result = Self { x, y, z };"),
+        ("add_distinct", "X Y Z U V W", "x, y, z, h, r",
+         "(Self { x, y, z }, h.ct_eq(&Uint::ZERO), r.ct_eq(&Uint::ZERO))"),
+    ]:
+        source = one(r"fn " + method + r"\([^{]+\{\s*let f = &curve\.field;\s*(.*?)\s*" +
+                     re.escape(stop), point)
+        args = dict(zip(("self.x", "self.y", "self.z", "other.x", "other.y", "other.z"), inputs.split()))
+
+        def term(node):
+            if isinstance(node, (ast.Name, ast.Attribute)):
+                return args[ast.unparse(node)]
+            if not isinstance(node, ast.Call) or node.keywords:
+                raise ValueError("unsupported point operation")
+            op = ast.unparse(node.func)
+            if op == "f.square":
+                a, = node.args
+                return f"({term(a)} ^ 2)"
+            a, b = node.args
+            symbol = {"f.mul": "*", "f.add": "+", "f.sub": "-"}[op]
+            return f"({term(a)} {symbol} {term(b)})"
+
+        result.append(f"def {method} ({inputs} : F) :=")
+        for line in source.splitlines():
+            name, expr = one(r"^\s*let (\w+) = (.*);$", line)
+            value = term(ast.parse(expr, mode="eval").body)
+            args[name] = name
+            result.append(f"  let {name} := {value}")
+        result.append(f"  ({output})")
+    return result
+
+
 def translate(src):
     api, arith, point = (src[name + ".rs"] for name in ("api", "arithmetic", "point"))
     routes = calls(api)
@@ -81,7 +117,7 @@ def translate(src):
         for operation in operations:
             if operation not in " ".join(source.split()):
                 raise ValueError("unsupported operation: " + operation)
-    out = ["namespace Ecdsa.Rust", f"def routes : List Nat := {routes}",
+    out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
     for family in ("p384",):
         curve, params = src[family + ".rs"], src["constants/" + family + ".rs"]
@@ -117,6 +153,8 @@ def main():
     shared = [FORMAL / "Ecdsa/Montgomery.lean", FORMAL / "Ecdsa/Common.lean", FORMAL / "Ecdsa/Point.lean"]
     curves = [FORMAL / "Ecdsa/P384.lean"]
     modules = shared + curves
+    jacobian = FORMAL / "Ecdsa/Jacobian.lean"
+    modules.append(jacobian)
     for path in [audit, *modules]:
         check_proof(path, path.read_bytes())
 
@@ -127,6 +165,8 @@ def main():
     for path in shared:
         compile_module(path, FORMAL)
     controls = [
+        ("doubling", "point.rs", "f.add(four_beta, four_beta)",
+         "f.add(four_beta, twice_beta)", "Jacobian"),
         ("constant", "constants/p384.rs", "AA87CA22", "AA87CA23", "P384"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
         ("wrapper", "api.rs", "key.try_sign_with_rng(rng, message)",
@@ -143,16 +183,20 @@ def main():
             raise ValueError("wrapper mutation was accepted")
         rust.write_text(translate(changed), encoding="utf-8")
         compile_module(rust, logs)
-        reject(FORMAL / "Ecdsa" / (module + ".lean"), "is false", logs / (name + ".log"), FORMAL, env)
+        if module != "Jacobian":
+            compile_module(jacobian, FORMAL)
+        diagnostic = "`grind` failed" if module == "Jacobian" else "is false"
+        reject(FORMAL / "Ecdsa" / (module + ".lean"), diagnostic, logs / (name + ".log"), FORMAL, env)
     rust.write_text(translate(sources), encoding="utf-8")
     compile_module(rust, logs)
+    compile_module(jacobian, FORMAL)
     for path in curves:
         compile_module(path, FORMAL)
     result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "Ecdsa", logs, FORMAL, env)
     report = {
-        "scope": "ECDSA source contracts with trusted Rust lowering, codecs and point operations",
+        "scope": "ECDSA source contracts with trusted Rust lowering, codecs and field operations",
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))

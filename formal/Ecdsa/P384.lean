@@ -1,6 +1,6 @@
 import Ecdsa.Common
 import Ecdsa.Point
-import Ecdsa.Rust
+import Ecdsa.Jacobian
 
 namespace Ecdsa.P384
 

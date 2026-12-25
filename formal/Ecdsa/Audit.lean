@@ -8,6 +8,8 @@ private def audit : CoreM Unit := do
     `Ecdsa.carry, `Ecdsa.borrow, `Ecdsa.mac, `Ecdsa.once, `Ecdsa.finish_correct,
     `Ecdsa.redc, `Ecdsa.square_correct, `Ecdsa.signature_x, `Ecdsa.key_valid,
     `Ecdsa.sign_errors, `Ecdsa.retry, `Ecdsa.accept, `Ecdsa.roundtrip,
+    `Ecdsa.add_affine, `Ecdsa.double_affine, `Ecdsa.double_infinity, `Ecdsa.addition_flags,
+    `Ecdsa.to_affine, `Ecdsa.scaled_x, `Ecdsa.finite_flags,
     `Ecdsa.comb_columns, `Ecdsa.mul_generator, `Ecdsa.odd_window, `Ecdsa.odd_multiple,
     `Ecdsa.exceptional_add, `Ecdsa.generated, `Ecdsa.invalid, `Ecdsa.mont_finish,
     `Ecdsa.mont_cancel, `Ecdsa.mont_invariant, `Ecdsa.mont_radix_unit, `Ecdsa.mont_mul,
