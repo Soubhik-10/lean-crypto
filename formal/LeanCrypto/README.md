@@ -17,6 +17,25 @@ module. The audit code is a separate import so executable models need no metapro
 | [Signing](../RustCrypto/Signing) and [verification](../RustCrypto/Verification) | [Signature](Signature.lean) covers canonical fixed-width codecs, typed sign/verify, exact errors, framed input, conditional round trips and verifier refinement. | Algorithm correctness, success conditions, variant dispatch and translated entry points |
 | [Implementation](../Implementation/Axioms.lean) and [source audit](../RustCrypto/Audit/Source.lean) | [Audit](Audit.lean) checks required theorem names and transitive dependencies. [The runner](../../scripts/check_lean_library.py) supplies reusable missing-contract and injected-assumption controls. | Each consumer owns its inventory, generated names and configuration selection. The source gate still selects scalar, SSE2 or AVX2 contracts per extraction. |
 
+## SHAKE streams
+
+[SHAKE128 and SHAKE256](Shake.lean) use the byte-aligned
+[FIPS 202](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf) rates
+of 168 and 136 bytes. A bytewise absorbing state can be copied after any
+prefix. Finishing with two XORs agrees with absorbing the entire padded
+tail, including the shared `0x9f` byte when only one byte remains. The
+reader proof covers arbitrary offsets, empty reads and concatenation
+across any number of blocks.
+
+The model checks the padding sizes for ML-DSA matrix inputs and SLH-DSA
+short nodes, successive full-rate sampling blocks, and the 20 + 32 byte
+160-v1 seed expansion. It assumes a permutation on the serialized state.
+The lane theorem requires componentwise permutation, the property proved
+for the [Keccak word model](../Batching/Keccak.lean). Linking the two state
+representations, Rust source and CPU selection still requires the shared
+backend. These proofs cover neither rejection sampling nor signature
+algorithms. They make no timing claim.
+
 ## Adapter claims
 
 [160-v1](../Adapters/V160.lean) models the 40-byte key and message, the
