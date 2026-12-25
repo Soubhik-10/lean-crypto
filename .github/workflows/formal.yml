@@ -77,7 +77,20 @@ jobs:
       - name: Check required DSA theorems and their transitive assumptions
         run: |
           rustup toolchain install 1.97.1 --profile minimal
-          python3 scripts/check_dsa.py
+          mkdir -p formal/.cache/dsa-evidence
+          set -o pipefail
+          python3 scripts/check_dsa.py 2>&1 | tee formal/.cache/dsa-evidence/check.log
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: dsa-proof-evidence
+          include-hidden-files: true
+          path: |
+            formal/.cache/dsa-evidence/
+            !formal/.cache/dsa-evidence/**/*.olean*
+            !formal/.cache/dsa-evidence/**/*.ir*
+          if-no-files-found: warn
+          retention-days: 30
 
   proofs:
     if: ${{ !inputs.verifier_only }}

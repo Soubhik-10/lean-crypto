@@ -73,6 +73,8 @@ def bindings(mir):
         full = f"{crate}::{param}"
         promoted = f"dsa::<impl traits::{trait} for {crate}::{key}<{full}>>::{method}::promoted[0]"
         row[field] = translate(method, f"{crate}::{key}::<{param}>", promoted, body)
+        if method == "scheme" and row[field] != "." + scheme:
+            raise ValueError(f"wrong scheme for {param}")
 
     result = """module
 public import Dsa.Traits
@@ -84,6 +86,9 @@ variable {S V E : Type} {w : Nat} (key : S → V)
   (verify : V → Bytes → Bytes → Bytes → Bool)
 """
     for name, row in rows.items():
+        missing = {"signerScheme", "verifierScheme", "verifying_key", "sign", "verify"} - row.keys()
+        if missing:
+            raise ValueError(f"missing {name} methods: {sorted(missing)}")
         result += f"""
 def {name} : Methods S V E w where
   signerScheme := {row['signerScheme']}
