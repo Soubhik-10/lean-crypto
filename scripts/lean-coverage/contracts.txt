@@ -1,0 +1,130 @@
+# Rust source relative to crates/   definition   required Lean theorem
+# Repeated names use source order, starting with the unsuffixed first definition.
+# One witness per definition and profile suffices. See .github/ci.md for scope.
+
+# leanSPHINCS beta.3, formal/RustCrypto/Audit/Source.lean
+sphincs/src/lib.rs verify RustCrypto.WholeVerifier.verify_scalar_statement
+sphincs/src/fors.rs recover_fors RustCrypto.ForsForest.recover_fors_total_spec
+sphincs/src/fors.rs leaf_position RustCrypto.ForsDigest.leaf_position_statement_spec
+sphincs/src/fors.rs recover_trees RustCrypto.ForsScalar.recover_trees_spec
+sphincs/src/fors.rs recover_trees#2 RustCrypto.ForsForest.recover_trees_spec
+sphincs/src/fors.rs recover_batch RustCrypto.ForsBatch.recover_batch_statement_spec
+sphincs/src/fors.rs sign RustCrypto.ForsSigning.sign_statement
+sphincs/src/hash.rs new RustCrypto.context_new_spec
+sphincs/src/hash.rs set_tree RustCrypto.set_tree_spec
+sphincs/src/hash.rs set_domain RustCrypto.set_domain_spec
+sphincs/src/hash.rs set_position RustCrypto.set_position_spec
+sphincs/src/hash.rs node_input RustCrypto.node_input_spec
+sphincs/src/hash.rs parent_input RustCrypto.parent_input_spec
+sphincs/src/hash.rs hash_node RustCrypto.hash_node_spec
+sphincs/src/hash.rs hash_parent RustCrypto.hash_parent_spec
+sphincs/src/hash.rs encode RustCrypto.encode_spec
+sphincs/src/hash.rs secrets RustCrypto.hash_context_secrets_spec
+sphincs/src/hash.rs accumulator RustCrypto.accumulator_spec
+sphincs/src/hash.rs set_positions RustCrypto.BatchPositions.set_positions_spec
+sphincs/src/hash.rs hash_nodes RustCrypto.BatchNodes.hash_nodes_spec
+sphincs/src/hash.rs hash_parents RustCrypto.BatchParents.hash_parents_spec
+sphincs/src/hash.rs append_nodes RustCrypto.AppendNodes.append_nodes_spec
+sphincs/src/hash.rs truncate RustCrypto.truncate_spec
+sphincs/src/hash.rs message_digest RustCrypto.message_digest_spec
+sphincs/src/hash.rs take RustCrypto.secret_reader_take_spec
+# The table and permutation proofs use round_constants_spec, rotations_spec and round_once_spec.
+sphincs/src/hash/batch.rs round_constants RustCrypto.RoundConstants.round_table_exact_spec
+sphincs/src/hash/batch.rs rotations RustCrypto.Constants.rotation_table_spec
+sphincs/src/hash/batch.rs hash RustCrypto.ShortHash.hash_58_spec
+sphincs/src/hash/batch.rs rotate RustCrypto.SimdRound.rotate_spec
+sphincs/src/hash/batch.rs chi RustCrypto.Permutation.chi_array_spec
+sphincs/src/hash/batch.rs round_once RustCrypto.Permutation.permute_ethlib_spec
+sphincs/src/hash/batch.rs permute RustCrypto.Permutation.permute_ethlib_spec
+sphincs/src/params.rs digest_index RustCrypto.MessageHashBridge.digest_index_spec
+sphincs/src/params.rs take_layer RustIndex.take_layer_production_spec
+sphincs/src/signature.rs new RustParser.new_eq
+sphincs/src/signature.rs take RustParser.take_total
+sphincs/src/signature.rs is_empty RustParser.is_empty_eq
+sphincs/src/signature.rs write_nodes RustCrypto.Writer.write_nodes_spec
+sphincs/src/signing.rs fmt RustCrypto.ErrorFormatting.source_display_program
+sphincs/src/signing.rs fmt#2 RustCrypto.FullSign.signing_key_debug
+sphincs/src/signing.rs from_seed RustCrypto.FullSign.from_seed_statement
+sphincs/src/signing.rs public_key RustCrypto.FullSign.cached_public_key_statement
+sphincs/src/signing.rs sign RustCrypto.FullSign.cached_sign_statement
+sphincs/src/signing.rs sign#2 RustCrypto.FullSign.sign_statement
+sphincs/src/signing.rs key_gen RustCrypto.KeyGen.key_gen_statement
+sphincs/src/signing.rs build_top RustCrypto.FullSign.build_top_statement
+sphincs/src/signing.rs expand_key RustCrypto.SigningBytes.expand_key_spec
+sphincs/src/signing.rs randomizer RustCrypto.SigningBytes.randomizer_spec
+sphincs/src/signing.rs next_randomizer RustCrypto.Randomizer.next_randomizer_spec
+sphincs/src/signing.rs find_randomizer RustCrypto.Randomizer.find_randomizer_statement_spec
+sphincs/src/signing.rs sign_with_limit RustCrypto.FullSign.sign_with_limit_statement
+sphincs/src/signing.rs sign_prepared RustCrypto.FullSign.sign_prepared_statement
+sphincs/src/tree.rs climb RustCrypto.Climb.climb_spec
+sphincs/src/tree.rs tree_leaf RustCrypto.tree_leaf_fors_stream
+sphincs/src/tree.rs tree_parent RustCrypto.BuildRoot.xmss_parent_statement
+sphincs/src/tree.rs build_subtree RustCrypto.BuildRoot.build_subtree_root_spec
+sphincs/src/tree.rs build_tree RustCrypto.ForsStream.build_tree_secret
+sphincs/src/tree.rs build_xmss RustCrypto.BuildRoot.build_xmss_statement
+sphincs/src/tree.rs top_root RustCrypto.TopCache.top_root_statement_spec
+sphincs/src/tree.rs new RustCrypto.TopCache.new_statement_spec
+sphincs/src/tree.rs root RustCrypto.TopCache.root_statement_spec
+sphincs/src/tree.rs path RustCrypto.TopCache.path_statement_spec
+sphincs/src/verifier.rs recover_root RustCrypto.WholeVerifier.recover_root_with_backends
+sphincs/src/verifier.rs recover_layer RustCrypto.LayerInput.recover_layer_total_with_backend
+sphincs/src/wots/core.rs recover_wots RustCrypto.WotsRecover.recover_wots_scalar_statement_spec
+sphincs/src/wots/core.rs recover_chains RustCrypto.WotsRecover.scalar_chains_total_spec
+# The SIMD entry point uses simd_backend_contract to prove the second recover_chains body.
+sphincs/src/wots/core.rs recover_chains#2 RustCrypto.WotsRecover.recover_wots_simd_statement_spec
+sphincs/src/wots/core.rs read_window RustCrypto.WotsAvx2.read_window_total_spec
+sphincs/src/wots/core.rs recover_window RustCrypto.WotsAvx2.recover_window_statement_spec
+sphincs/src/wots/core.rs recover_group RustCrypto.WotsAvx2.recover_group_spec
+sphincs/src/wots/core.rs codeword RustCrypto.Codeword.codeword_spec
+sphincs/src/wots/core.rs walk_chain RustCrypto.WotsChain.walk_chain_spec
+sphincs/src/wots/core.rs find_encoding RustCrypto.CounterSearch.find_encoding_spec
+sphincs/src/wots/core.rs chain_secrets RustCrypto.WotsSource.chain_secrets_spec
+sphincs/src/wots/core.rs public_leaf RustCrypto.WotsSource.public_leaf_spec
+sphincs/src/wots/core.rs sign RustCrypto.WotsSignSource.sign_spec
+
+# 160-v1 scalar AArch64, formal/V160/Audit.lean. Shared definitions count once.
+sphincs/src/v160/mod.rs verify V160.Source.verify_api
+sphincs/src/v160/params.rs digest_index V160.Source.digest_index
+sphincs/src/params.rs take_layer V160.Source.layer_position
+sphincs/src/signature.rs take V160.Source.read_field
+sphincs/src/signature.rs write_nodes V160.Source.write_path
+sphincs/src/hash.rs message_digest V160.Source.digest_bytes
+sphincs/src/hash.rs set_tree V160.Source.set_tree
+sphincs/src/hash.rs set_domain V160.Source.domain_address
+sphincs/src/hash.rs set_position V160.Source.set_position
+sphincs/src/hash.rs hash_parent V160.Source.hash_parent
+sphincs/src/hash.rs hash_node V160.Source.hash_node
+sphincs/src/signing.rs expand_key V160.Source.expand_key
+sphincs/src/signing.rs randomizer V160.Source.randomizer_bytes
+sphincs/src/signing.rs find_randomizer V160.Source.find_randomizer
+sphincs/src/signing.rs from_seed V160.Source.cached_public_key
+# cached_public_key uses the build_top contract under a tree-root hypothesis.
+sphincs/src/signing.rs build_top V160.Source.cached_public_key
+sphincs/src/signing.rs sign V160.Source.cached_eq_one_shot
+sphincs/src/signing.rs sign#2 V160.Source.cached_eq_one_shot
+sphincs/src/fors.rs leaf_position V160.Source.fors_position
+sphincs/src/tree.rs climb V160.Source.climb_path_bytes
+sphincs/src/tree.rs path V160.Source.write_top_path
+sphincs/src/wots/core.rs codeword V160.Source.codeword
+sphincs/src/wots/core.rs walk_chain V160.Source.walk_chain
+sphincs/src/wots/core.rs find_encoding V160.Source.find_encoding
+sphincs/src/wots/core.rs sign V160.Source.wots_exhausted
+sphincs/src/wots/core.rs recover_chains V160.Source.recover_chains
+sphincs/src/wots/core.rs recover_wots V160.Source.recover_wots
+sphincs/src/verifier.rs recover_layer V160.Source.recover_layer
+
+# Selected rustc MIR bodies, formal/Dsa/Native/Audit.lean. mul_mod is 64-bit.
+ml-dsa/src/native/polynomial.rs canonical Dsa.Native.MlLink.canonical_reduces
+ml-dsa/src/native/polynomial.rs center Dsa.Native.MlLink.center_correct
+ml-dsa/src/native/polynomial.rs add_mod Dsa.Native.MlLink.add_correct
+ml-dsa/src/native/polynomial.rs mul_mod Dsa.Native.MlLink.mul_correct
+ml-dsa/src/native/polynomial.rs div_rem Dsa.Native.MlLink.divide44
+slh-dsa/src/algorithm.rs index Dsa.Native.SlhLink.index_word
+slh-dsa/src/algorithm.rs signature_len Dsa.Native.SlhDsaShake128s.core
+
+# One Rust template per method. formal/Dsa/Audit.lean requires traits for each variant.
+crypto/src/dsa.rs scheme Dsa.MlDsa44.traits
+crypto/src/dsa.rs verifying_key Dsa.MlDsa44.traits
+crypto/src/dsa.rs sign Dsa.MlDsa44.traits
+crypto/src/dsa.rs scheme#2 Dsa.MlDsa44.traits
+crypto/src/dsa.rs verify Dsa.MlDsa44.traits

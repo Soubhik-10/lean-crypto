@@ -122,7 +122,8 @@ class SelectionTests(unittest.TestCase):
         paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
                  "scripts/check_verifier_conformance.py", "scripts/check_sphincs_source.py",
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
-                 ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh")
+                 ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
+                 "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/contracts.txt")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
         self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})

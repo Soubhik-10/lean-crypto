@@ -1,0 +1,12 @@
+[package]
+name = "lean-coverage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep reporting independent of the cryptography workspace and its proof inputs.
+[workspace]
+
+[dependencies]
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }

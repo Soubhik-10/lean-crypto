@@ -10,11 +10,41 @@ security matrices each use up to three runners. The quality job includes
 the benchmark adapter checks. DSA and ECDSA share a CodSpeed job and keep
 separate native comparisons.
 
-The advisory [Lean coverage report](workflows/lean-coverage.yml) updates one
-PR comment independently of Rust CI. It compares Rust input hashes with
-the DSA and 160-v1 manifests. Reproduce it with
-`bash scripts/lean-coverage.sh BASE HEAD`. Only the nightly or manually
-dispatched proof workflows run the Lean checks.
+## Rust formal verification coverage
+
+The advisory [report](workflows/lean-coverage.yml) updates one PR comment.
+It measures the share of Rust function definitions with at least one
+[reviewed Lean contract](../scripts/lean-coverage/contracts.txt). A property
+can apply to just one target or one execution path. The percentage measures
+function coverage, with no weighting by lines of code or proof strength.
+
+The reporter parses Git blobs under `crates/*/src` without running PR code.
+It includes private functions, methods with bodies and alternative feature
+implementations. It skips test-only code. A literal function in a macro
+template counts once, as does a definition shared between profiles.
+The map distinguishes repeated names by their order in the file.
+
+* [leanSPHINCS beta.3](../formal/README.md) has source proofs for key generation,
+  signing and verification. [160-v1](../formal/V160/README.md) has selected
+  scalar AArch64 contracts. Neither establishes coverage of `fast-keccak`.
+* [DSA](../formal/Dsa/README.md) counts only the trait delegation and
+  [native operations](../formal/Dsa/Native/README.md) linked through compiler MIR.
+  Tests, input hashes and standalone models do not establish Rust coverage.
+
+The initial map uses the sources at `9a020e6`, checked against the
+[beta.3 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51723301549),
+the [160-v1 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51746241293)
+and a local `scripts/check_dsa.py` run on that revision. A newer successful
+scheduled proof run on `main` can advance the comparison revision while the
+required audits and workflow gates are unchanged. Changed inputs put the
+affected proof group in pending status, excluded from the count.
+
+Reproduce with `bash scripts/lean-coverage.sh BASE HEAD`. Set `PROOF_SHA` to
+the successful nightly revision to reproduce a later report. When adding
+contracts or changing audit gates, review the theorem statements and Rust
+bindings, update the map and reviewed revision, then run
+`cargo test --locked --manifest-path scripts/lean-coverage/Cargo.toml`.
+Only scheduled and manually dispatched proof workflows run Lean.
 
 ## Pushes to main
 

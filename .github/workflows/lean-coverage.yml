@@ -12,6 +12,7 @@ on:
         type: number
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
@@ -49,12 +50,23 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Compare Lean inputs with Rust sources
+      - name: Find the latest successful nightly proof run
+        if: env.PR != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          proof=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/formal.yml/runs?event=schedule&branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty')
+          echo "PROOF_SHA=$proof" >> "$GITHUB_ENV"
+      - name: Count Rust definitions with Lean contracts
         if: env.PR != ''
         shell: bash
         run: |
           git fetch --no-tags --no-recurse-submodules origin "refs/pull/$PR/head"
           [[ $(git rev-parse FETCH_HEAD) == "$HEAD_SHA" ]] || exit 0
+          rustup toolchain install 1.97.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.97.1
           bash scripts/lean-coverage.sh "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Update the coverage comment

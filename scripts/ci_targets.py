@@ -237,7 +237,7 @@ def select(paths, before, after, force=False):
             plan.gates.add("quality")
         elif path == "clippy.toml":
             dirty.update(after.packages)
-        elif path.endswith(".md") or path.startswith("formal/") or path in FORMAL_ONLY:
+        elif path.endswith(".md") or path.startswith(("formal/", "scripts/lean-coverage/")) or path in FORMAL_ONLY:
             continue
         elif path.startswith("scripts/") and path.removeprefix("scripts/") in SCRIPTS:
             plan.gates.update(SCRIPTS[path.removeprefix("scripts/")])
