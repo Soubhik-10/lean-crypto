@@ -1,7 +1,7 @@
 # Four-lane Keccak-256
 
 Run `python3 scripts/check_fast_keccak.py` with the toolchain in
-[lean-toolchain](../lean-toolchain). The checker authenticates the four
+[lean-toolchain](../lean-toolchain). The checker authenticates the seven
 reviewed Rust files, fetches hash-checked EthLib inputs and compiles the
 [contracts](Contracts.lean) against generated definitions. The report,
 bindings and rejection logs are under `formal/.cache/library-evidence/fast-keccak-*/`.
@@ -24,24 +24,35 @@ when the first padding bit shares its byte. The four output words give the
 and output ranges. The lane theorem permits independent messages even though
 the Rust API uses one const-generic length for a whole batch.
 
+The two- and four-lane fallback uses the existing lane-major permutation
+proof. For the signing implementation the checker reads the rho/pi lane
+map and chi order. Lean checks the generated constants and rotations.
+For the standalone crate the checker matches parity, theta, rho/pi and
+chi operands to the unrolled kernel and Lean compares its literal tables
+with the reference. Both call sites must take consecutive groups and copy
+the results back at the same offset. The group bounds and lane identities
+establish reference output for each message, including the second pair
+in a two-lane build. The 160-v1 helper returns the first 20 digest bytes.
+
 The [audit](Audit.lean) requires named theorems and checks transitive axioms
 against `propext`, `Classical.choice` and `Quot.sound`. Controls bypass the
-outer source pin and change a constant, rotation, ternary immediate and round
-limit. Separate controls remove a required theorem and inject an assumption.
+outer source pin and change a constant, both kernels' rotations, the ternary
+immediate, round limit, node threshold and portable lane order. Separate
+controls remove a required theorem and inject an assumption.
 
 ## Assumptions
 
 The Python recognizer is specialized to these exact sources. It trusts
 the lowering of the byte-copy loops, unaligned loads and stores, casts,
-word-level intrinsic semantics and Rust macro expansion. Changed files
+word-level intrinsic semantics, componentwise vector operations, portable
+loop summaries and Rust macro expansion. Changed files
 require review even when their parsed constants are unchanged. The index
 bounds do not prove pointer validity, instruction safety or hardware behavior.
 
-For the 160-v1 batch helper the model requires 20-byte nodes, a build that
-does not already target all three instructions and a positive runtime
-detector. The detector is trusted to require AVX2, AVX-512F and AVX-512VL
-and OS register-state support. The independent Keccak crate uses the runtime
-detector directly. The dispatch theorem assumes correct fallback hashing
-and checks the two- and four-message grouping indices. It does not translate
-the feature detector, prove fallback library code or cover timing, side
-channels, all compiled artifacts or long-input streaming.
+The 160-v1 helper selects the fast kernel for 20-byte nodes only when the
+build does not already target all three features and detection succeeds.
+A build targeting all three features has AVX2 and uses four portable lanes.
+The standalone crate uses detection directly. The proof trusts the detector
+to require AVX2, AVX-512F, AVX-512VL and OS register-state support. It does
+not translate the detector or the vector library or cover timing, side
+channels, compiled machine code or long-input streaming.

@@ -26,6 +26,13 @@ def offsets : Vector UInt64 25 :=
   Vector.ofFn fun i => Keccak.RHO[(⟨source[i] % 25, Nat.mod_lt _ (by decide)⟩ : Fin 25)]
 
 theorem rotations : Rust.rotations = offsets := by rfl
+theorem fallback_tables : Rust.fallbackSource = source ∧ Rust.fallbackChi = List.range 25 := by
+  decide
+
+theorem portable_tables :
+    Rust.portableConstants = Keccak.RC ∧ Rust.portableRotations = offsets := by
+  constructor <;> rfl
+
 theorem schedule : Rust.schedule = indices := by decide
 theorem lane_order : ∀ j : Fin 4, Rust.messages[j] = j := by decide
 
@@ -61,12 +68,18 @@ theorem padding (n i : Nat) (h : n < 136) :
   simp only [Rust.finalWord, Rust.suffix]
   simp only [show n + i = 8 * 16 + 7 ↔ i + 1 = 136 - n by omega]
 
-def transpose (states : Fin 4 → Keccak.State) : State 4 := fun i j =>
-  let s := states Rust.messages[j]
+def pack {w : Nat} (states : Fin w → Keccak.State) : State w := fun i j =>
+  let s := states j
   let words := #v[s.a0, s.a1, s.a2, s.a3, s.a4, s.a5, s.a6, s.a7, s.a8, s.a9, s.a10,
     s.a11, s.a12, s.a13, s.a14, s.a15, s.a16, s.a17, s.a18, s.a19, s.a20, s.a21,
     s.a22, s.a23, s.a24]
   words[i]
+
+theorem pack_project {w : Nat} (states : Fin w → Keccak.State) (j : Fin w) :
+    project (pack states) j = states j := by rfl
+
+def transpose (states : Fin 4 → Keccak.State) : State 4 :=
+  pack fun j => states Rust.messages[j]
 
 theorem transpose_project (states : Fin 4 → Keccak.State) (j : Fin 4) :
     project (transpose states) j = states j := by
@@ -126,56 +139,98 @@ theorem load_eq (msg : ByteArray) (hs : msg.size < Rust.rate) :
   rw [final_or _ hh]
   rfl
 
-def store (s : State 4) (j : Fin 4) :=
+def store {w : Nat} (s : State w) (j : Fin w) :=
   Keccak.Lanes4.bytes ⟨s 0 j, s 1 j, s 2 j, s 3 j⟩
 
-theorem store_project (s : State 4) (j : Fin 4) :
+theorem store_project {w : Nat} (s : State w) (j : Fin w) :
     store s j = Keccak.Internal.squeeze256 (project s j) := by rfl
 
 def hash (messages : Fin 4 → ByteArray) (j : Fin 4) :=
   store (run (transpose (load ∘ messages)) Rust.schedule) j
 
+private theorem squeeze_short (msg : ByteArray) (h : msg.size < Rust.rate) :
+    Keccak.Internal.squeeze256 (Keccak.keccakF (load msg)) = Keccak.keccak256 msg := by
+  rw [load_eq _ h]
+  unfold Keccak.keccak256 Keccak.keccak256With Keccak.keccak256ToLanesWith
+    Keccak.Internal.keccak256Read Keccak.Internal.spongeAbsorb Keccak.Internal.stateBeforeLastPermutation
+  change msg.size < Keccak.RATE_256 at h
+  rw [Nat.div_eq_of_lt h, Nat.mod_eq_of_lt h]
+  rfl
+
 theorem short_input (messages : Fin 4 → ByteArray) (j : Fin 4)
     (h : (messages j).size < Rust.rate) :
     hash messages j = Keccak.keccak256 (messages j) := by
   rw [hash, store_project, permute, transpose_project]
-  rw [Function.comp_apply,load_eq _ h]
-  unfold Keccak.keccak256 Keccak.keccak256With Keccak.keccak256ToLanesWith
-    Keccak.Internal.keccak256Read Keccak.Internal.spongeAbsorb Keccak.Internal.stateBeforeLastPermutation
-  change (messages j).size < Keccak.RATE_256 at h
-  rw [Nat.div_eq_of_lt h, Nat.mod_eq_of_lt h]
-  rfl
+  exact squeeze_short _ h
 
+/-- A full portable batch of independent short inputs. -/
+def portable {w : Nat} (messages : Fin w → ByteArray) (j : Fin w) :=
+  store (Batching.KeccakModel.permute (pack (load ∘ messages))) j
 
-/-- Componentwise interpretation of the dispatch guard. The detector's
-    answer includes OS support for the vector register state. -/
-def selected (nodeBytes : Nat) (native detected : Bool) : Bool :=
-  nodeBytes == 20 && !native && detected
+theorem portable_correct {w : Nat} (messages : Fin w → ByteArray) (j : Fin w)
+    (h : (messages j).size < Rust.rate) :
+    portable messages j = Keccak.keccak256 (messages j) := by
+  rw [portable, store_project, project_permute, pack_project]
+  exact squeeze_short _ h
+
+theorem widths : Rust.fallbackWidths = (2,4) ∧ Rust.outerWidth = 4 ∧ Rust.nodeSize = 20 :=
+  by decide
+
+def width (avx2 : Bool) := if avx2 then Rust.fallbackWidths.2 else Rust.fallbackWidths.1
+
+theorem width_pos (avx2 : Bool) : 0 < width avx2 := by
+  cases avx2 <;> decide
+
+/-- The loop takes a consecutive group, hashes the lanes and copies the same
+    group back. The bound proof supplies valid indices before any access. -/
+theorem group_bound : ∀ avx2 : Bool, ∀ j : Fin 4, ∀ i : Fin (width avx2),
+    j.val / width avx2 * width avx2 + i.val < 4 := by decide
+
+def fallback (avx2 : Bool) (messages : Fin 4 → ByteArray) (j : Fin 4) :=
+  let w := width avx2
+  let group := fun i : Fin w =>
+    messages ⟨j.val / w * w + i.val, group_bound avx2 j i⟩
+  portable group ⟨j.val % w, Nat.mod_lt _ (width_pos avx2)⟩
+
+theorem fallback_correct (avx2 : Bool) (messages : Fin 4 → ByteArray) (j : Fin 4)
+    (h : (messages j).size < Rust.rate) :
+    fallback avx2 messages j = Keccak.keccak256 (messages j) := by
+  have idx : (⟨j.val / width avx2 * width avx2 + j.val % width avx2,
+      group_bound avx2 j ⟨j.val % width avx2, Nat.mod_lt _ (width_pos avx2)⟩⟩ : Fin 4) = j :=
+    Fin.ext (by simp only [Nat.mul_comm _ (width avx2), Nat.div_add_mod])
+  unfold fallback
+  dsimp only
+  rw [portable_correct]
+  · rw [idx]
+  · rwa [idx]
+
+/-- The detector includes OS vector-state availability. The standalone crate
+    tests it directly. The signing helper retains its compile-time preference. -/
+def selected (standalone : Bool) (nodeBytes : Nat) (native detected : Bool) : Bool :=
+  (standalone || (nodeBytes == Rust.nodeSize && !native)) && detected
 
 theorem feature_guard (nodeBytes : Nat) (native detected : Bool) :
-    selected nodeBytes native detected = true ↔
-      nodeBytes = 20 ∧ native = false ∧ detected = true := by
-  simp [selected, and_assoc]
+    (selected false nodeBytes native detected = true ↔
+      nodeBytes = 20 ∧ native = false ∧ detected = true) ∧
+    selected true nodeBytes native detected = detected := by
+  simp [selected, widths.2.2, and_assoc]
 
-/-- The two-message fallback executes two groups. A four-message fallback
-    uses a single group. Both preserve order at the join. -/
-theorem fallback_index : ∀ w : Fin 5, w.val = 2 ∨ w.val = 4 → ∀ i : Fin 4,
-    i.val / w.val * w.val + i.val % w.val = i.val ∧
-    i.val / w.val * w.val + w.val ≤ 4 := by decide
+def dispatch (standalone avx2 native detected : Bool) (messages : Fin 4 → ByteArray) (j : Fin 4) :=
+  if selected standalone 20 native detected then hash messages j else fallback avx2 messages j
 
-def dispatch (nodeBytes : Nat) (native detected : Bool)
-    (messages : Fin 4 → ByteArray) (fallback : Fin 4 → Vector UInt8 32) (j : Fin 4) :=
-  if selected nodeBytes native detected then hash messages j else fallback j
-
-theorem dispatch_correct (n : Nat) (native detected : Bool) (messages : Fin 4 → ByteArray)
-    (fallback : Fin 4 → Vector UInt8 32) (j : Fin 4)
-    (h : (messages j).size < Rust.rate)
-    (hf : fallback j = Keccak.keccak256 (messages j)) :
-    dispatch n native detected messages fallback j = Keccak.keccak256 (messages j) := by
+theorem dispatch_correct (standalone avx2 native detected : Bool)
+    (messages : Fin 4 → ByteArray) (j : Fin 4) (h : (messages j).size < Rust.rate) :
+    dispatch standalone avx2 native detected messages j = Keccak.keccak256 (messages j) := by
   unfold dispatch
   split
   · exact short_input messages j h
-  · exact hf
+  · exact fallback_correct avx2 messages j h
+
+theorem node_prefix (avx2 native detected : Bool) (messages : Fin 4 → ByteArray) (j : Fin 4)
+    (h : (messages j).size < Rust.rate) :
+    (dispatch false avx2 native detected messages j).toList.take 20 =
+      (Keccak.keccak256 (messages j)).toList.take 20 := by
+  exact congrArg (fun xs : Vector UInt8 32 => xs.toList.take 20) (dispatch_correct _ _ _ _ _ _ h)
 
 /-- Bounds for the reads of complete words, the partial load, and four
     output word stores. Addresses and intrinsic semantics are external. -/
