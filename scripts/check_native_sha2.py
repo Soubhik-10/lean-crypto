@@ -8,12 +8,14 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 
 PROOFS = FORMAL / "NativeSha2"
 SRC = ROOT / "crates/ecdsa/src"
+MANIFEST = SRC.parent / "Cargo.toml"
 # Exact reviewed inputs for the small translator, including cfg selection and callers.
 PINS = {
     "sha2": "b80595a88149f44649d0f906def4630083866cba50a55a3503ad17ac790face0",
@@ -108,6 +110,15 @@ def check_flow(code, fields, slot, threshold, rhs, t0, t1, assignments):
         raise ValueError("unexpected compression control flow")
 
 
+def check_manifest(manifest):
+    features = manifest["features"]
+    if (manifest["package"]["name"] != "lean-ecdsa" or
+            manifest.get("lib", {}).get("path", "src/lib.rs") != "src/lib.rs" or
+            features.get("native-sha2") != [] or
+            any("dep:sha2" not in features.get(curve, []) for curve in ("p384", "p521"))):
+        raise ValueError("review ECDSA library and native-sha2 feature selection")
+
+
 def translate(src):
     code = " ".join(src["sha2"].split("#[cfg(test)]")[0].split())
     # Check the digest trait and message/prehash routes used at the proof boundary.
@@ -127,6 +138,8 @@ def translate(src):
            "namespace NativeSha2.Source", "open Adapters.Sha2"]
     for curve in ("p384", "p521"):
         caller = src[curve]
+        one(r"bytes: SECRET_KEY_BYTES,", caller)
+        one(r"crate::api::curve_api!\(\d+, CurveHash,", caller)
         variant = one(r'#\[cfg\(feature = "native-sha2"\)\]\s+use crate::sha2::(Sha\d+) as CurveHash;', caller)
         width, iv = one(r"hash!\( " + variant + r", U(\d+), \[ ([^]]+) \] \);", code)
         out.append(f"def {curve}IV : State := #v[{iv}]")
@@ -174,7 +187,7 @@ def translate(src):
 
 
 def snapshot():
-    files = [Path(__file__).resolve(), ROOT / "scripts/check_lean_library.py",
+    files = [MANIFEST, Path(__file__).resolve(), ROOT / "scripts/check_lean_library.py",
              FORMAL / "lean-toolchain", FORMAL / "lakefile.toml", FORMAL / "lake-manifest.json",
              FORMAL / "Adapters/Sha2.lean", FORMAL / "Adapters/Sha2Compression.lean",
              FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
@@ -205,6 +218,7 @@ def build(src, logs, negative=None):
 
 def main():
     before = snapshot()
+    check_manifest(tomllib.loads(MANIFEST.read_text(encoding="utf-8")))
     src = {p: (SRC / (p + ".rs")).read_text(encoding="utf-8") for p in PINS}
     for name, digest in PINS.items():
         if sha(src[name]) != digest:

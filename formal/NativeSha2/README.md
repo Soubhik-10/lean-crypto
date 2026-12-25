@@ -10,9 +10,10 @@ negative-control logs under `lean-library-evidence/native-sha2/`.
 
 The [checker](../../scripts/check_native_sha2.py) reads the production
 [SHA-2 backend](../../crates/ecdsa/src/sha2.rs) and ECDSA callers with
-`native-sha2` enabled. It pins the normalized source files and checks the
-control flow of the state and compression routines against the forms
-translated by hand in Lean. The generated `NativeSha2.Source` supplies the
+`native-sha2` enabled. It checks the Cargo library path, feature declarations,
+curve hash selection and scalar byte widths. It pins the normalized Rust
+source files and checks the state and compression control flow against
+the forms translated by hand in Lean. The generated `NativeSha2.Source` supplies the
 curve-selected IVs, widths, round constants, rotations, schedule expression,
 two temporary values, ordered working-register assignments and padding
 parameters. A change to the Rust code requires reviewing the translation
