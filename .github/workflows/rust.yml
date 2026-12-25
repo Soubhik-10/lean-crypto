@@ -144,6 +144,9 @@ jobs:
           cargo test "${packages[@]}" --release --locked --no-default-features
           cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features -- -D warnings
           cargo check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES" --target thumbv7em-none-eabi
+      - name: Check ML-DSA output on signing exhaustion
+        if: contains(needs.changes.outputs.adapter_packages, 'lean-ml-dsa')
+        run: cargo test --release --locked -p lean-ml-dsa --lib native::algorithm::exhaustion_preserves_output -- --ignored --exact
       - name: Check independent native SHA-2 curve builds
         if: contains(needs.changes.outputs.adapter_packages, 'lean-ecdsa')
         run: |

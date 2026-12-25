@@ -5,7 +5,7 @@
 use hex_literal::hex;
 use rand_chacha::{
     ChaCha20Rng,
-    rand_core::{SeedableRng, TryCryptoRng, TryRng},
+    rand_core::{SeedableRng, TryCryptoRng, TryRng, UnwrapErr},
 };
 use signature::{RandomizedSigner, Verifier, hazmat::RandomizedPrehashSigner};
 
@@ -16,7 +16,7 @@ struct Candidates<const N: usize> {
 }
 
 impl<const N: usize> TryRng for Candidates<N> {
-    type Error = core::convert::Infallible;
+    type Error = std::io::Error;
 
     fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
         unreachable!("the sampler must fill an encoded scalar")
@@ -27,8 +27,14 @@ impl<const N: usize> TryRng for Candidates<N> {
     }
 
     fn try_fill_bytes(&mut self, output: &mut [u8]) -> Result<(), Self::Error> {
-        output.copy_from_slice(&self.values[self.used]);
+        let value = self.values.get(self.used);
         self.used += 1;
+        let Some(value) = value else {
+            // Simulate a source that fails after partially filling the entropy buffer.
+            output[0] = 0x5a;
+            return Err(std::io::Error::other("test RNG exhausted"));
+        };
+        output.copy_from_slice(value);
         Ok(())
     }
 }
@@ -93,9 +99,29 @@ macro_rules! check_curve {
             values: [[0; curve::SECRET_KEY_BYTES], order, one],
             used: 0,
         };
-        let sampled = curve::key_gen(&mut candidates);
+        let sampled = curve::key_gen(&mut UnwrapErr(&mut candidates));
         assert_eq!(sampled.to_bytes(), one);
+        assert!(
+            format!("{sampled:?}")
+                == format!(
+                    "SigningKey {{ scalar: \"[REDACTED]\", public: {:?} }}",
+                    sampled.verifying_key()
+                )
+        );
+        assert!(sampled.sign_prehash_with_rng(&mut candidates, &[]).is_err());
         assert_eq!(candidates.used, 3);
+        assert!(
+            sampled
+                .try_sign_with_rng(&mut candidates, b"message")
+                .is_err()
+        );
+        assert_eq!(candidates.used, 4);
+        assert!(
+            sampled
+                .sign_prehash_with_rng(&mut candidates, &[0; curve::DIGEST_BYTES])
+                .is_err()
+        );
+        assert_eq!(candidates.used, 5);
         let mut nonsquare = vec![0; width + 1];
         nonsquare[0] = 2;
         let rejected_x = (0..32u8).find(|x| {

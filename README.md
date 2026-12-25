@@ -56,6 +56,9 @@ dependency. Full curve implementations are dev-only references.
 Both accept compressed or uncompressed SEC1 public keys. See the
 [ECDSA guide](crates/ecdsa) for encoding sizes and the reference benchmark setup.
 
+See [signing safeguards](SIGNING.md) for key ownership, public caches,
+failure behavior and the limits of the implementation checks.
+
 ## Benchmarks
 
 Each cell shows **lean-sphincs / leanVM beta.3**. Medians cover 88 batches

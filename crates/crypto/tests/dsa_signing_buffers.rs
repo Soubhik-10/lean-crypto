@@ -35,6 +35,7 @@ macro_rules! signing_buffers {
         #[test]
         fn $test() {
             let key = $key;
+            assert!(format!("{key:?}") == "SigningKey { .. }");
             let message = b"output-buffer parity";
             let context = [0x21; 255];
             let mut output = vec![0x42; $len + 1];
@@ -88,6 +89,8 @@ macro_rules! signing_buffers {
             let owned = key
                 .sign_randomized(message, &context, &mut owned_rng)
                 .unwrap();
+            // Under this fixed nonzero entropy, signing must not silently use deterministic mode.
+            assert!(&output[..$len] != AsRef::<[u8]>::as_ref(&owned));
             key.sign_randomized_into(message, &context, &mut buffer_rng, &mut output[..$len])
                 .unwrap();
             assert_eq!(&output[..$len], AsRef::<[u8]>::as_ref(&owned));
