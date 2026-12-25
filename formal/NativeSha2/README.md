@@ -1,0 +1,59 @@
+# Native SHA-384 and SHA-512
+
+Run `python3 -I scripts/check_native_sha2.py` from the repository root with
+Python 3.11+ and the [pinned Lean toolchain](../lean-toolchain). The scheduled
+and manual [formal workflow](../../.github/workflows/formal.yml) runs the same
+check and uploads the generated source, input hashes, tool versions and
+negative-control logs under `lean-library-evidence/native-sha2/`.
+
+## Correspondence
+
+The [checker](../../scripts/check_native_sha2.py) reads the production
+[SHA-2 backend](../../crates/ecdsa/src/sha2.rs) and ECDSA callers with
+`native-sha2` enabled. It pins the normalized source files and checks the
+control flow of the state and compression routines against the forms
+translated by hand in Lean. The generated `NativeSha2.Source` supplies the
+curve-selected IVs, widths, round constants, rotations, schedule expression,
+two temporary values, ordered working-register assignments and padding
+parameters. A change to the Rust code requires reviewing the translation
+before updating the pins. The independent [framing](../Adapters/Sha2.lean)
+and [compression](../Adapters/Sha2Compression.lean) specifications supply
+the reference equations.
+
+- [Compression](Compression.lean) proves big-endian block loading and
+  `UInt64` arithmetic modulo 2^64. Before each of 80 rounds the live
+  words of the 16-slot ring agree with the full schedule. The updated
+  registers and feed-forward agree for any chaining state and full block.
+- [Streaming](Streaming.lean) models the live prefix of the Rust buffer.
+  It proves the partial-copy and early-return branches, direct block loop,
+  byte count and final padding. Tails below 112 bytes use one final block.
+  Longer tails use two. For arbitrary updates totaling fewer than 2^128
+  **bits**, `hash_eq` proves agreement with the one-shot reference.
+- For P-384 and P-521, `message` and `prehash` cover the bytes and shift
+  entering `digest_scalar`. Hashing once or supplying the corresponding
+  exact-width prehash gives the same input with no truncation or right shift.
+  This covers the public fixed-width functions. The general prehash traits
+  can accept other lengths.
+
+[The audit](Audit.lean) requires the named contracts and checks transitive
+dependencies, allowing only `propext`, `Classical.choice` and `Quot.sound`.
+Controls reject an injected assumption and a missing contract. Bypassing
+the pins for mutation tests, the checker rejects a changed refill branch,
+and Lean rejects a changed constant, rotation, padding threshold and an
+extra output byte.
+
+## Trust boundary
+
+The translation is specific to these pinned Rust forms. It trusts the
+Python recognizer, the handwritten mapping of control flow to Lean, the
+kernel, macro and trait dispatch, and Rust's wrapping arithmetic,
+byte conversions, slices and iterators. No Rust compiler runs in the proof
+step. Applying the result to an executable assumes correct compilation and
+hardware execution. The Rust CI toolchain is 1.97.1. For separate runtime
+evidence, run `cargo test --locked --release -p lean-ecdsa --features native-sha2`.
+
+HMAC additionally needs correct key processing, inner and outer pads, and
+digest state transitions. Hedged RFC 6979 needs correct HMAC, order and
+secret encoding, entropy handling, candidate generation and rejection.
+Neither those operations nor curve arithmetic, timing, side channels,
+zeroization or cryptographic security are established here.
