@@ -115,34 +115,53 @@ fn row_product<const L: usize>(row: &[Poly; L], ntt: &[Poly; L]) -> Poly {
 /// FIPS 204 BitPack and SimpleBitPack use the same little-endian bit order.
 /// Callback results must fit in the requested public width.
 fn pack(dst: &mut [u8], bits: usize, mut coefficient: impl FnMut(usize) -> u32) {
-    let mut buffer = 0;
-    let mut pending = 0;
-    let mut bytes = dst.iter_mut();
-    for i in 0..N {
-        buffer |= coefficient(i) << pending;
-        pending += bits;
-        while pending >= 8 {
-            *bytes.next().expect("fixed encoding width") = buffer as u8;
-            buffer >>= 8;
-            pending -= 8;
+    fn group<const BITS: usize, const COEFFICIENTS: usize, const BYTES: usize>(
+        dst: &mut [u8],
+        coefficient: &mut impl FnMut(usize) -> u32,
+    ) {
+        for (group, bytes) in dst.chunks_exact_mut(BYTES).enumerate() {
+            let mut value = 0u128;
+            for i in 0..COEFFICIENTS {
+                value |= u128::from(coefficient(group * COEFFICIENTS + i)) << (i * BITS);
+            }
+            bytes.copy_from_slice(&value.to_le_bytes()[..BYTES]);
         }
+    }
+    match bits {
+        4 => group::<4, 2, 1>(dst, &mut coefficient),
+        6 => group::<6, 4, 3>(dst, &mut coefficient),
+        10 => group::<10, 4, 5>(dst, &mut coefficient),
+        18 => group::<18, 4, 9>(dst, &mut coefficient),
+        20 => group::<20, 2, 5>(dst, &mut coefficient),
+        _ => unreachable!("fixed encoding width"),
     }
 }
 
 /// Iterate over one fixed-width encoded polynomial without allocation.
 fn unpack(src: &[u8], bits: usize, mut coefficient: impl FnMut(usize, i32)) {
-    let mut buffer = 0;
-    let mut pending = 0;
-    let mut bytes = src.iter().copied();
-    let mask = (1 << bits) - 1;
-    for i in 0..N {
-        while pending < bits {
-            buffer |= u32::from(bytes.next().expect("fixed encoding width")) << pending;
-            pending += 8;
+    fn group<const BITS: usize, const COEFFICIENTS: usize, const BYTES: usize>(
+        src: &[u8],
+        coefficient: &mut impl FnMut(usize, i32),
+    ) {
+        for (group, bytes) in src.chunks_exact(BYTES).enumerate() {
+            let mut encoded = [0; 16];
+            encoded[..BYTES].copy_from_slice(bytes);
+            let value = u128::from_le_bytes(encoded);
+            for i in 0..COEFFICIENTS {
+                coefficient(
+                    group * COEFFICIENTS + i,
+                    ((value >> (i * BITS)) & ((1 << BITS) - 1)) as i32,
+                );
+            }
         }
-        coefficient(i, (buffer & mask) as i32);
-        buffer >>= bits;
-        pending -= bits;
+    }
+    match bits {
+        4 => group::<4, 2, 1>(src, &mut coefficient),
+        6 => group::<6, 4, 3>(src, &mut coefficient),
+        10 => group::<10, 4, 5>(src, &mut coefficient),
+        18 => group::<18, 4, 9>(src, &mut coefficient),
+        20 => group::<20, 2, 5>(src, &mut coefficient),
+        _ => unreachable!("fixed encoding width"),
     }
 }
 
@@ -443,4 +462,45 @@ fn decompose<const GAMMA2: i32>(value: i32) -> (i32, i32) {
     let low = remainder - (GAMMA2 - 1);
     let wrap = i32::from(high == (Q - 1) / (2 * GAMMA2));
     (high & (wrap - 1), low - wrap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_groups_match_scalar_bit_order() {
+        for bits in [4, 6, 10, 18, 20] {
+            let mask = (1u32 << bits) - 1;
+            let mut state = 0x8d12_4a73u32;
+            let values: [u32; N] = array::from_fn(|i| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                match i % 8 {
+                    0 => 0,
+                    1 => 1,
+                    2 => mask,
+                    3 => mask - 1,
+                    _ => state & mask,
+                }
+            });
+            let mut expected = [0u8; N * 20 / 8];
+            for (i, value) in values.iter().enumerate() {
+                for bit in 0..bits {
+                    expected[(i * bits + bit) / 8] |=
+                        (((value >> bit) & 1) as u8) << ((i * bits + bit) % 8);
+                }
+            }
+            let mut actual = [0; N * 20 / 8];
+            let width = N * bits / 8;
+            pack(&mut actual[..width], bits, |i| values[i]);
+            assert_eq!(actual, expected, "{bits}-bit encoding");
+            let mut next = 0;
+            unpack(&expected[..width], bits, |i, value| {
+                assert_eq!(i, next, "{bits}-bit callback order");
+                next += 1;
+                assert_eq!(value as u32, values[i], "{bits}-bit coefficient {i}");
+            });
+            assert_eq!(next, N, "{bits}-bit callback count");
+        }
+    }
 }
