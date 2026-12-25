@@ -53,5 +53,6 @@ improve on the strongest existing paths, so they were not selected for 160-v1.
 
 Tests compare known answers, every input length through 4,096 bytes, independent
 SIMD lanes, rate-boundary padding and complete signature fixtures. The portable
-fallback is tested directly too. This experimental intrinsic implementation is
-outside the current source certificate.
+fallback is tested directly too. The separate [four-lane proof](../../formal/FastKeccak/README.md) checks
+the extracted round and short-input contracts under explicit assumptions.
+This backend remains outside the 144-bit source certificate.

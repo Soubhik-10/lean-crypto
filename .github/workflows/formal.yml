@@ -56,6 +56,14 @@ jobs:
           include-hidden-files: true
           path: formal/.cache/library-evidence/
           if-no-files-found: error
+      - name: Check the four-lane Keccak source contracts
+        run: python3 scripts/check_fast_keccak.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: fast-keccak-evidence
+          include-hidden-files: true
+          path: formal/.cache/library-evidence/fast-keccak-*/
+          if-no-files-found: error
 
   dsa-proofs:
     if: ${{ !inputs.verifier_only }}
