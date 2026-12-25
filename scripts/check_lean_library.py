@@ -109,9 +109,26 @@ def main():
         path = logs / f"negative{module}_{index}.lean"
         path.write_text(mutate(original, site, replacement), encoding="utf-8")
         reject(path, "unsolved goals", path.with_suffix(".log"), FORMAL)
+    shake = (FORMAL / "LeanCrypto/Shake.lean").read_text(encoding="utf-8")
+    reader = (FORMAL / "LeanCrypto/Hash.lean").read_text(encoding="utf-8")
+    controls = [
+        ("rate128", shake, ".shake128 => 168", ".shake128 => 136"),
+        ("rate256", shake, ".shake256 => 136", ".shake256 => 168"),
+        ("suffix", shake, "else 0x1f ::", "else 0x01 ::"),
+        ("sharedByte", shake, "then [0x9f]", "then [0x1f]"),
+        ("laneOrder", shake, "=> block packed states n lane", "=> block packed states n lane.rev"),
+        ("squeeze", shake, "block permute s (i / rate m)", "block permute s (i / rate m + 1)"),
+        ("offset", reader, ".drop r.offset,", ".drop (r.offset + 1),"),
+    ]
+    for name, source, site, replacement in controls:
+        path = logs / f"negativeShake_{name}.lean"
+        path.write_text(mutate(source, site, replacement), encoding="utf-8")
+        reject(path, "unsolved goals", path.with_suffix(".log"), FORMAL)
     if before != snapshot():
         raise RuntimeError("library inputs changed during checking")
-    evidence = {"scope": "Lean models only, conditional on supplied backend contracts",
+    evidence = {"xof": {"modes": ["SHAKE128", "SHAKE256"], "permutation": "supplied",
+                        "rejected": [case[0] for case in controls]},
+                "scope": "Lean models only, conditional on supplied backend contracts",
                 "schemes": ["leanSPHINCS-160-v1", "ML-DSA-44 (FIPS 204, pure mode)"],
                 "sha2": {"modes": ["SHA-384", "SHA-512"], "compression": "Lean reference"},
                 "lean": version, "sources": before,
