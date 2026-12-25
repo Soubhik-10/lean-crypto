@@ -74,6 +74,14 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: false
+      - name: Check ECDSA source contracts and transitive assumptions
+        run: python3 scripts/check_ecdsa.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ecdsa-evidence
+          include-hidden-files: true
+          path: formal/.cache/library-evidence/ecdsa-*/
+          if-no-files-found: error
       - name: Check required DSA theorems and their transitive assumptions
         run: |
           rustup toolchain install 1.97.1 --profile minimal
