@@ -64,6 +64,9 @@ fn definitions(rev: &str, cache: &mut Cache) -> Names {
         if !meta.starts_with("100") || !file.ends_with(".rs") || krate.contains('/') {
             continue;
         }
+        if matches!(krate, "aggregation" | "verifier") {
+            continue;
+        }
         // These out-of-line modules have #[cfg(test)] on their declarations.
         if matches!(
             path,
@@ -233,7 +236,7 @@ fn main() {
     println!("<!-- lean-coverage-report -->");
     println!("### Rust formal verification coverage\n");
     print!(
-        "**{} of {} Rust function definitions ({:.1}%)** have at least one source-linked Lean contract. ",
+        "**{} of {} Rust function definitions in scope ({:.1}%)** have at least one source-linked Lean contract. ",
         now.covered,
         now.total,
         now.percent()
@@ -288,6 +291,11 @@ mod tests {
     #[test]
     fn reviewed_bindings_exist_in_rust_and_the_required_audits() {
         let names = definitions(REVIEWED, &mut Cache::new());
+        assert!(
+            !names
+                .iter()
+                .any(|id| id.starts_with("aggregation/") || id.starts_with("verifier/"))
+        );
         let mut seen = BTreeSet::new();
         let mut required = Names::new();
         for file in ["RustCrypto/Audit/Source", "V160/Audit", "Dsa/Native/Audit"] {

@@ -19,6 +19,7 @@ can apply to just one target or one execution path. The percentage measures
 function coverage, with no weighting by lines of code or proof strength.
 
 The reporter parses Git blobs under `crates/*/src` without running PR code.
+It excludes `lean-aggregation` and `lean-verifier` from the table and totals.
 It includes private functions, methods with bodies and alternative feature
 implementations. It skips test-only code. A literal function in a macro
 template counts once, as does a definition shared between profiles.
