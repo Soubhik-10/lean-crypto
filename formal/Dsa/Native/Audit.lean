@@ -8,6 +8,7 @@ private def audit (variants : List String) : CoreM Unit := do
      Name.str (Name.str `Dsa.Native v) "core"]
   if variants.any (·.startsWith "Ml") then
     required := required ++ [
+      `Dsa.Native.MlLink.error_preserves_output,
       `Dsa.Native.MlLink.canonical_reduces, `Dsa.Native.MlLink.center_correct,
       `Dsa.Native.MlLink.add_correct, `Dsa.Native.MlLink.mul_correct, `Dsa.Native.MlLink.divide44, `Dsa.Native.MlLink.divide65,
       `Dsa.Ml.Arithmetic.reduceFold_correct,

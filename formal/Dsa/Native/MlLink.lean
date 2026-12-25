@@ -53,4 +53,67 @@ theorem divide65 (p : MlParams) (gamma : p.gamma2 = 261888) : DivisionCorrect p 
   rw [gamma, divRem_model]
   exact divRem65 x hx
 
+/- The output is an exclusive slice. Before any use of a split slice, a
+   normal step leaves the caller's bytes alone. At a possible use allow an
+   arbitrary new buffer. This overapproximates every retry and writer. -/
+inductive Steps : Nat → List UInt8 → Nat → List UInt8 → Prop where
+  | refl (i buf) : Steps i buf i buf
+  | next {i j k before mid after} (edge : (i,j) ∈ RustMl.signEdges)
+      (effect : i ∉ RustMl.signUses → mid = before)
+      (rest : Steps j mid k after) : Steps i before k after
+
+/-- An inductive invariant for arbitrary finite paths, including loop back-edges. -/
+private theorem closed (region : Nat → Bool)
+    (check : RustMl.signEdges.all (fun (i,j) => !region i || region j) = true)
+    {i k before after} (path : Steps i before k after) :
+    region i = true → region k = true := by
+  induction path with
+  | refl => exact id
+  | next edge _ _ ih =>
+    intro h
+    apply ih
+    have step := List.all_eq_true.mp check _ edge
+    simpa [h] using step
+
+-- Every block after a possible use of the output, including the use itself.
+private def committed (i : Nat) : Bool :=
+  i == 1 || (74 ≤ i && i ≤ 92) || (102 ≤ i && i ≤ 110) || (177 ≤ i && i ≤ 182)
+
+private def failed (i : Nat) : Bool := [10, 101, 109, 110, 130].contains i
+
+private theorem no_early_write {i k before after} (path : Steps i before k after)
+    (err : k ∈ RustMl.signErrors) : after = before := by
+  induction path with
+  | refl => rfl
+  | @next i j k before mid after edge effect rest ih =>
+    rw [ih err]
+    apply effect
+    intro use
+    have h := List.all_eq_true.mp (show RustMl.signUses.all committed = true by decide) i use
+    have hj := closed committed (by decide) (Steps.next edge effect rest) h
+    have hk := List.all_eq_true.mp (show RustMl.signErrors.all (fun n => !committed n) = true
+      by decide) k err
+    simp [hj] at hk
+
+private theorem no_late_write {i k before after} (path : Steps i before k after)
+    (h : failed i = true) : after = before := by
+  induction path with
+  | refl => rfl
+  | @next i j k before mid after edge effect rest ih =>
+    have hj := closed failed (by decide) (Steps.next edge effect (Steps.refl j mid)) h
+    rw [ih hj]
+    apply effect
+    intro use
+    have hi := List.all_eq_true.mp (show RustMl.signUses.all (fun n => !failed n) = true
+      by decide) i use
+    simp [h] at hi
+
+/-- Any normal trace through either Err assignment preserves the entire
+    caller buffer, both before the error and through the remaining drops. -/
+theorem error_preserves_output {k before mid after} (err : k ∈ RustMl.signErrors)
+    (prefixPath : Steps 0 before k mid) (suffixPath : Steps k mid 110 after) :
+    after = before := by
+  have h := List.all_eq_true.mp (show RustMl.signErrors.all failed = true by decide) k err
+  exact (no_late_write suffixPath h).trans (no_early_write prefixPath err)
+
 end Dsa.Native.MlLink

@@ -5,6 +5,7 @@ Other functions, the compiler, and the cryptographic dependencies remain
 outside this source linkage.
 """
 
+import hashlib
 import re
 
 ML = {"MlDsa44": "ML44", "MlDsa65": "ML65"}
@@ -82,6 +83,48 @@ def tables(mir, actual, family):
         numbers = ", ".join(numbers)
         result.append(f"def {variant} : {structure} := ⟨{numbers}⟩")
     return "\n".join(result)
+
+
+def ml_signing_flow(mir):
+    """Project the normal edges and possible output uses of Secret::sign."""
+    source = body(mir, r"fn (?:native::)?algorithm::<impl at [^>]+>::sign\(_1: &Secret<K, L, PK>, "
+                  r"_2: Params, _3: &Public<K, L>, _4: &\[u8\], _5: &\[u8\], _6: &\[u8; 32\], _7: &mut \[u8\]\)")
+    code = blocks(source)
+    # Closure locations contain the absolute registry and sysroot paths.
+    normalized = re.sub(r"\{closure@[^{}\n]+\}", "C", code)
+    if hashlib.sha256(normalized.encode()).hexdigest() != (
+            "1bd84766a39177070bb9c17dfa0ba33d394ebc879e4f06b0a3c4956797ab4577"):
+        raise ValueError("review the ML-DSA signing flow before refreshing the output proof")
+
+    nodes = {int(i): block for i, block in re.findall(r"^bb(\d+): \{\n(.*?)^\}", code, re.M | re.S)}
+    # The three splits only partition the caller's slice. Track both fields of
+    # each pair. Any other use (even a length read) can affect all output bytes.
+    aliases = {7}
+    splits = set()
+    for pair, parent, left, right in [(30, 7, 28, 29), (39, 29, 37, 38), (43, 38, 41, 42)]:
+        split, = re.findall(rf"^_{pair} = slice::<impl \[u8\]>::split_at_mut\("
+                            rf"move _{parent}, (?:copy|move) _\d+\) -> .*", code, re.M)
+        splits.add(split)
+        for field, dest in enumerate((left, right)):
+            line = f"_{dest} = copy (_{pair}.{field}: &mut [u8]);"
+            if code.count(line) != 1:
+                raise ValueError("unexpected ML-DSA output projection")
+            splits.add(line)
+        aliases.update((pair, left, right))
+    edges, uses, errors = [], [], []
+    for i, block in nodes.items():
+        # Cleanup blocks have a distinct header and cannot return an Err.
+        edges.extend((i, j) for j in map(int, re.findall(r"\bbb(\d+)\b", block)) if j in nodes)
+        if any(line not in splits and aliases.intersection(map(int, re.findall(r"\b_(\d+)\b", line)))
+               for line in block.splitlines()):
+            uses.append(i)
+        if "_0 = const Result::<(), signature::Error>::Err(" in block:
+            errors.append(i)
+    if len(nodes) != 166 or len(edges) != 199 or len(uses) != 7 or len(errors) != 2:
+        raise ValueError("incomplete ML-DSA signing graph")
+    return (f"def signEdges : List (Nat × Nat) := {edges}\n"
+            f"def signUses : List Nat := {uses}\n"
+            f"def signErrors : List Nat := {errors}\n")
 
 
 def ml_operations(mir):
@@ -266,4 +309,6 @@ def native_bindings(mir, family, variants):
     suffix, operations = ("Ml", ml_operations) if family == "ml-dsa" else ("Slh", slh_operations)
     return (f"module\npublic import Dsa.Native.Parameters\n@[expose] public section\n"
             f"namespace Dsa.Native.Rust{suffix}\n"
-            f"{tables(mir, variants, family)}\n{operations(mir)}end Dsa.Native.Rust{suffix}\n")
+            f"{tables(mir, variants, family)}\n{operations(mir)}"
+            + (ml_signing_flow(mir) if family == "ml-dsa" else "")
+            + f"end Dsa.Native.Rust{suffix}\n")

@@ -45,6 +45,19 @@ consumption. Errors, including a partial RNG fill, leave the destination
 unchanged. Release CI also forces ML-DSA-44 to reject all 16,384 attempts
 using a test-only zero response bound and checks the destination.
 
+The [native ML-DSA proof](formal/Dsa/Native/MlLink.lean) checks that every
+normal error return from `Secret::sign` preserves the caller's bytes. Run
+`python3 scripts/check_dsa.py` with Rust 1.97.1 and the pinned Lean toolchain.
+The [MIR checker](scripts/dsa_native_mir.py) pins the release basic blocks
+and tracks the original slice and the results of all three splits. A use of
+any output part may change the entire buffer. Lean checks that such a use
+cannot reach either error assignment and that neither error path can use
+the output before returning. This covers arbitrary retries, including
+exhaustion. It assumes correct MIR lowering, exclusive access and ordinary
+slice semantics. The reviewed default builds are x86-64 Linux and Windows.
+Unwinding, successful signature contents and the rejection arithmetic are
+outside this contract.
+
 Windows x64 release checks used Rust 1.97.1 and the same public fixtures.
 The portable run followed the [scalar procedure](benchmarks/evm2/dsa/SIGNING_STACK.md)
 in temporary ML-DSA, SLH-DSA and leanSPHINCS sources. The unmodified x64
