@@ -185,7 +185,7 @@ def check(build, variants, native, evidence):
     ]:
         shadow = build / name.replace(" ", "-")
         # Lean selects the search root by namespace, so include the sibling modules.
-        shutil.copytree(build / "Dsa", shadow / "Dsa", ignore=shutil.ignore_patterns("Native"))
+        shutil.copytree(build / "Dsa", shadow / "Dsa")
         path = shadow / (module + ".lean")
         path.write_text(modified, encoding="utf-8")
         env["LEAN_PATH"] = os.pathsep.join([str(shadow), str(build)])
