@@ -27,4 +27,8 @@ pub(crate) const CURVE: Curve<9> = Curve {
     bytes: SECRET_KEY_BYTES,
 };
 
-crate::api::curve_api!(9, sha2::Sha512, rfc6979::bigint::U576, 72);
+#[cfg(feature = "native-sha2")]
+use crate::sha2::Sha512 as CurveHash;
+#[cfg(not(feature = "native-sha2"))]
+use sha2::Sha512 as CurveHash;
+crate::api::curve_api!(9, CurveHash, rfc6979::bigint::U576, 72);

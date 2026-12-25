@@ -5,6 +5,13 @@ P-384 and P-521 arithmetic and ECDSA. Both curve features are enabled
 by default. Select one with `default-features = false` and `features = ["p384"]`
 or `["p521"]`.
 
+The opt-in `native-sha2` feature uses the crate's shared SHA-512 compression
+for SHA-384 and SHA-512, including the RFC 6979 nonce digest. It supports either
+curve independently. The default remains the `sha2` dependency. The native
+backend follows [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf),
+uses no heap allocation, and erases its buffered state and compression scratch
+on drop. Digest debug output excludes the internal state.
+
 | Module | Message hash | Prehash | Secret scalar | SEC1 key (compressed / uncompressed) | Raw signature |
 | --- | --- | --- | --- | --- | --- |
 | `p384` | SHA-384 | 48 bytes | 48 bytes | 49 / 97 bytes | 96 bytes |
