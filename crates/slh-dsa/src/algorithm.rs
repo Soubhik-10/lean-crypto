@@ -257,11 +257,20 @@ impl<const N: usize> Params<N> {
         let addr = Address::new(0, path.tree);
         let tree = addr.domain(FORS_TREE, path.leaf);
         let mut roots = hashes.start(addr.domain(FORS_ROOTS, path.leaf));
-        for (&target, part) in path
-            .fors
-            .iter()
-            .zip(fors.chunks_exact((1 + self.fors_height) * N))
-        {
+        let stride = (1 + self.fors_height) * N;
+        let indices = &path.fors[..self.fors_trees];
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        let (indices, fors) = {
+            use lean_keccak_lanes::WIDTH;
+            let (groups, tail) = indices.as_chunks::<WIDTH>();
+            let mut paths = fors.chunks_exact(WIDTH * stride);
+            for (group, parts) in groups.iter().zip(&mut paths) {
+                let batch = hashes.fors_roots(tree, group, parts, self.fors_height);
+                roots.update(batch.as_flattened());
+            }
+            (tail, paths.remainder())
+        };
+        for (&target, part) in indices.iter().zip(fors.chunks_exact(stride)) {
             let (selected, auth) = part.split_at(N);
             let leaf = hashes.node(tree.position(0, target), selected);
             roots.update(&hashes.climb(tree, target, leaf, auth));

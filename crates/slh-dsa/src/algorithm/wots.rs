@@ -125,12 +125,56 @@ impl<const N: usize> Hashes<N> {
         msg: &[u8; N],
         signature: &[u8],
     ) -> [u8; N] {
+        let chains = signature.as_chunks::<N>().0;
         let lengths = digits(msg);
         let hash = addr.domain(WOTS_HASH, key);
         let mut ends = self.start(addr.domain(WOTS_PK, key));
-        for (i, part) in signature.chunks_exact(N).enumerate() {
-            let mut value = [0; N];
-            value.copy_from_slice(part);
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+        let tail = 0;
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        let tail = {
+            use lean_keccak_lanes::WIDTH;
+
+            // Work on 16 public digits at a time. Refill completed lanes from
+            // the same window, then absorb its endpoints in signature order.
+            const WINDOW: usize = 16;
+            let windows = chains.as_chunks::<WINDOW>().0;
+            for (window, mut nodes) in windows.iter().copied().enumerate() {
+                let start = window * WINDOW;
+                let mut steps = lengths.as_chunks::<WINDOW>().0[window];
+                let mut active = [0; WIDTH];
+                let mut count = 0;
+                for i in 0..WINDOW {
+                    if steps[i] == 15 {
+                        continue;
+                    }
+                    active[count] = i;
+                    count += 1;
+                    while count == WIDTH {
+                        let mut values = active.map(|j| nodes[j]);
+                        self.short_nodes(
+                            active.map(|j| hash.position(start + j, steps[j].into())),
+                            &mut values,
+                        );
+                        count = 0;
+                        for (j, value) in active.into_iter().zip(values) {
+                            nodes[j] = value;
+                            steps[j] += 1;
+                            if steps[j] < 15 {
+                                active[count] = j;
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+                for &j in &active[..count] {
+                    self.walk(hash, start + j, steps[j]..15, &mut nodes[j]);
+                }
+                ends.update(nodes.as_flattened());
+            }
+            windows.len() * WINDOW // The three checksum chains use the scalar path.
+        };
+        for (i, mut value) in chains.iter().copied().enumerate().skip(tail) {
             self.walk(hash, i, lengths[i]..15, &mut value);
             ends.update(&value);
         }

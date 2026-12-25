@@ -1,4 +1,4 @@
-//! Batch adjacent FORS leaves while keeping the scalar tree reduction.
+//! Batch FORS leaves during signing and independent paths during verification.
 
 #[cfg(test)]
 extern crate std;
@@ -39,6 +39,37 @@ pub(super) fn batched() -> bool {
 pub(super) fn end(start: Option<Instant>) {
     if let Some(start) = start {
         FORS.set(start.elapsed());
+    }
+}
+
+impl<const N: usize> Hashes<N> {
+    // All paths in a group advance at the same height. The tree number
+    // remains in the index as each low bit selects the sibling order.
+    pub(super) fn fors_roots(
+        &self,
+        tree: Address,
+        indices: &[usize; WIDTH],
+        paths: &[u8],
+        height: usize,
+    ) -> [[u8; N]; WIDTH] {
+        let paths = paths.as_chunks::<N>().0;
+        let read = |lane: usize, level: usize| paths[lane * (height + 1) + level];
+        let mut nodes = array::from_fn(|lane| read(lane, 0));
+        self.short_nodes(indices.map(|i| tree.position(0, i)), &mut nodes);
+        for level in 1..=height {
+            let mut right = array::from_fn(|lane| read(lane, level));
+            for lane in 0..WIDTH {
+                if indices[lane] >> (level - 1) & 1 != 0 {
+                    core::mem::swap(&mut nodes[lane], &mut right[lane]);
+                }
+            }
+            self.short_hashes(
+                indices.map(|i| tree.position(level, i >> level)),
+                &mut nodes,
+                Some(&right),
+            );
+        }
+        nodes
     }
 }
 
@@ -135,6 +166,29 @@ fn check_tree<const N: usize>(params: &Params<N>) {
     let prf = addr.domain(FORS_PRF, 15);
     let leaves = Leaves::new(&hashes, &seed, tree, prf);
     let size = 1 << params.fors_height;
+    // Include a final overlapping group to compare the last roots even
+    // when verification handles the last paths individually.
+    let stride = (params.fors_height + 1) * N;
+    let paths: std::vec::Vec<u8> = (0..stride * params.fors_trees).map(|i| i as u8).collect();
+    let last = params.fors_trees - WIDTH;
+    for start in (0..last).step_by(WIDTH).chain([last]) {
+        let indices = array::from_fn(|i| {
+            let t = start + i;
+            t * size + if t % 2 == 0 { 0 } else { size - 1 }
+        });
+        let group = &paths[start * stride..][..WIDTH * stride];
+        let roots = hashes.fors_roots(tree, &indices, group, params.fors_height);
+        for ((target, root), part) in indices
+            .into_iter()
+            .zip(roots)
+            .zip(group.chunks_exact(stride))
+        {
+            let (selected, auth) = part.split_at(N);
+            let leaf = hashes.node(tree.position(0, target), selected);
+            assert_eq!(root, hashes.climb(tree, target, leaf, auth));
+        }
+    }
+
     for tree_index in [0, params.fors_trees / 2, params.fors_trees - 1] {
         let start = tree_index * size;
         for target in [start, start + size - 1] {
@@ -199,7 +253,14 @@ fn check_signatures<const N: usize>(params: &Params<N>) {
             BATCHED.set(true);
             assert!(params.sign(&key[..4 * N], msg, ctx, entropy, &mut batched, None));
             assert_eq!(scalar, batched);
-            assert!(params.verify(&key[2 * N..4 * N], msg, ctx, &batched));
+            let pk = &key[2 * N..4 * N];
+            assert!(params.verify(pk, msg, ctx, &batched));
+            assert!(!params.verify(pk, msg, ctx, &batched[..batched.len() - 1]));
+            for offset in [N, 2 * N, N + params.fors_bytes() - 1] {
+                batched[offset] ^= 1;
+                assert!(!params.verify(pk, msg, ctx, &batched));
+                batched[offset] ^= 1;
+            }
         }
     }
     BATCHED.set(false);

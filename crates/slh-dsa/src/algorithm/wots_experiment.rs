@@ -46,7 +46,8 @@ fn leaf_agrees<const N: usize>() {
     let sk_seed = [0x2e; N];
     let hashes = Hashes::<N>::new(&[0x56; N]);
     let address = Address::new(0, u64::MAX);
-    let msg = [0x0f; N];
+    let mut msg = [0x0f; N];
+    msg[0] = 0x0e; // Nine active chains, one retiring after a single step.
     let digits = digits(&msg);
     let mut scalar_signature = vec![0; (2 * N + 3) * N];
     let mut batch_signature = vec![0; scalar_signature.len()];

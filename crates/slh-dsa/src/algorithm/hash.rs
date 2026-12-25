@@ -70,9 +70,22 @@ impl<const N: usize> Hashes<N> {
         finish(self.start(addr).chain(value))
     }
 
-    // SHAKE256(PK.seed || ADRS || value) fits one 136-byte rate block for both N.
+    // PK.seed || ADRS || value [|| right] fits one SHAKE256 rate block.
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[inline(never)] // Share the one-input kernel across WOTS+ and FORS.
     pub(super) fn short_nodes(&self, addresses: [Address; WIDTH], values: &mut [[u8; N]; WIDTH]) {
+        self.short_hashes(addresses, values, None);
+    }
+
+    // Keep the signer's single-input hashes free of the extra child check.
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[inline(always)]
+    pub(super) fn short_hashes(
+        &self,
+        addresses: [Address; WIDTH],
+        values: &mut [[u8; N]; WIDTH],
+        right: Option<&[[u8; N]; WIDTH]>,
+    ) {
         use core::array;
         use zeroize::Zeroize;
 
@@ -87,13 +100,28 @@ impl<const N: usize> Hashes<N> {
                 u64::from_le_bytes(addresses[lane].0.as_chunks::<8>().0[i])
             }));
         }
+        let pack = |input: &[[u8; N]; WIDTH], i: usize| {
+            Word::new(array::from_fn(|lane| {
+                u64::from_le_bytes(input[lane].as_chunks::<8>().0[i])
+            }))
+        };
         for i in 0..words {
-            state[words + 4 + i] = Word::new(array::from_fn(|lane| {
-                u64::from_le_bytes(values[lane].as_chunks::<8>().0[i])
-            }));
+            state[words + 4 + i] = pack(values, i);
         }
-        state[2 * words + 4] = Word::new([0x1f; WIDTH]);
-        state[16] = Word::new([1 << 63; WIDTH]);
+        let mut suffix = 2 * words + 4;
+        if let Some(right) = right {
+            for i in 0..words {
+                state[suffix + i] = pack(right, i);
+            }
+            suffix += words;
+        }
+        // At N=32 the parent suffix and final bit share the last rate word.
+        if suffix == 16 {
+            state[16] = Word::new([(1 << 63) | 0x1f; WIDTH]);
+        } else {
+            state[suffix] = Word::new([0x1f; WIDTH]);
+            state[16] = Word::new([1 << 63; WIDTH]);
+        }
         permute(&mut state);
         for (word, packed) in state[..words].iter().enumerate() {
             let mut lanes = packed.to_array();
