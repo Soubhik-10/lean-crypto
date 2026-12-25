@@ -1,24 +1,24 @@
 # leanSPHINCS 160-v1
 
-The Lean proofs cover **reference signing and verification** and **scalar Rust
-verification** for arbitrary signature slices. The translated cached key generator
-agrees with the reference. Standalone key generation and Rust signing
-remain partial.
+The Lean proofs connect scalar Rust key generation, signing and verification
+to the reference. For every 32-byte seed and 40-byte message, a successful
+signature verifies under the generated key. Signing can also return either
+bounded-search error. The verifier proof covers arbitrary signature slices.
 
 ## Inputs
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `1ffe6b35bd77553f391c4d1d63c8cf9f328a860c` and the
+the Rust source snapshot at `1d897ee73ecbee5eac4145c06e070bda9cb6b31f` and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
 The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
 The current source check covers **scalar AArch64 with only `v160` enabled**.
 It checks the extraction's Cargo arguments and CPU flags. The 144-bit checker
 requires its own complete five-configuration matrix. Neither check covers
-the optional `fast-keccak` backend.
+the optional `fast-keccak` or `shared-shake` backend.
 
-At `1dd82be`, Charon extracted all five 160-v1 configurations. Aeneas
+At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
 outer loop exits in `find_randomizer` and `find_encoding` and a context mismatch
 in the batched FORS signer. The x86 results obtained at `46ff406` apply only
@@ -51,14 +51,20 @@ to that older source. The new scalar check uses a separate, fresh extraction.
 | [RecoverFors](RecoverFors.lean) | From the digest and the framed tree address, Rust hashes each opening at its absolute leaf position, climbs ten levels and absorbs all 17 roots in order. It consumes exactly 3,740 bytes and returns the reference FORS key. |
 | [Verifier](Verifier.lean) | `V160.Source.verify_reference` equates the translated scalar public verdict with the reference for every 40-byte key and message and every signature slice. It covers rejection at any layer and the final root comparison. `verify_signed` applies this to successful **reference** signatures. |
 | [PublicLeaf](PublicLeaf.lean) | Successive 20-byte reads agree with the reference SHAKE stream, including reads across block boundaries. Rust derives the WOTS+C secrets and compresses the 40 chain endpoints in order to produce each public leaf. |
-| [BuildTop](BuildTop.lean) | Rust fills all 1,024 leaf slots and builds the ten internal rows. It reads ten 20-byte surrogate siblings and hashes the upper ten levels. Replacing slot one with the resulting root preserves all cached path slots. `cached_keygen` discharges the condition in `cached_public_key` for every 32-byte seed. The standalone public key still depends on the separate XMSS builder. |
+| [BuildTop](BuildTop.lean) | Rust fills all 1,024 leaf slots and builds the ten internal rows. It reads ten 20-byte surrogate siblings and hashes the upper ten levels. Replacing slot one with the resulting root preserves all cached path slots. `prepared_keygen` proves that the stored seed, serialized public key and cached paths match the same reference key for every 32-byte seed. |
+| [Standalone](Standalone.lean) | The recursive XMSS builder returns the kept root and supplies both five-node paths during signing. `standalone_keygen` proves agreement of the 40 public bytes for every 32-byte seed. |
+| [SignWots](SignWots.lean) | On successful search, scalar Rust writes the reference four-byte counter and all 40 chain values in order. It preserves the layer and tree address prefix for authentication. |
+| [SignFors](SignFors.lean) | The scalar signer writes all 17 openings in order, including each selected secret and ten siblings. The compressed roots give the reference FORS public key. |
+| [SignLayer](SignLayer.lean) | Each layer appends the counter, chains and path after the previous fields. The two rebuilt roots feed the next layers. At the top, signing uses the cached siblings. |
 | [Signer](Signer.lean), [Source](Source.lean) | Erasing the failure location from `signDetailed` recovers the specification's `Option` result. The translated cached and one-shot signers agree as computations, including all signature bytes or the exact Rust error and layer. |
 
-The signing loop theorem starts at an arbitrary layer with the corresponding
-remaining index, node, public seed prefix and byte offset. The result depends
-on that layer's reference search returning `none`. It requires no correctness
-hypothesis for the top cache or the preceding signature bytes. It does not
-establish that successful earlier stages supply the reference state.
+[SignPrepared](SignPrepared.lean) connects the search and serialization proofs
+to the translated entry points. `sign_reference` equates the one-shot result
+with `signDetailed`. It derives cache consistency from key generation. The
+three layers start at offsets 3,760, 4,664 and 5,568 and finish at 6,772.
+`signing_roundtrip` applies the verifier theorem to successful Rust signatures
+and the standalone Rust public key. This does not assert that either bounded
+search always succeeds.
 
 ## Reuse and trust
 
@@ -130,8 +136,9 @@ a translated WOTS+C target changed from 375 to 374 with the expected diagnostics
 
 | Local check | SHA-256 |
 | --- | --- |
-| Scalar extraction manifest at `1dd82be` | `4cba4ccce7c117e265f5d2dfa3212407413e5b99374320c6234732152fd5a34f` |
-| Scalar translation report at `1dd82be` | `f4c13a147a2397327e35c15f4043393fadd4fd95a67d7751a4dcb9f7b9b55321` |
+| Scalar extraction manifest at `1d897ee` | `3af25ee111f988e45a4dc3f91143a9f64cc495f96d837d34246758e6b8a49517` |
+| Scalar translation report at `1d897ee` | `32ef24d36c4a0939751ba64e9194dc5fa259b6f39f3295ca61173f8fcae95c20` |
+| Failed five-configuration report at `1d897ee` | `6e29866974840244d26cfe73ba397890ef968673c99cee4ab7f28f07590f7d98` |
 | Historical five-configuration report at `46ff406` | `ff6159a6018013c70b0ae0b856f755def65210883184dc9646cb6e9364766424` |
 
 The [Rust vector tests](../../crates/sphincs/tests/v160.rs) cover public
@@ -141,11 +148,8 @@ interoperability checks. AArch64 was translated for the proof only.
 
 ## Open obligations
 
-The standalone XMSS builder still needs a proof. The Rust
-signer needs proofs of FORS and successful layer signing, including the search,
-request and path preconditions at each layer. Acceptance of signatures from
-the reference signer leaves the Rust signing round trip open. Current x86
-signing needs translation support and fresh proofs for its batched operations.
+Current x86 signing needs translation support and fresh proofs for its
+batched operations. No x86 result follows from the scalar proof.
 
 The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 36-byte
 API. Its [manifest](../../crates/crypto/Cargo.toml) does not enable v160.

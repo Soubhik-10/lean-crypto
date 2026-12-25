@@ -406,12 +406,13 @@ theorem build_top_cache (a : hash.HashContext) (seed : Block 32#usize) (sk : Spe
       Aeneas.Std.Array.getElem!_Nat_set_eq nodes 1#usize 1 root ⟨rfl, by simp⟩]
     exact hroot
 
-/-- The cached signer retains the original seed and its public bytes agree
-    with reference key generation for every input seed. -/
-theorem cached_keygen (seed : Block 32#usize) :
+/-- The seed, serialized public key and every cached authentication path
+    all correspond to the same key generation. -/
+theorem prepared_keygen (seed : Block 32#usize) :
     signing.SigningKey.from_seed seed ⦃ key =>
-      key.seed = seed ∧ native key.public_key.val =
-        (run (Spec.keygen (native seed.val) Spec.Profile.standard.b)).1 ⦄ := by
+      let keys := run (Spec.keygen (native seed.val) Spec.Profile.standard.b)
+      key.seed = seed ∧ native key.public_key.val = keys.1 ∧ CacheMatches key.top keys.2 ⦄ := by
+  dsimp only
   let keys := run (Spec.keygen (native seed.val) Spec.Profile.standard.b)
   have pk : keys.1 = keys.2.P ++ keys.2.root := by
     unfold keys
@@ -419,9 +420,16 @@ theorem cached_keygen (seed : Block 32#usize) :
     simp only [show Spec.Profile.standard.b = 10 from rfl, ite_eq_left (by decide : 10 < 20),
       run_bind, run_pure]
   rw [pk]
-  apply cached_public_key seed keys.2 rfl
-  intro addr hp
-  apply WP.spec_mono (build_top_cache addr seed keys.2 rfl hp)
-  exact fun _ h => h.2
+  apply from_seed_cache seed keys.2 rfl (fun top => CacheMatches top keys.2)
+  exact fun addr hp => build_top_cache addr seed keys.2 rfl hp
+
+/-- The cached signer retains the original seed and its public bytes agree
+    with reference key generation for every input seed. -/
+theorem cached_keygen (seed : Block 32#usize) :
+    signing.SigningKey.from_seed seed ⦃ key =>
+      key.seed = seed ∧ native key.public_key.val =
+        (run (Spec.keygen (native seed.val) Spec.Profile.standard.b)).1 ⦄ := by
+  apply WP.spec_mono (prepared_keygen seed)
+  exact fun _ h => ⟨h.1,h.2.1⟩
 
 end V160.Source
