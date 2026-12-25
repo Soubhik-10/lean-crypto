@@ -93,20 +93,31 @@ def main():
     subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", "--run", str(audit)],
                    cwd=FORMAL, check=True)
     audit_controls(audit.read_text(encoding="utf-8"), "Adapters", logs, FORMAL)
-    for module, site, replacement in [
+    compression = (adapters / "Sha2Compression.lean").read_text(encoding="utf-8")
+    path = logs / "negativeRoundConstant.lean"
+    path.write_text(mutate(compression, "0x428a2f98d728ae22", "0x428a2f98d728ae23"), encoding="utf-8")
+    reject(path, "is false", path.with_suffix(".log"), FORMAL)
+    for index, (module, site, replacement) in enumerate([
         ("MlDsa44", "k (frame m.context m.text) raw", "k (frame [] m.text) raw"),
         ("V160", "xs.length == 6772", "xs.length == 6771"),
-    ]:
+        ("Sha2", "0xcbbb9d5dc1059ed8", "0xcbbb9d5dc1059ed9"),
+        ("Sha2", "0x80 :: List.replicate (zeros n) 0 ++", "0x81 :: List.replicate (zeros n) 0 ++"),
+        ("Sha2", "++ BigEndian.encode 16 (8 * n)", "++ BigEndian.encode 16 n"),
+        ("Sha2", "| .sha384 => 6 | .sha512 => 8", "| .sha384 => 7 | .sha512 => 8"),
+    ]):
         original = (adapters / (module + ".lean")).read_text(encoding="utf-8")
-        path = logs / ("negative" + module + ".lean")
+        path = logs / f"negative{module}_{index}.lean"
         path.write_text(mutate(original, site, replacement), encoding="utf-8")
         reject(path, "unsolved goals", path.with_suffix(".log"), FORMAL)
     if before != snapshot():
         raise RuntimeError("library inputs changed during checking")
     evidence = {"scope": "Lean models only, conditional on supplied backend contracts",
                 "schemes": ["leanSPHINCS-160-v1", "ML-DSA-44 (FIPS 204, pure mode)"],
+                "sha2": {"modes": ["SHA-384", "SHA-512"], "compression": "Lean reference"},
                 "lean": version, "sources": before,
-                "rejected": ["missing contract", "injected assumption", "dropped context", "wrong signature length"]}
+                "rejected": ["missing contract", "injected assumption", "dropped context", "wrong signature length",
+                             "SHA-2 initial word", "SHA-2 round constant", "SHA-2 padding marker",
+                             "SHA-2 length in bytes", "SHA-384 output width"]}
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
 
