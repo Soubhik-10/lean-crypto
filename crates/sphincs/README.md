@@ -45,9 +45,9 @@ The parallel path splits each 32-leaf lower XMSS tree into four disjoint
 eight-leaf subtrees. Each task has its own hash address. Only the task containing
 the selected leaf records the lower authentication path. Each join waits for
 both children and combines roots in index order. Randomizer and counter searches
-stay serial and fail in the same order. The scalar source proofs cover their
-specified kernels only. Task scheduling, path partitioning and the parallel
-joins are outside those proofs.
+stay serial and fail in the same order. The [parallel signing proof](../../formal/V160/README.md#parallel-cached-signing)
+checks the path split, root order and final result with scalar kernels. It
+assumes normal Rayon completion and ordered return of each pair.
 
 `cargo bench -p lean-sphincs --bench keccak_backend --features v160-parallel`
 compares one-shot, cached and 1/2/4-worker signatures before timing each input.

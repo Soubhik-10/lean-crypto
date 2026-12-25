@@ -239,6 +239,29 @@ private theorem build_tree (a : hash.HashContext) (seed : Block 32#usize) (h tar
   simp only [List.getElem_map,List.getElem_take,path,List.getElem_range]
   exact written'.trans (node _ _ hj'.le bound).symm
 
+private theorem xmss_parent (a addr : hash.HashContext) (level i : U32) (left right : Node)
+    (p : Bytes) (l t : Nat) (ha : native (a.val.take 29) = p ++ Spec.be 1 l ++ Spec.be 8 t)
+    (hf : addr.val.take 29 = a.val.take 29) :
+    tree.tree_parent addr .Xmss level i left right ⦃ out =>
+      native out.1.val = run (Spec.treeNode p l t level.val i.val (native left.val ++ native right.val)) ∧
+      out.2.val.take 29 = a.val.take 29 ⦄ := by
+  simp only [tree.tree_parent,Aeneas.Std.bind_assoc]
+  step with domain_address addr _ _ p l t (by rw [hf,ha]) as ⟨dom,hpre,hdom,_⟩
+  step with set_position as ⟨ctx,hctx,had⟩
+  rw [hdom,show tree.HYPERTREE.val = Spec.TREE by with_unfolding_all rfl] at had
+  simp only [List.append_assoc] at had
+  apply WP.spec_mono (hash_parent ctx left right false p _ had)
+  rintro ⟨parent,next⟩ ⟨hv,hnext⟩
+  dsimp only at hv hnext ⊢
+  constructor
+  · rw [hv]
+    simp only [Spec.treeNode,Spec.adrs,List.append_assoc,Bool.false_eq_true,ite_false]
+  · have keep := congrArg (List.take 29) hnext
+    have keep' := congrArg (List.take 29) hctx
+    simp only [List.take_take,Nat.min_eq_left (by decide : 29 ≤ 42)] at keep
+    simp only [List.take_take,Nat.min_eq_left (by decide : 29 ≤ 34)] at keep'
+    exact keep.trans (keep'.trans (hpre.trans hf))
+
 /-- The two lower layers use all five path slots. Standalone key generation
     consumes the same traversal on the kept height with an empty path. -/
 theorem xmss_path (a : hash.HashContext) (seed : Block 32#usize) (h target : U32)
@@ -260,22 +283,8 @@ theorem xmss_path (a : hash.HashContext) (seed : Block 32#usize) (h target : U32
       simp only [leaves,List.getElem_map,List.getElem_range,hv,hn,hf]
       trivial) (by
       intro addr z level i left right hz hl hi hf
-      simp only [tree.tree_parent,Aeneas.Std.bind_assoc]
-      step with domain_address addr _ _ p l t (by rw [hf,ha]) as ⟨dom,hpre,hdom,_⟩
-      step with set_position as ⟨ctx,hctx,had⟩
-      rw [hdom,hl,show tree.HYPERTREE.val = Spec.TREE by with_unfolding_all rfl] at had
-      simp only [List.append_assoc] at had
-      apply WP.spec_mono (hash_parent ctx left right false p _ had)
-      rintro ⟨parent,next⟩ ⟨hv,hnext⟩
-      dsimp only at hv hnext ⊢
-      constructor
-      · rw [hv]
-        simp only [Spec.treeNode,Spec.adrs,List.append_assoc,Bool.false_eq_true,ite_false]
-      · have keep := congrArg (List.take 29) hnext
-        have keep' := congrArg (List.take 29) hctx
-        simp only [List.take_take,Nat.min_eq_left (by decide : 29 ≤ 42)] at keep
-        simp only [List.take_take,Nat.min_eq_left (by decide : 29 ≤ 34)] at keep'
-        exact keep.trans (keep'.trans (hpre.trans hf)))
+      rw [← hl]
+      exact xmss_parent a addr level i left right p l t ha hf)
   unfold tree.build_xmss
   step with proof as ⟨pair,next,rest,hr,had,hw⟩
   rcases pair with ⟨value,_⟩
