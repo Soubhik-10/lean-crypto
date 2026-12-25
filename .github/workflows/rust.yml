@@ -136,6 +136,13 @@ jobs:
           cargo test "${packages[@]}" --release --locked --no-default-features
           cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features -- -D warnings
           cargo check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES" --target thumbv7em-none-eabi
+      - name: Check independent native SHA-2 curve builds
+        if: contains(needs.changes.outputs.adapter_packages, 'lean-ecdsa')
+        run: |
+          for curve in p384 p521; do
+            cargo test -p lean-ecdsa --release --locked --no-default-features --features "$curve,native-sha2"
+            cargo check -p lean-ecdsa --locked --lib --no-default-features --features "$curve,native-sha2" --target thumbv7em-none-eabi
+          done
       - name: Check benchmark adapters and verifier
         if: needs.changes.outputs.benchmark_checks == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push')
         run: bash scripts/check-benchmark-adapters.sh

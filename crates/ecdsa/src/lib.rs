@@ -10,6 +10,8 @@ mod arithmetic;
 mod constants;
 #[cfg(any(feature = "p384", feature = "p521"))]
 mod point;
+#[cfg(all(feature = "native-sha2", any(feature = "p384", feature = "p521")))]
+mod sha2;
 
 #[cfg(feature = "p384")]
 pub mod p384;

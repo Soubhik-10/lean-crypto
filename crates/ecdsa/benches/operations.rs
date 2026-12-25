@@ -2,7 +2,10 @@
 
 use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
 use sha2::Digest;
-use signature::{RandomizedSigner, Verifier, hazmat::PrehashVerifier};
+use signature::{
+    RandomizedSigner, Verifier,
+    hazmat::{PrehashVerifier, RandomizedPrehashSigner},
+};
 use std::{hint::black_box, time::Instant};
 
 fn batch<T>(messages: usize, operation: &mut impl FnMut() -> T) -> u128 {
@@ -44,7 +47,10 @@ fn compare<T, U>(
 ) {
     let samples = sample_pair(1, native, reference);
     for (backend, times) in ["lean-ecdsa", "RustCrypto"].into_iter().zip(samples) {
-        println!("{curve} {operation} {backend} median {} ns", times[3]);
+        println!(
+            "{curve} {operation} {backend} median {} ns ({}..{})",
+            times[3], times[0], times[6]
+        );
     }
 }
 
@@ -136,6 +142,55 @@ macro_rules! measure {
             || VerifyingKey::from_sec1_bytes(black_box(public_key.as_bytes())).unwrap(),
         );
         let digest = <$hash>::digest(message);
+        compare(
+            stringify!($curve),
+            "prehash signing",
+            || {
+                key.sign_prehash_with_rng(&mut rng, black_box(&digest))
+                    .unwrap()
+            },
+            || {
+                let signed: Signature = reference_key
+                    .sign_prehash_with_rng(&mut reference_rng, black_box(&digest))
+                    .unwrap();
+                signed
+            },
+        );
+        let long_message = [0xa5; 4096];
+        let long_signature = curve::sign(&key, &long_message, &mut rng)
+            .unwrap()
+            .to_bytes();
+        compare(
+            stringify!($curve),
+            "4096-byte signing",
+            || curve::sign(&key, black_box(&long_message), &mut rng).unwrap(),
+            || {
+                let signed: Signature = reference_key
+                    .try_sign_with_rng(&mut reference_rng, black_box(&long_message))
+                    .unwrap();
+                signed
+            },
+        );
+        compare(
+            stringify!($curve),
+            "4096-byte verification",
+            || {
+                assert!(curve::verify(
+                    black_box(public_key.as_bytes()),
+                    black_box(&long_message),
+                    black_box(&long_signature)
+                ))
+            },
+            || {
+                reference_key
+                    .verifying_key()
+                    .verify(
+                        black_box(&long_message),
+                        &Signature::from_slice(black_box(&long_signature)).unwrap(),
+                    )
+                    .unwrap()
+            },
+        );
         let native = curve::Signature::from_slice(&signature).unwrap();
         let reference = Signature::from_slice(&signature).unwrap();
         compare(
