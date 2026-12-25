@@ -31,6 +31,7 @@ FORMAL_ONLY = {
     "scripts/extract_sphincs.py", "scripts/translate_sphincs.py", "scripts/check_sphincs_source.py",
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
+    "scripts/check_shake.py",
 }
 SCRIPTS = {
     "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},

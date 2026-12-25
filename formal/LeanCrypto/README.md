@@ -27,14 +27,43 @@ tail, including the shared `0x9f` byte when only one byte remains. The
 reader proof covers arbitrary offsets, empty reads and concatenation
 across any number of blocks.
 
-The model checks the padding sizes for ML-DSA matrix inputs and SLH-DSA
-short nodes, successive full-rate sampling blocks, and the 20 + 32 byte
-160-v1 seed expansion. It assumes a permutation on the serialized state.
-The lane theorem requires componentwise permutation, the property proved
-for the [Keccak word model](../Batching/Keccak.lean). Linking the two state
-representations, Rust source and CPU selection still requires the shared
-backend. These proofs cover neither rejection sampling nor signature
-algorithms. They make no timing claim.
+The [shared backend audit](../SharedShake/Audit.lean) runs with the
+scheduled and manual [library job](../../.github/workflows/formal.yml).
+Run it separately with `python3 scripts/check_shake.py` after installing the
+pinned Lean toolchain and Rust 1.97.1. Each run builds fresh release MIR for
+[`lean-shake`](../../crates/shake/src/lib.rs), checks the initial state,
+both clones and the full finalizer basic blocks, and generates Lean
+definitions for the four rate aliases, suffix, final bit, permutation
+tables, lane mapping and cursor increments. The audit records the MIR,
+bindings, versions, input hashes and rejected mutations under
+`formal/.cache/library-evidence/shake-*/`.
+
+[Contracts](../SharedShake/Contracts.lean) proves that the word XORs and
+little-endian serialization agree with the byte model. The reader keeps
+the finalizer's pending permutation across zero-length reads. After any
+two reads it returns the requested slices and names the next byte, even
+at a rate boundary. Instantiating the permutation with the pinned EthLib
+Keccak-f[1600] model uses the [independent-lane proof](../Batching/Keccak.lean).
+The fused model requires componentwise operations in the original lane order.
+
+The runner matches the optimized update, read and permutation loops against
+reviewed hashes of their complete basic blocks. It trusts their bytewise
+loop summaries, the scalar implementation of Keccak-f, the narrow Python
+MIR translation, compiler, dependencies and hardware. The kernel checks
+the translated parameters and contracts. The axiom audit permits only
+`propext`, `Classical.choice` and `Quot.sound`. Changing the rate or suffix
+in MIR must fail in Lean. Changing lane order or the reader offset must
+fail the loop check. The audit also rejects a missing theorem or an
+injected assumption.
+
+With `shared-shake` enabled, the consumer lemmas cover the scalar ML-DSA
+matrix and eta refill schedules, SLH-DSA seeded nodes and the 160-v1
+20 + 32 byte secret expansion. They assume the call sites supply the
+specified bytes and choose the indicated path. The shared crate has no
+SIMD dispatcher. Specialized x86-64 SSE2 matrix and short-node paths
+bypass it. Consumer dispatch, rejection sampling, signing and verification
+remain separate obligations. [Execution tests](../../crates/shake/tests/shake.rs)
+and [timings](../../crates/shake/benchmarks/README.md) provide separate evidence.
 
 ## Adapter claims
 

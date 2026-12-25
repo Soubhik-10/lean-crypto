@@ -1,0 +1,297 @@
+module
+
+public import SharedShake.Rust
+public import Batching.Keccak
+
+@[expose] public section
+namespace SharedShake
+open LeanCrypto LeanCrypto.Shake EthLib.Cryptography.Hash
+
+theorem parameters (m : Mode) :
+    Rust.rateIn m = rate m ∧ Rust.rateOut m = rate m ∧ Rust.steps = (1, 8, 1, 8) := by
+  cases m <;> decide
+
+theorem padding_masks :
+    Rust.suffix = (0x1f : UInt8).toUInt64 ∧ Rust.marker = 0x8000000000000000 := by decide
+
+theorem permutation_tables :
+    Rust.rounds = Keccak.RC.toList ∧ Rust.rotations = Keccak.RHO.toList := by decide
+
+/-- The fused permutation model uses the inverse of scalar.rs's destination index. -/
+theorem lane_order : ∀ i : Fin 25,
+    let x := i.val % 5
+    let y := i.val / 5
+    Batching.KeccakModel.source[Rust.destination x y]' (by unfold Rust.destination; omega) = i.val := by
+  decide
+
+/-- Least significant byte first, matching the shift and truncation in read. -/
+def bytes (s : Rust.Words) : State := fun i =>
+  (s ⟨i.val / 8, by omega⟩ >>> UInt64.ofNat (8 * (i.val % 8))).toUInt8
+
+private theorem selectShift (b : UInt8) (i j : Fin 8) :
+    (b.toUInt64 <<< UInt64.ofNat (8 * i.val) >>> UInt64.ofNat (8 * j.val)).toUInt8 =
+      if j = i then b else 0 := by
+  apply UInt8.toBitVec_inj.1
+  apply BitVec.eq_of_getLsbD_eq
+  intro k hk
+  have rem (i : Fin 8) : 8 * i.val % 64 = 8 * i.val := Nat.mod_eq_of_lt (by omega)
+  by_cases eq : j = i
+  · subst j
+    simp [hk, rem, show 8 * i.val + k < 64 by omega]
+  · by_cases lt : j.val < i.val
+    · simp [hk, rem, eq, show 8 * j.val + k < 8 * i.val by omega]
+    · simp [hk, rem, eq, BitVec.getLsbD_of_ge b.toBitVec _
+        (show 8 ≤ 8 * j.val + k - 8 * i.val by omega)]
+
+def loadLE (b : Fin 8 → UInt8) : UInt64 :=
+  (List.finRange 8).foldl (fun x i => x ||| (b i).toUInt64 <<< UInt64.ofNat (8 * i.val)) 0
+
+theorem loadLE_byte (b : Fin 8 → UInt8) (j : Fin 8) :
+    (loadLE b >>> UInt64.ofNat (8 * j.val)).toUInt8 = b j := by
+  let readByte := fun x : UInt64 => (x >>> UInt64.ofNat (8 * j.val)).toUInt8
+  have fold (xs : List (Fin 8)) (x : UInt64) :
+      readByte (xs.foldl (fun a i => a ||| (b i).toUInt64 <<< UInt64.ofNat (8 * i.val)) x) =
+        if j ∈ xs then readByte x ||| b j else readByte x := by
+    induction xs generalizing x with
+    | nil => simp
+    | cons i xs ih =>
+      rw [List.foldl_cons, ih]
+      simp only [readByte, UInt64.shiftRight_or, UInt64.toUInt8_or, selectShift]
+      by_cases eq : j = i
+      · subst i
+        simp [UInt8.or_assoc]
+      · simp [eq]
+  simpa [readByte, loadLE] using fold (List.finRange 8) 0
+
+/-- An aligned word XOR places exactly eight bytes in one lane, in order. -/
+theorem xor_word (s : Rust.Words) (lane : Fin 25) (b : Fin 8 → UInt8) (i : Fin 200) :
+    bytes (Rust.xorLane s lane.val (loadLE b)) i =
+      if i.val / 8 = lane.val then bytes s i ^^^ b ⟨i.val % 8, by omega⟩ else bytes s i := by
+  simp only [bytes, Rust.xorLane]
+  split
+  · rw [UInt64.shiftRight_xor, UInt64.toUInt8_xor, loadLE_byte b ⟨i.val % 8, by omega⟩]
+  · rfl
+
+/-- Pack one message per component, in little-endian lane order. -/
+def pack {w : Nat} (states : Fin w → State) : Batching.KeccakModel.State w :=
+  fun lane j => loadLE fun b => states j ⟨8 * lane.val + b.val, by omega⟩
+
+def unpack (s : Keccak.State) : State :=
+  let words := #v[s.a0, s.a1, s.a2, s.a3, s.a4, s.a5, s.a6, s.a7, s.a8, s.a9, s.a10,
+    s.a11, s.a12, s.a13, s.a14, s.a15, s.a16, s.a17, s.a18, s.a19, s.a20, s.a21,
+    s.a22, s.a23, s.a24]
+  bytes fun i => words[i]
+
+open Batching.KeccakModel (project)
+
+private theorem unpack_project {w : Nat} (s : Batching.KeccakModel.State w) (j : Fin w) :
+    unpack (project s j) = bytes (fun lane => s lane j) := by
+  dsimp only [unpack]
+  apply congrArg bytes
+  funext i
+  revert i
+  repeat' refine Fin.forall_fin_succ.mpr ⟨rfl, ?_⟩
+  intro i
+  exact Fin.elim0 i
+
+theorem pack_roundtrip {w : Nat} (states : Fin w → State) (j : Fin w) :
+    unpack (project (pack states) j) = states j := by
+  rw [unpack_project]
+  funext i
+  unfold bytes pack
+  rw [loadLE_byte _ ⟨i.val % 8, by omega⟩]
+  congr 1
+  exact Fin.ext (Nat.div_add_mod i.val 8)
+
+def keccak (s : State) : State :=
+  unpack (Keccak.keccakF (project (pack (fun _ : Fin 1 => s)) 0))
+
+def packed {w : Nat} (s : Fin w → State) (lane : Fin w) : State :=
+  unpack (project (Batching.KeccakModel.permute (pack s)) lane)
+
+/-- Specialize the independent-lane squeeze law to the existing Keccak model.
+    This requires componentwise SIMD operations on any hardware realization. -/
+theorem packed_squeeze {w : Nat} (states : Fin w → State) (lane : Fin w) (n : Nat) :
+    (packedBlock packed states n)[lane.val] = block keccak (states lane) n := by
+  apply lane_blocks
+  intro s i
+  rw [packed, Batching.KeccakModel.project_permute]
+  rfl
+
+theorem xor_byte (s : Rust.Words) (pos : Nat) (b : UInt8) :
+    bytes (Rust.xorLane s (pos / 8) (b.toUInt64 <<< UInt64.ofNat (8 * (pos % 8)))) =
+      xorAt (bytes s) pos b := by
+  funext i
+  simp only [bytes, Rust.xorLane, xorAt]
+  split
+  · next h =>
+    rw [UInt64.shiftRight_xor, UInt64.toUInt8_xor,
+      selectShift b ⟨pos % 8, by omega⟩ ⟨i.val % 8, by omega⟩]
+    simp only [Fin.ext_iff]
+    split <;> split <;> first | rfl | omega | simp
+  · rw [ite_eq_right (by omega : i.val ≠ pos)]
+
+variable (m : Mode) (π : State → State)
+
+/-- Rust leaves the two XORs unpermuted until the first nonempty read. -/
+def pending (a : Absorber) : Absorber :=
+  ⟨xorAt (xorAt a.state a.pos 0x1f) (rate m - 1) 0x80, rate m⟩
+
+theorem finalize_eq (s : Rust.Words) (pos : Nat) (h : pos < rate m) :
+    let result := Rust.finalize m s pos
+    pos / 8 < 25 ∧ Rust.rateIn m / 8 - 1 < 25 ∧
+      (⟨bytes result.1, result.2⟩ : Absorber) = pending m ⟨bytes s, pos⟩ := by
+  have lane : rate m / 8 - 1 = (rate m - 1) / 8 := by cases m <;> decide
+  have marker : (0x8000000000000000 : UInt64) =
+      (0x80 : UInt8).toUInt64 <<< UInt64.ofNat (8 * ((rate m - 1) % 8)) := by cases m <;> decide
+  simp only [Rust.finalize, (parameters m).1, padding_masks.1, padding_masks.2, marker, lane,
+    xor_byte, pending]
+  cases m <;> simp [rate] at * <;> omega
+
+/-- Move a deferred permutation to just before the next output byte. -/
+def ready (r : Absorber) : Absorber :=
+  if r.pos = Rust.rateOut m then ⟨π r.state, 0⟩ else r
+
+/-- The ready state names the block and byte of the next unread output. -/
+def AtOffset (s : State) (k : Nat) (r : Absorber) : Prop :=
+  let a := ready m π r
+  ∃ n, k = rate m * n + a.pos ∧ a.pos < rate m ∧ a.state = block π s n
+
+theorem ready_pending (a : Absorber) :
+    AtOffset m π (finish m π a) 0 (pending m a) := by
+  refine ⟨0, ?_⟩
+  simp [pending, ready, (parameters m).2.1, block, finish]
+  cases m <;> decide
+
+/-- The bytewise summary of the reader leaves the cursor at RATE on an exact
+    block boundary. The zero case neither advances nor forces a permutation. -/
+def read (r : Absorber) : Nat → Bytes × Absorber
+  | 0 => ([], r)
+  | n + 1 =>
+    let a := ready m π r
+    let tail := read ⟨a.state, a.pos + Rust.steps.2.2.1⟩ n
+    (a.state ⟨a.pos % 200, by omega⟩ :: tail.1, tail.2)
+
+theorem read_eq (s : State) (k : Nat) (r : Absorber) (hr : AtOffset m π s k r) (n : Nat) :
+    (read m π r n).1 = (List.range n).map (fun i => byteAt m π s (k + i)) ∧
+      AtOffset m π s (k + n) (read m π r n).2 := by
+  induction n generalizing k r with
+  | zero => exact ⟨rfl, hr⟩
+  | succ n ih =>
+    let a := ready m π r
+    obtain ⟨j, hk, hp, hs⟩ := hr
+    change k = rate m * j + a.pos at hk
+    change a.pos < rate m at hp
+    change a.state = block π s j at hs
+    have hsize : a.pos < 200 := by cases m <;> simp [rate] at hp <;> omega
+    have first : a.state ⟨a.pos % 200, by omega⟩ = byteAt m π s k := by
+      rw [hk, squeeze_order m π s j a.pos hp, hs]
+      simp [Nat.mod_eq_of_lt hsize]
+    let next : Absorber := ⟨a.state, a.pos + 1⟩
+    have step : AtOffset m π s (k + 1) next := by
+      simp only [AtOffset, ready, next, (parameters m).2.1]
+      split
+      · refine ⟨j + 1, ?_⟩
+        simp [block, hs, Nat.mul_succ]
+        omega
+      · exact ⟨j, by simp; omega, by simp; omega, hs⟩
+    obtain ⟨tail, ht⟩ := ih _ _ step
+    simp only [read, (parameters m).2.2, List.range_succ_eq_map, List.map_cons,
+      List.map_map, Function.comp_def, Nat.add_zero]
+    change a.state _ :: (read m π next n).1 = _ ∧ AtOffset m π s _ (read m π next n).2
+    rw [first, tail, show k + (n + 1) = k + 1 + n by omega]
+    exact ⟨by simp [Nat.add_assoc, Nat.add_comm 1], ht⟩
+
+/-- Bytewise summary of the inner XOR loop. Splitting into individual bytes
+    or aligned eight-byte chunks preserves the same result. -/
+def absorb (a : Absorber) (xs : Bytes) : Absorber :=
+  xs.foldl (fun t b =>
+    let state := xorAt t.state t.pos b
+    let pos := t.pos + Rust.steps.1
+    if pos = Rust.rateIn m then ⟨π state, 0⟩ else ⟨state, pos⟩) a
+
+theorem absorb_eq : absorb m π = update m π := by
+  funext a xs
+  simp only [absorb, (parameters m).1, (parameters m).2.2]
+  rfl
+
+theorem absorb_parts (seed : Absorber) (parts : List Bytes) :
+    parts.foldl (absorb m π) (Rust.clone seed) = update m π seed parts.flatten := by
+  rw [absorb_eq]
+  exact updates m π seed parts
+
+def start (seed : Bytes) (parts : List Bytes) : Absorber :=
+  let saved := absorb m π Rust.empty seed
+  let a := parts.foldl (absorb m π) (Rust.clone saved)
+  let words : Rust.Words := fun lane => pack (fun _ : Fin 1 => a.state) lane 0
+  let result := Rust.finalize m words a.pos
+  ⟨bytes result.1, result.2⟩
+
+/-- Copy an absorbed prefix, append more inputs and make two reads. This also
+    identifies the cursor for every subsequent read, including an empty one. -/
+theorem stream (seed : Bytes) (parts : List Bytes) (a b : Nat) :
+    let input := seed ++ parts.flatten
+    let r := start m π seed parts
+    let fst := read m π r a
+    let snd := read m π fst.2 b
+    fst.1 = output m π input a ∧
+    snd.1 = (Xof.read (output m π) ⟨input, a⟩ b).1 ∧
+    AtOffset m π (finish m π (update m π initial input)) (a + b) snd.2 := by
+  have h : start m π seed parts =
+      pending m (update m π initial (seed ++ parts.flatten)) := by
+    dsimp only [start]
+    rw [absorb_parts]
+    have input : update m π (absorb m π Rust.empty seed) parts.flatten =
+        update m π initial (seed ++ parts.flatten) := by
+      simp only [absorb_eq, update, List.foldl_append]
+      rfl
+    rw [input]
+    let a := update m π initial (seed ++ parts.flatten)
+    have valid : a.pos < rate m := by
+      have hr : 0 < rate m := by cases m <;> decide
+      dsimp only [a]
+      rw [cursor m π initial hr]
+      exact Nat.mod_lt _ hr
+    have bridge := pack_roundtrip (fun _ : Fin 1 => a.state) 0
+    rw [unpack_project] at bridge
+    rw [(finalize_eq m _ a.pos valid).2.2, bridge]
+  dsimp only
+  rw [h]
+  obtain ⟨first, next⟩ := read_eq m π _ _ _ (ready_pending m π
+    (update m π initial (seed ++ parts.flatten))) a
+  rw [Nat.zero_add] at next
+  obtain ⟨second, last⟩ := read_eq m π _ _ _ next b
+  rw [read_bytes]
+  exact ⟨by simpa [output] using first, second, last⟩
+
+/-- The matrix reader appends column then row; eta sampling appends the
+    nonce low byte first. Both consume one whole rate block per refill. -/
+theorem ml_refills (rho : Vector UInt8 32) (col row : UInt8) (seed : Vector UInt8 64)
+    (nonce : UInt16) (k : Nat) :
+    let refillAt := fun mode input suffix size =>
+      let r := start mode π input [suffix]
+      (read mode π (read mode π r (size * k)).2 size).1 =
+        (Xof.read (output mode π) ⟨input ++ suffix, size * k⟩ size).1
+    refillAt .shake128 rho.toList [col, row] 168 ∧
+    refillAt .shake256 seed.toList [nonce.toUInt8, (nonce >>> 8).toUInt8] 136 := by
+  constructor
+  · simpa using (stream .shake128 π rho.toList [[col, row]] (168 * k) 168).2.1
+  · simpa using (stream .shake256 π seed.toList
+      [[nonce.toUInt8, (nonce >>> 8).toUInt8]] (136 * k) 136).2.1
+
+/-- Each SLH node continues a clone of the public-seed state. -/
+theorem slh_node {n : Nat} (seed : Vector UInt8 n) (addr : Vector UInt8 32) (value : Bytes) :
+    (read .shake256 π (start .shake256 π seed.toList [addr.toList, value]) n).1 =
+      output .shake256 π (seed.toList ++ addr.toList ++ value) n := by
+  simpa using (stream .shake256 π seed.toList [addr.toList, value] n 0).1
+
+theorem v160_secrets (prefix_bytes : Bytes) (seed : Vector UInt8 32) :
+    let r := start .shake256 π prefix_bytes [seed.toList]
+    let pk := read .shake256 π r 20
+    pk.1 ++ (read .shake256 π pk.2 32).1 = output .shake256 π (prefix_bytes ++ seed.toList) 52 := by
+  dsimp only
+  have h := stream .shake256 π prefix_bytes [seed.toList] 20 32
+  rw [h.2.1, h.1]
+  simpa [Xof.finalize, Xof.read] using seed_expansion π (prefix_bytes ++ seed.toList)
+
+end SharedShake
