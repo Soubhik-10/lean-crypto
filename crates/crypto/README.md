@@ -128,3 +128,22 @@ host-specific.
 | SLH-DSA-SHAKE-256s | 178,996 | 1,454,496 | 1,584 |
 | SLH-DSA-SHAKE-256f | 6,001 | 145,121 | 4,867 |
 | SLH-DSA-SHAKE-128s | 117,232 | 928,992 | 1,127 |
+
+## ECDSA facade checks
+
+Run `python3 scripts/check_ecdsa_facade.py` with Rust 1.97.1 and the
+repository's Lean toolchain. The [checker](../../scripts/check_ecdsa_facade.py)
+compiles the two features alone and together with defaults disabled. It
+matches the runtime constructor, formatter and complete trait MIR blocks,
+including the RNG borrow, error path and drop. The checker extracts the
+scheme tags and SEC1 compression flag and interprets accepted call sequences
+as state-passing functions. The [proofs](../../formal/Facade/Contracts.lean)
+cover unchanged arguments, borrow failure without advancing the RNG,
+backend failure, successive calls and successful verification conditional
+on the standalone signing and verification contract.
+
+The compiler, recognized MIR semantics, `RefCell`, formatting and the
+standalone backend are trusted. Only normal returns are modeled. No timing,
+entropy-quality or machine-code claim follows. The scheduled formal job
+retains the MIR, generated definitions, audit and controls for changed
+arguments, scheme selection, a missing theorem and an injected assumption.

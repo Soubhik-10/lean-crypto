@@ -114,6 +114,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - name: Check ECDSA facade dispatch and RNG forwarding
+        run: python3 scripts/check_ecdsa_facade.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ecdsa-facade-evidence
+          include-hidden-files: true
+          path: formal/.cache/library-evidence/facade-*/
+          if-no-files-found: error
+
   proofs:
     if: ${{ !inputs.verifier_only }}
     name: Kernel-check SPHINCS and implementation proofs
