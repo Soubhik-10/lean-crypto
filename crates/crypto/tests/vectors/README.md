@@ -24,3 +24,10 @@ at revision `c719d09`, from `internalProjection.json`.
   bytes of `11` (hex) with an empty context and `extraEntropy: false`.
   For the second signature use `.prehash(shake256_64)` from
   `@noble/hashes` 2.5.0 on the same message and key.
+
+* The ML-DSA signing fixtures contain `seed || pk || signature`. The seed and
+  public key are ML-DSA-keyGen-FIPS204 cases 1 and 26, respectively. Generate the
+  key with @noble/post-quantum 0.8.0, @noble/curves 2.5.0 and @noble/hashes
+  2.5.0, and check the encoded public key against NIST before signing
+  the ASCII message `lean-crypto seeded signature fixture` with context
+  `baseline` and `extraEntropy: false`.

@@ -46,7 +46,53 @@ of the Rust adapters and the backends remains open.
 
 ## Signature operation benchmarks
 
-Run `cargo bench --locked -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --bench dsa`.
+The local harness compares native ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f
+against benchmark-only RustCrypto releases. It checks that both implementations
+produce the same encoded keys and deterministic and hedged signatures, and
+cross-verifies the signatures before timing each parameter set.
+
+```sh
+cargo +1.97.1 bench --locked -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --bench dsa
+```
+
+Use `-- --check` for the paired byte checks alone, or `-- --quick` for three
+samples instead of nine. The three reproducible workloads use seeds of repeated
+`07`, `09` and `2a` bytes, message lengths of 0, 32 and 1,024 bytes,
+and context lengths of 0, 11 and 255 bytes. Both implementations consume the
+same prescribed ChaCha20 streams for SLH-DSA key generation and hedged signing in both families.
+Constructing the RNG, preparing the keys and obtaining input signatures takes
+place outside the timed loops. Key generation includes reading its seed inputs
+and dropping its output key. Both signing rows include signature encoding.
+
+The CSV reports per-operation nanoseconds (median, minimum and maximum of
+batch averages), the number of samples and operations per batch, and allocation
+and reallocation call counts for each workload in a separate untimed pass.
+Prepared verification and import-plus-verification both take raw signature bytes.
+Sub-microsecond rows can include substantial timer and harness overhead. Record
+the CPU model with `LEAN_DSA_BENCH_CPU` if the host cannot identify it and keep
+the compiler, revision, features and flags alongside the CSV. Peak stack is a
+separate measurement from allocation events and elapsed time. Hosted CodSpeed
+runs measure fixed-input simulation and have their own workflow.
+
+### Native baseline sample
+
+The [quick-run CSV](../../benchmarks/data/dsa-native-2026-12-20.csv) records
+three batches per operation from benchmark revision
+`7e3f977cf20f43ae04677ded5af1244c5db67328`, based on native source
+revision `2c9f3e8`. These measurements predate the borrowed ML-DSA prepared
+key API and the SLH-DSA top-tree cache. The run used Rust 1.97.1 on
+`x86_64-pc-windows-msvc`, an Intel Core i5-1340P, and the workspace bench
+profile (thin LTO and one codegen unit). The run enabled only `ml-dsa`
+and `slh-dsa`, used no custom Rust flags, and completed all paired checks.
+The untimed allocation passes observed zero allocations and reallocations for
+each of the three workloads in every operation. Whole-call peak stack was
+unmeasured. The harness explicitly sizes its worker stack to hold the
+expanded keys and encoded signatures used by the comparison.
+
+### Historical adapter results
+
+The following table was measured at revision `54e11a7` with external
+RustCrypto family implementations (`ml-dsa 0.1.3` and `slh-dsa 0.2.0`).
 These local observations used Rust 1.97.1 on x86_64-pc-windows-msvc,
 Core i5-1340P, the workspace bench profile (thin LTO, one codegen unit)
 and no custom Rust flags. Each entry is the median of seven batches in
