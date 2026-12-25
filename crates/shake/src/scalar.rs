@@ -1,4 +1,4 @@
-//! Keccak-f[1600], adapted from the in-house scalar Keccak permutation.
+//! `Keccak-f[1600]`, adapted from the in-house scalar Keccak permutation.
 use zeroize::Zeroizing;
 
 const ROUND_CONSTANTS: [u64; 24] = [

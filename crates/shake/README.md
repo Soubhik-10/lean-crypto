@@ -5,7 +5,7 @@ and 168-byte and 136-byte rates. Absorbers and readers can be cloned; readers
 retain their position across repeated reads. Owned state, cursors and scalar
 permutation scratch are cleared on drop. Debug output omits state contents.
 
-The safe scalar permutation adapts the in-house Keccak-f[1600] schedule to
+The safe scalar permutation adapts the in-house `Keccak-f[1600]` schedule to
 guarded scratch arrays. Ethereum Keccak-256 keeps its separate `0x01` suffix.
 There is no accelerated SHAKE dispatcher in this crate.
 
