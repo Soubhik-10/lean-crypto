@@ -18,6 +18,8 @@ private def audit : CoreM Unit := do
     `Adapters.Sha2.initial_words, `Adapters.Sha2.minimal_zeros,
     `Adapters.Sha2.padding_layout, `Adapters.Sha2.final_blocks,
     `Adapters.Sha2.load_word, `Adapters.Sha2.load_block, `Adapters.Sha2.output_order,
+    `Adapters.Sha2.round_constants, `Adapters.Sha2.schedule_words,
+    `Adapters.Sha2.round_at, `Adapters.Sha2.feed_forward,
     `Adapters.Sha2.padded_blocks, `Adapters.Sha2.update_valid, `Adapters.Sha2.updates_valid,
     `Adapters.Sha2.incremental, `Adapters.Sha2.digest_width, `Adapters.Sha2.ecdsa_input]
   let count ← LeanCrypto.audit [`LeanCrypto, `Adapters] required
@@ -25,6 +27,7 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`LeanCrypto, `LeanCrypto.Audit, `Adapters.MlDsa44, `Adapters.V160, `Adapters.Sha2]
+  let modules := #[`LeanCrypto, `LeanCrypto.Audit, `Adapters.MlDsa44, `Adapters.V160,
+    `Adapters.Sha2Compression]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Adapters/Audit.lean", fileMap := default } { env }

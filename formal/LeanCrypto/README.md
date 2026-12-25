@@ -50,9 +50,15 @@ through 111 bytes require one final block and longer tails require two.
 The model proves 16-word block parsing, ordered output of six or eight words,
 and equivalence between arbitrary updates and a single fold of padded blocks.
 
+The [shared compression reference](../Adapters/Sha2Compression.lean) checks
+the eighty constants by integer bounds on cube roots. The schedule preserves
+its first sixteen words and satisfies the recurrence at every later index.
+Each round reads an in-bounds word and constant. Feed-forward adds the final
+working words modulo 2^64. Use `digest compressBlock` for either variant.
+The streaming proof holds for any supplied compression function.
+
 The P-384 and P-521 input lemma covers the digest or an exact-width prehash
-before scalar reduction. Both fit without truncation or shifting. Compression
-is a parameter. The schedule, rounds, feed-forward, Rust correspondence,
+before scalar reduction. Both fit without truncation or shifting. Rust correspondence,
 compiler and hardware behavior, and timing remain outside this proof. HMAC
 and deterministic nonce generation separately require correct keyed hashing,
 key handling, state transitions and candidate selection.
