@@ -51,6 +51,10 @@ class SelectionTests(unittest.TestCase):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
                 self.assertEqual(plan.gates, {"quality", "rust", "adapters", "dsa_benchmarks"})
+                self.assertEqual(plan.required_jobs("push"), ["codspeed", "portability", "quality"])
+                outputs = plan.outputs(snapshot())
+                self.assertEqual(outputs["rust"], "true")
+                self.assertEqual(outputs["adapter_packages"], f"-p lean-crypto -p lean-{family}")
 
     def test_independent_curves_and_keccak_select_their_own_checks(self):
         shared = self.plan("crates/keccak-lanes/src/lib.rs")
@@ -113,7 +117,8 @@ class SelectionTests(unittest.TestCase):
     def test_formal_inputs_do_not_expand_push_checks(self):
         paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
                  "scripts/check_verifier_conformance.py", "scripts/check_sphincs_source.py",
-                 ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml")
+                 ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
+                 ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
         self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})
@@ -241,7 +246,7 @@ class SelectionTests(unittest.TestCase):
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
                     self.assertEqual(outputs["packages"], "--workspace")
-                    jobs = {"quality", "test", "adapters", "portability", "no-std", "msrv"}
+                    jobs = {"quality", "test", "portability"}
                     if event in {"pull_request", "push"}:
                         jobs.update({"security", "aggregate-fuzz", "benchmark-tests", "codspeed"})
                     self.assertEqual(set(json.loads(outputs["required_jobs"])), jobs)

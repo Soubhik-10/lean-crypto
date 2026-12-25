@@ -9,15 +9,9 @@ permissions:
 
 jobs:
   adapter:
-    name: Adapter (${{ matrix.cpu }})
+    name: Adapters (x86-64 and native)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        cpu: [x86-64, native]
-    env:
-      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -25,18 +19,25 @@ jobs:
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy
       - name: Install shell tooling
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends jq
-      - name: Check shell setup
+      - name: Check shell setup, adapters and report analysis
+        shell: bash
         run: |
           shopt -s nullglob
           for script in scripts/*.sh benchmarks/*.sh benchmarks/suite/*.sh benchmarks/prover/*.sh; do bash -n "$script"; done
-          bash benchmarks/suite/test_setup.sh
-          bash benchmarks/run.sh plan --targets native --hashing portable --recovery k256 --groups ecrecover > /dev/null
-          bash benchmarks/compare.sh verifier plan > /dev/null
-      - name: Check adapters and report analysis
-        run: |
-          cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --bench matrix --no-default-features -- -D warnings
-          cargo +1.97.1 test --locked --release -p lean-sphincs --test leanvm
+          failed=0
+          for cpu in x86-64 native; do
+            export RUSTFLAGS="-C target-cpu=$cpu"
+            echo "::group::$cpu"
+            bash benchmarks/suite/test_setup.sh || failed=1
+            bash benchmarks/run.sh plan --targets native --hashing portable --recovery k256 --groups ecrecover > /dev/null || failed=1
+            bash benchmarks/compare.sh verifier plan > /dev/null || failed=1
+            cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --bench matrix --no-default-features -- -D warnings || failed=1
+            cargo +1.97.1 test --locked --release -p lean-sphincs --test leanvm || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - name: Check the aggregate verifier benchmark end to end
-        if: matrix.cpu == 'native'
+        env:
+          RUSTFLAGS: -C target-cpu=native
         shell: bash
         run: bash benchmarks/compare.sh verifier --hashing portable --passes 1 --rounds 1 --iterations 1 --session "$RUNNER_TEMP/verifier-smoke"

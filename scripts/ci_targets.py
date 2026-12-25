@@ -24,6 +24,7 @@ WORKFLOWS = {
 }
 FORMAL_ONLY = {
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
+    ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
     "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
@@ -160,11 +161,12 @@ class Plan:
         self.reasons.append(reason)
 
     def required_jobs(self, event):
-        jobs = self.gates & {"quality", "adapters"}
+        # The Linux quality job also runs adapters, no_std and MSRV when selected.
+        jobs = self.gates & {"quality"}
         if "core" in self.gates:
             jobs.add("test")
         if "rust" in self.gates:
-            jobs.update({"portability", "no-std", "msrv"})
+            jobs.add("portability")
         if event in {"pull_request", "push"}:
             if "security" in self.gates:
                 jobs.add("security")
