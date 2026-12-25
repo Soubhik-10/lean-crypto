@@ -35,6 +35,14 @@ fn main() {
         cfg!(feature = "fast-keccak"),
         cfg!(feature = "asm-keccak")
     );
+    #[cfg(feature = "v160-parallel")]
+    let mut pools = [1, 2, 4].map(|workers| {
+        let pool = v160::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        (pool, [0u128; 7])
+    });
     let mut samples = [[0u128; 4]; 7];
     for (i, sample) in samples.iter_mut().enumerate() {
         let seed = B256::repeat_byte(0x42 + i as u8);
@@ -43,6 +51,15 @@ fn main() {
         let key = signer.public_key();
         let signature = signer.sign(&message).unwrap();
         assert!(v160::verify(&key, &message, signature.as_slice()));
+
+        #[cfg(feature = "v160-parallel")]
+        {
+            // Check every execution mode on this input before timing any of them.
+            assert_eq!(v160::sign(&seed, &message), Ok(signature));
+            for (pool, _) in &pools {
+                assert_eq!(signer.sign_parallel(&message, pool), Ok(signature));
+            }
+        }
 
         let start = Instant::now();
         let generated = black_box(v160::key_gen(black_box(&seed)));
@@ -58,6 +75,14 @@ fn main() {
         let cached = black_box(black_box(&signer).sign(black_box(&message)));
         sample[2] = start.elapsed().as_micros();
         assert_eq!(cached.unwrap(), signature);
+
+        #[cfg(feature = "v160-parallel")]
+        for (pool, times) in &mut pools {
+            let start = Instant::now();
+            let signed = black_box(black_box(&signer).sign_parallel(black_box(&message), pool));
+            times[i] = start.elapsed().as_micros();
+            assert_eq!(signed.unwrap(), signature);
+        }
 
         let start = Instant::now();
         if stack_only {
@@ -82,11 +107,21 @@ fn main() {
     .into_iter()
     .enumerate()
     {
-        let mut times = samples.map(|sample| sample[i]);
-        times.sort();
-        println!(
-            "{name} min {} median {} max {} us",
-            times[0], times[3], times[6]
+        report(name, samples.map(|sample| sample[i]));
+    }
+    #[cfg(feature = "v160-parallel")]
+    for (pool, times) in pools {
+        report(
+            &format!("cached signing (pool size {})", pool.current_num_threads()),
+            times,
         );
     }
+}
+
+fn report(name: &str, mut times: [u128; 7]) {
+    times.sort();
+    println!(
+        "{name} min {} median {} max {} us",
+        times[0], times[3], times[6]
+    );
 }

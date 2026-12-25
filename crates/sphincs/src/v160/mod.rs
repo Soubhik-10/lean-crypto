@@ -26,7 +26,37 @@ mod verifier;
 mod wots;
 
 pub use alloy_primitives::B256;
+#[cfg(feature = "v160-parallel")]
+pub use rayon_core::{ThreadPool, ThreadPoolBuilder};
 pub use signing::{SignError, SigningKey, key_gen, sign};
+
+#[cfg(feature = "v160-parallel")]
+impl SigningKey<'_> {
+    /// Signs using a caller-supplied pool for the two lower XMSS trees.
+    ///
+    /// Construct the pool once outside signing. Count each request, including
+    /// repeats and failures, toward the same per-seed [`SIGNATURE_LIMIT`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the same search exhaustion errors as [`Self::sign`].
+    pub fn sign_parallel(
+        &self,
+        message: &Message,
+        pool: &ThreadPool,
+    ) -> Result<Signature, SignError> {
+        let (pk_seed, sk_prf) = signing::expand_key(self.seed);
+        signing::sign_prepared(
+            self.seed,
+            message,
+            signing::COUNTER_LIMIT,
+            &self.public_key,
+            &self.top,
+            signing::randomizer(&sk_prf, &pk_seed, message),
+            Some(pool),
+        )
+    }
+}
 
 /// Encoded public key size, `PK.seed || PK.root`.
 pub const PUBLIC_KEY_BYTES: usize = 40;

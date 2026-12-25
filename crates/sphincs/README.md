@@ -35,7 +35,25 @@ The root API continues to use the 144-bit configuration. See the
 cargo test -p lean-sphincs --release --features v160
 ```
 
-The v160 signing and verification APIs have the same names as the root API.
+With `v160-parallel`, construct a reusable pool with
+`v160::ThreadPoolBuilder::new().num_threads(4).build()?` and call
+`signer.sign_parallel(&message, &pool)` on a cached 160-v1 key. Pool setup
+requires `std` and allocation. The serial methods keep their allocation-free
+behavior. All modes share the same per-seed request budget.
+
+The parallel path splits each 32-leaf lower XMSS tree into four disjoint
+eight-leaf subtrees. Each task has its own hash address. Only the task containing
+the selected leaf records the lower authentication path. Each join waits for
+both children and combines roots in index order. Randomizer and counter searches
+stay serial and fail in the same order. The scalar source proofs cover their
+specified kernels only. Task scheduling, path partitioning and the parallel
+joins are outside those proofs.
+
+`cargo bench -p lean-sphincs --bench keccak_backend --features v160-parallel`
+compares one-shot, cached and 1/2/4-worker signatures before timing each input.
+Pool construction is outside the measurements.
+
+The serial v160 signing and verification APIs have the same names as the root API.
 Every message byte is passed unchanged. Its source proof is tracked separately
 and is outside the existing 144-bit certificate. Aggregation and the aggregate
 verifier remain pinned to beta.3.

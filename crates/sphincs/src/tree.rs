@@ -152,8 +152,42 @@ pub(crate) fn build_xmss(
     height: u32,
     target: u32,
     path: &mut [Node],
+    #[cfg(feature = "v160-parallel")] pool: Option<&rayon_core::ThreadPool>,
 ) -> Node {
+    #[cfg(feature = "v160-parallel")]
+    if let Some(pool) = pool {
+        return pool.install(|| fork_xmss(address, seed, (height, 0), target, path));
+    }
     build_tree(address, seed, TreeKind::Xmss, height, target, path).0
+}
+
+// Split each 32-leaf lower tree into four eight-leaf tasks. Only the child
+// containing the target writes the lower authentication path. The parent
+// records the opposite root once both children have completed.
+#[cfg(feature = "v160-parallel")]
+fn fork_xmss(
+    address: &mut HashContext,
+    seed: &B256,
+    position: (u32, u32),
+    target: u32,
+    path: &mut [Node],
+) -> Node {
+    let (height, index) = position;
+    if height <= 3 {
+        return build_subtree(address, seed, &mut TreeKind::Xmss, position, target, path).0;
+    }
+    let child = height - 1;
+    let right_target = (target >> child) & 1 != 0;
+    let (left_path, right_path) = path.split_at_mut(if right_target { 0 } else { path.len() });
+    let mut other = address.clone();
+    let (left, right) = rayon_core::join(
+        || fork_xmss(address, seed, (child, 2 * index), target, left_path),
+        || fork_xmss(&mut other, seed, (child, 2 * index + 1), target, right_path),
+    );
+    if let Some(sibling) = path.get_mut(child as usize) {
+        *sibling = if right_target { left } else { right };
+    }
+    tree_parent(address, &TreeKind::Xmss, height, index, &left, &right)
 }
 
 // Above the kept subtree, the leftmost branch uses SHAKE-derived right siblings.
