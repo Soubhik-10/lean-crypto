@@ -10,6 +10,7 @@ import tomllib
 
 from dsa_mir import PARAMETERS, bindings
 from dsa_native_mir import ML, SLH, native_bindings
+from dsa_ml_wrapper import checked_wrapper
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -60,7 +61,6 @@ def check_inputs():
 def check_native(build, native, compile_module, lean):
     if not any(native.values()):
         return
-    compile_module("Dsa/Native/Parameters")
     variants = []
     for family, checked in native.items():
         if not checked:
@@ -78,8 +78,7 @@ def check_native(build, native, compile_module, lean):
                            "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
                 compile_module(module)
         else:
-            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlWire",
-                           "Dsa/Native/MlHints", "Dsa/Native/MlLink"):
+            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink"):
                 compile_module(module)
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
@@ -107,9 +106,21 @@ def check(build, variants, native):
     for module in ("LeanCrypto/Bytes", "LeanCrypto/Signature", "LeanCrypto/Audit", "Dsa/Traits"):
         compile_module(module)
     compile_module("Dsa/Rust", build)
+    compile_module("Dsa/Native/Parameters")
     for family in ("Ml", "Slh"):
         if any(v.startswith(family) for v in variants):
             compile_module("Dsa/" + family)
+            if family == "Ml":
+                wrapper = build / "ml-wrapper.mir"
+                subprocess.run(["cargo", "+1.97.1", "rustc", "--locked", "--lib", "-p",
+                                "lean-ml-dsa", "--", f"--emit=mir={wrapper}"], cwd=ROOT, check=True)
+                src = ROOT / "crates/ml-dsa/src"
+                generated = checked_wrapper(wrapper.read_text(encoding="utf-8"), src)
+                (build / "Dsa/RustMlWrapper.lean").write_text(generated, encoding="utf-8")
+                compile_module("Dsa/Native/MlWire")
+                compile_module("Dsa/Native/MlHints")
+                compile_module("Dsa/RustMlWrapper", build)
+                compile_module("Dsa/MlWrapper")
     for variant in variants:
         compile_module("Dsa/" + variant)
     lean("--run", "Dsa/Audit.lean", *variants)

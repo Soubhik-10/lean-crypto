@@ -25,6 +25,7 @@ WORKFLOWS = {
 FORMAL_ONLY = {
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
     ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
+    "scripts/dsa_ml_wrapper.py",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
     "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
