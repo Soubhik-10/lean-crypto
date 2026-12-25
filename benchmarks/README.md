@@ -103,7 +103,10 @@ The cause of the reference variation is unresolved.
 Reported percentiles describe batch averages, not individual-call latency.
 Report replay also produces per-pass medians and reproducible 95% circular
 block-bootstrap intervals using 2,000 resamples and blocks of ten within each
-pass. Those intervals do not capture all process or machine variation. These
+pass. With ten or fewer samples per pass, a block only rotates the samples.
+The report preserves the medians and sets `median_ci95_ns` to `null` and
+`bootstrap_resamples` to zero in `summary.json`.
+The intervals do not capture all process or machine variation. These
 elapsed-time results are separate from CodSpeed simulation and do not set a
 consensus gas price or isolate an individual optimization's gain.
 

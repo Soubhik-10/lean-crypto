@@ -100,7 +100,7 @@ render_native_markdown() {
         if jq -e 'any(.[];.name|startswith("macro/batched/"))' "$summary" >/dev/null; then
             printf '## Local batching experiment\n\nThese explicitly selected cases use the local adapter and are not unmodified leanVM.\nSee `summary.json` for every adapter case; they are excluded from the stock tables above.\n\n'
         fi
-        printf 'All rejection and isolated hash cases, distributions and block-bootstrap intervals remain in `summary.json` and `summary.csv`.\n'
+        printf 'See `summary.json` and `summary.csv` for all cases. In `summary.json`, the median interval is null for passes of ten samples or fewer.\n'
     } >"$destination"
 }
 
