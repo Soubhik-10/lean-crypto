@@ -9,7 +9,7 @@ bounded-search error. The verifier proof covers arbitrary signature slices.
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `e065c752e7f1e98b37018c1c7a268d515e51f5aa` and the
+the Rust source snapshot at `c1c15383a8ffa2e80c69b01e2cea0c843f1415fd` and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
 The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
