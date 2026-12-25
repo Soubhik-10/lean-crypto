@@ -9,6 +9,7 @@ Aggregate formats remain compatible with [leanVM beta.3](https://github.com/lean
 | [lean-ml-dsa](crates/ml-dsa) | Pure ML-DSA-44 and ML-DSA-65 |
 | [lean-slh-dsa](crates/slh-dsa) | Pure SLH-DSA-SHAKE-128s, 256s and 256f |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
+| [lean-shake](crates/shake) | Opt-in shared SHAKE128 and SHAKE256 streams |
 | [lean-ecdsa](crates/ecdsa) | P-384/SHA-384 and P-521/SHA-512 key generation, signing and verification |
 | [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
 | [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |

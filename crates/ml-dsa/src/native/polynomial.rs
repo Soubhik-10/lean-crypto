@@ -1,8 +1,20 @@
 //! Polynomial arithmetic and sampling for FIPS 204.
 
-#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "sse2"))))]
+#[cfg(all(
+    feature = "shared-shake",
+    any(test, not(all(target_arch = "x86_64", target_feature = "sse2")))
+))]
+use lean_shake::Shake128;
+#[cfg(feature = "shared-shake")]
+use lean_shake::Shake256;
+#[cfg(all(
+    not(feature = "shared-shake"),
+    any(test, not(all(target_arch = "x86_64", target_feature = "sse2")))
+))]
 use shake::Shake128;
-use shake::{ExtendableOutput, Shake256, Update, XofReader};
+#[cfg(not(feature = "shared-shake"))]
+use shake::Shake256;
+use shake::{ExtendableOutput, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) const N: usize = 256;

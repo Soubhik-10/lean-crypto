@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
       - run: cargo test --locked --release -p lean-sphincs --all-features
-      - run: cargo publish --locked -p lean-sphincs --dry-run
+      - run: cargo publish --locked -p lean-shake -p lean-sphincs --dry-run
 
   publish:
     needs: verify
@@ -69,10 +69,10 @@ jobs:
         if: env.HAS_INITIAL_TOKEN != 'true'
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-      - name: Publish lean-sphincs
+      - name: Publish SHAKE and lean-sphincs
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CRATES_IO_INITIAL_TOKEN }}
-        run: cargo publish --locked -p lean-sphincs --no-verify
+        run: cargo publish --locked -p lean-shake -p lean-sphincs --no-verify
 
   github-release:
     needs: publish

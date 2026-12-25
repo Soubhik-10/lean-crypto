@@ -15,6 +15,7 @@ categories = ["cryptography", "no-std"]
 workspace = true
 
 [dependencies]
+lean-shake = { path = "../shake", version = "0.1.0", optional = true }
 hybrid-array = { version = "0.4", default-features = false, features = ["extra-sizes", "zeroize"] }
 shake = { version = "0.1", default-features = false, features = ["zeroize"] }
 signature = { version = "3", default-features = false, features = ["rand_core"] }
@@ -23,3 +24,7 @@ zeroize = { version = "1.9", default-features = false }
 [target.'cfg(all(target_arch = "x86_64", target_feature = "sse2"))'.dependencies]
 bytemuck = { version = "1.25", default-features = false }
 lean-keccak-lanes.workspace = true
+
+[features]
+default = []
+shared-shake = ["dep:lean-shake"]

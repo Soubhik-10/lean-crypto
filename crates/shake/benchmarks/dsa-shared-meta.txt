@@ -1,0 +1,1 @@
+revision=d28256bd9ffb4ec115123bf95db69de6f6b2b3ed rust=rustc 1.97.1 (8bab26f4f 2026-07-14) cpu=AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD target=x86_64-windows features=ml-dsa,slh-dsa,sphincs:true,asm-keccak:false rustflags="-C link-arg=/INCREMENTAL:NO"

@@ -13,22 +13,23 @@ from ci_targets import (CORE, ADAPTERS, GATES, Snapshot, changed_paths, dependen
 
 def snapshot(extra=None):
     dependencies = {
-        "lean-sphincs": {"sha3", "serde_json"},
+        "lean-sphincs": {"sha3", "serde_json", "lean-shake"},
         "lean-aggregation": {"lean-sphincs"},
         "lean-verifier": {"lean-sphincs"},  # Also follow test-only consumers.
         "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa"},
-        "lean-ml-dsa": {"ml-dsa", "lean-keccak-lanes"},
-        "lean-slh-dsa": {"slh-dsa", "lean-keccak-lanes"},
+        "lean-ml-dsa": {"ml-dsa", "lean-keccak-lanes", "lean-shake"},
+        "lean-slh-dsa": {"slh-dsa", "lean-keccak-lanes", "lean-shake"},
         "lean-ecdsa": {"p384", "p521"},
         "lean-keccak": {"lean-keccak-lanes"},
         "lean-keccak-lanes": {"wide"},
+        "lean-shake": {"digest", "zeroize"},
     }
     packages = {name: {"path": f"crates/{name.removeprefix('lean-')}/",
                        "dependencies": deps, "production": deps,
                        "features": {"v160", "asm-keccak"} if name == "lean-sphincs" else set()}
                 for name, deps in dependencies.items()}
     packages["lean-verifier"]["production"] = set()
-    packages["lean-sphincs"]["production"] = {"sha3"}
+    packages["lean-sphincs"]["production"] = {"sha3", "lean-shake"}
     packages["lean-ecdsa"]["features"] = {"p384", "p521"}
     if extra:
         packages.update(extra)
@@ -36,7 +37,7 @@ def snapshot(extra=None):
         {"name": name, "version": "0.1.0", "dependencies": sorted(deps)}
         for name, deps in dependencies.items()
     ] + [{"name": name, "version": "1.0.0", "source": "registry+test", "checksum": "old"}
-         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa", "p384", "p521", "wide")]}
+         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa", "p384", "p521", "wide", "digest", "zeroize")]}
     return Snapshot(packages, lock)
 
 
@@ -58,7 +59,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_independent_curves_and_keccak_select_their_own_checks(self):
         shared = self.plan("crates/keccak-lanes/src/lib.rs")
-        self.assertEqual(shared.packages, ADAPTERS - {"lean-ecdsa"})
+        self.assertEqual(shared.packages, ADAPTERS - {"lean-ecdsa", "lean-shake"})
         self.assertIn("dsa_benchmarks", shared.gates)
         for crate in ("ecdsa", "keccak"):
             with self.subTest(crate=crate):
@@ -72,6 +73,11 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(out["no_std_features"], "lean-ecdsa/p384,lean-ecdsa/p521")
                     self.assertEqual(out["adapter_features"], out["no_std_features"])
                 self.assertEqual(plan.gates, expected)
+
+    def test_shared_shake_selects_all_native_consumers(self):
+        plan = self.plan("crates/shake/src/lib.rs")
+        self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs", "lean-crypto"} <= plan.packages)
+        self.assertTrue({"adapters", "dsa_benchmarks", "security"} <= plan.gates)
 
     def test_facade_only_benchmarks_dsa_inputs(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")

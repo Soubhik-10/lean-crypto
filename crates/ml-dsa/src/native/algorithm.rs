@@ -3,7 +3,11 @@
 use super::polynomial::{N, Poly, Q, canonical, center, div_rem};
 use super::{EncodedKey, Error, MlDsaParams, SigningKey, VerifyingKey};
 use core::array;
-use shake::{ExtendableOutput, Shake256, Update, XofReader};
+#[cfg(feature = "shared-shake")]
+use lean_shake::Shake256;
+#[cfg(not(feature = "shared-shake"))]
+use shake::Shake256;
+use shake::{ExtendableOutput, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
 const D: u32 = 13;

@@ -1,0 +1,28 @@
+[package]
+name = "lean-shake"
+description = "Allocation-free scalar SHAKE128 and SHAKE256 for native signatures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude.workspace = true
+keywords = ["shake", "cryptography", "no-std"]
+categories = ["cryptography", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]
+digest = { version = "0.11", default-features = false }
+zeroize = { version = "1.9", default-features = false }
+
+[dev-dependencies]
+hex-literal = "0.4"
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+sha3.workspace = true
+
+[[bench]]
+name = "shake"
+harness = false
