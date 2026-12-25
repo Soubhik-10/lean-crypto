@@ -17,6 +17,20 @@ Run the primitive comparison with the following command.
 cargo bench -p lean-keccak --bench short_inputs --features asm
 ```
 
+For the complete Linux comparison run `bash crates/keccak/benchmarks/compare.sh`
+with Rust 1.97.1, jq, binutils and Valgrind. The [comparison job](../../.github/workflows/keccak-comparison.yml)
+runs this script on x86-64 and ARM64 on manual dispatch or changes to the
+comparison driver itself. It uses the portable target settings on each host.
+ARM64 has no x86 batch or `fast-keccak` dispatch. The single-message assembly
+comparison uses the implementation reported by `sha3-asm`.
+
+Run the timing binaries directly first. Executable sizes include the benchmark
+driver and the linked runtime. The second pass uses Massif with stack tracking
+and heap tracking disabled. It exercises one set of fixtures without collecting
+timings. Peaks include the harness, process startup and library calls. They are
+observations under instrumentation, not production bounds. Check the reported
+backend for each pass because Valgrind can expose different CPU features.
+
 The `x1` rows measure single-message latency. The `x4` rows report time per
 message across four distinct inputs, including two pairs on SSE2. Compare
 `node20` rows for 160-v1 and use `digest32` as a full-digest control.

@@ -34,6 +34,7 @@ fn main() {
         cfg!(feature = "fast-keccak"),
         cfg!(feature = "asm-keccak")
     );
+    let stack_only = std::env::var_os("KECCAK_STACK_ONLY").is_some();
     let mut samples = [[0u128; 4]; 7];
     for (i, sample) in samples.iter_mut().enumerate() {
         let seed = B256::repeat_byte(0x42 + i as u8);
@@ -59,6 +60,10 @@ fn main() {
         assert_eq!(cached.unwrap(), signature);
 
         let start = Instant::now();
+        if stack_only {
+            // The fixture check already called verification. Skip repeated timing.
+            return;
+        }
         for _ in 0..100 {
             black_box(v160::verify(
                 black_box(&key),
