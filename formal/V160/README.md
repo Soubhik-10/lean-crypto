@@ -1,7 +1,9 @@
 # leanSPHINCS 160-v1
 
-The Lean proofs cover **reference signing and verification**, including successful
-signatures, and selected translated Rust operations. Full Rust source refinement remains open.
+The Lean proofs cover **reference signing and verification** and **scalar Rust
+verification** for arbitrary signature slices. The translated cached key generator
+agrees with the reference. Standalone key generation and Rust signing
+remain partial.
 
 ## Inputs
 
@@ -46,6 +48,10 @@ to that older source. The new scalar check uses a separate, fresh extraction.
 | [Walk](Walk.lean), [RecoverChains](RecoverChains.lean), [RecoverWots](RecoverWots.lean) | The translated WOTS recovery uses all 40 chain values and agrees with the reference on a complete field, including rejection of an invalid digit sum. |
 | [RecoverLayer](RecoverLayer.lean) | For the correct seed and input index, Rust recovers the reference result at each layer. On success it preserves the seed, advances the index and consumes exactly 904 or 1,204 bytes. |
 | [ForsClimb](ForsClimb.lean) | From the absolute FORS position, a leaf hash and ten siblings, Rust reconstructs the reference tree root and preserves the remaining input. |
+| [RecoverFors](RecoverFors.lean) | From the digest and the framed tree address, Rust hashes each opening at its absolute leaf position, climbs ten levels and absorbs all 17 roots in order. It consumes exactly 3,740 bytes and returns the reference FORS key. |
+| [Verifier](Verifier.lean) | `V160.Source.verify_reference` equates the translated scalar public verdict with the reference for every 40-byte key and message and every signature slice. It covers rejection at any layer and the final root comparison. `verify_signed` applies this to successful **reference** signatures. |
+| [PublicLeaf](PublicLeaf.lean) | Successive 20-byte reads agree with the reference SHAKE stream, including reads across block boundaries. Rust derives the WOTS+C secrets and compresses the 40 chain endpoints in order to produce each public leaf. |
+| [BuildTop](BuildTop.lean) | Rust fills all 1,024 leaf slots and builds the ten internal rows. It reads ten 20-byte surrogate siblings and hashes the upper ten levels. Replacing slot one with the resulting root preserves all cached path slots. `cached_keygen` discharges the condition in `cached_public_key` for every 32-byte seed. The standalone public key still depends on the separate XMSS builder. |
 | [Signer](Signer.lean), [Source](Source.lean) | Erasing the failure location from `signDetailed` recovers the specification's `Option` result. The translated cached and one-shot signers agree as computations, including all signature bytes or the exact Rust error and layer. |
 
 The signing loop theorem starts at an arbitrary layer with the corresponding
@@ -135,12 +141,11 @@ interoperability checks. AArch64 was translated for the proof only.
 
 ## Open obligations
 
-The Rust top tree and root, standalone key generation, FORS signing, successful
-layer signing and construction of the cached nodes still require proofs.
-The signing loop must establish the search and path preconditions at each layer.
-FORS recovery, composition of the three layers in the Rust verifier and the
-implementation round trip remain open. Current x86 signing
-needs translation support and fresh proofs for its batched operations.
+The standalone XMSS builder still needs a proof. The Rust
+signer needs proofs of FORS and successful layer signing, including the search,
+request and path preconditions at each layer. Acceptance of signatures from
+the reference signer leaves the Rust signing round trip open. Current x86
+signing needs translation support and fresh proofs for its batched operations.
 
 The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 36-byte
 API. Its [manifest](../../crates/crypto/Cargo.toml) does not enable v160.
