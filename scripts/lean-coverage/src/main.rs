@@ -118,10 +118,22 @@ fn affected(theorem: &str, path: &str) -> bool {
             | "formal/lakefile.toml"
             | "formal/lake-manifest.json"
             | ".github/workflows/formal.yml"
-    ) || path.starts_with("formal/LeanCrypto")
-        || path.starts_with(".cargo/")
+    ) || path.starts_with(".cargo/")
     {
         return true;
+    }
+    // The three source checkers compile selected modules, never the umbrella import.
+    if path == "formal/LeanCrypto.lean" {
+        return false;
+    }
+    if let Some(module) = path.strip_prefix("formal/LeanCrypto/") {
+        return match module {
+            "Bytes.lean" | "BigEndian.lean" | "Merkle.lean" => true,
+            "Audit.lean" => !theorem.starts_with("V160."),
+            "Signature.lean" => !theorem.starts_with("Rust"),
+            "Hash.lean" | "OrderedPrefix.lean" => theorem.starts_with("Rust"),
+            _ => false,
+        };
     }
     let crate_input = |name: &str| {
         path.strip_prefix("crates/")
@@ -334,7 +346,10 @@ mod tests {
             "ml-dsa/src/native/polynomial.rs:center".into(),
             "ecdsa/src/api.rs:other".into(),
         ]);
-        let shared = report(&names, "formal/Adapters/Sha2.lean\0");
+        let shared = report(
+            &names,
+            "formal/Adapters/Sha2.lean\0formal/LeanCrypto.lean\0formal/LeanCrypto/Shake.lean\0",
+        );
         assert_eq!(
             (
                 shared.all.covered,
@@ -344,6 +359,8 @@ mod tests {
             ),
             (3, 0, 1, 2)
         );
+        let signature = report(&names, "formal/LeanCrypto/Signature.lean\0");
+        assert_eq!((signature.all.covered, signature.all.pending), (1, 2));
         let report = report(
             &names,
             "crates/sphincs/src/v160/mod.rs\0crates/ml-dsa/README.md\0",
