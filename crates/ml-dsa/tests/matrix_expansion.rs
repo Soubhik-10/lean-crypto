@@ -51,7 +51,7 @@ macro_rules! check_parameters {
                 assert!(imported.verify_with_context(&message, context, deterministic.as_slice()));
 
                 let hint_offset = deterministic.len() - $omega - $rows;
-                for case in 0..6 {
+                for case in 0..7 {
                     let mut malformed = deterministic.clone();
                     let hints = &mut malformed[hint_offset..];
                     hints.fill(0);
@@ -77,6 +77,8 @@ macro_rules! check_parameters {
                             }
                             hints[$omega..].fill($omega as u8);
                         }
+                        // A canonical empty hint with a wrong challenge.
+                        6 => {}
                         _ => unreachable!(),
                     }
                     assert!(!imported.verify_with_context(&message, context, &malformed));

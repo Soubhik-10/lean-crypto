@@ -249,7 +249,18 @@ impl<const K: usize, const L: usize> Public<K, L> {
             approx.sub(&c_ntt.pointwise(&self.t1_ntt[i]));
             approx.intt();
             let end = usize::from(hint_counts[i]);
-            pack_high_bits::<GAMMA2>(packed, &approx, &hint_positions[start..end]);
+            let modulus = (Q - 1) / (2 * GAMMA2);
+            let mut high: [u8; N] = array::from_fn(|j| decompose::<GAMMA2>(approx.0[j]).0 as u8);
+            for &position in &hint_positions[start..end] {
+                let index = usize::from(position);
+                let (value, low) = decompose::<GAMMA2>(approx.0[index]);
+                high[index] = if low > 0 {
+                    ((value + 1) % modulus) as u8
+                } else {
+                    ((value + modulus - 1) % modulus) as u8
+                };
+            }
+            pack(packed, w1_bits, |j| u32::from(high[j]));
             digest.update(packed);
             start = end;
         }
@@ -443,23 +454,6 @@ const fn w1_bits<const GAMMA2: i32>() -> usize {
     ((Q - 1) / (2 * GAMMA2) - 1).ilog2() as usize + 1
 }
 
-/// Hints have already been validated as strictly increasing public positions.
-fn pack_high_bits<const GAMMA2: i32>(dst: &mut [u8], poly: &Poly, mut hints: &[u8]) {
-    let modulus = (Q - 1) / (2 * GAMMA2);
-    pack(dst, w1_bits::<GAMMA2>(), |i| {
-        let (mut high, low) = decompose::<GAMMA2>(poly.0[i]);
-        if hints.first().copied().map(usize::from) == Some(i) {
-            high = if low > 0 {
-                (high + 1) % modulus
-            } else {
-                (high + modulus - 1) % modulus
-            };
-            hints = &hints[1..];
-        }
-        high as u32
-    });
-}
-
 /// Algorithm 36. Input is in [0, q). The top interval wraps to high bits
 /// zero and its signed low part is one smaller because q ≡ 1 mod 2γ₂.
 #[inline]
@@ -504,51 +498,5 @@ mod tests {
                 assert_eq!(value as u32, values[i], "{bits}-bit coefficient {i}");
             });
         }
-    }
-
-    #[test]
-    fn ordered_hints_match_two_pass_high_bits() {
-        fn check<const GAMMA2: i32>() {
-            let modulus = (Q - 1) / (2 * GAMMA2);
-            let boundaries = [
-                0,
-                1,
-                GAMMA2 - 1,
-                GAMMA2,
-                GAMMA2 + 1,
-                2 * GAMMA2,
-                Q - GAMMA2 - 1,
-                Q - GAMMA2,
-                Q - 2,
-                Q - 1,
-            ];
-            let poly = Poly(array::from_fn(|i| boundaries[i % boundaries.len()]));
-            let all: [u8; N] = array::from_fn(|i| i as u8);
-            let sparse = [0, 2, 7, 31, 64, 127, 254, 255];
-            for hints in [&[][..], &sparse[..], &all[..]] {
-                let mut high: [u8; N] = array::from_fn(|i| decompose::<GAMMA2>(poly.0[i]).0 as u8);
-                for &i in hints {
-                    let (value, low) = decompose::<GAMMA2>(poly.0[usize::from(i)]);
-                    high[usize::from(i)] = if low > 0 {
-                        ((value + 1) % modulus) as u8
-                    } else {
-                        ((value + modulus - 1) % modulus) as u8
-                    };
-                }
-                let mut expected = [0u8; N * 6 / 8];
-                let bits = w1_bits::<GAMMA2>();
-                for (i, value) in high.iter().enumerate() {
-                    for bit in 0..bits {
-                        expected[(i * bits + bit) / 8] |=
-                            ((value >> bit) & 1) << ((i * bits + bit) % 8);
-                    }
-                }
-                let mut actual = [0; N * 6 / 8];
-                pack_high_bits::<GAMMA2>(&mut actual[..N * bits / 8], &poly, hints);
-                assert_eq!(actual, expected);
-            }
-        }
-        check::<95_232>();
-        check::<261_888>();
     }
 }
