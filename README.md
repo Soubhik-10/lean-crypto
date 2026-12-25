@@ -5,7 +5,7 @@ Aggregate formats remain compatible with [leanVM beta.3](https://github.com/lean
 
 | Crate | Purpose |
 | --- | --- |
-| [lean-crypto](crates/crypto) | Shared signing traits and optional signature adapters |
+| [lean-crypto](crates/crypto) | Shared traits for leanSPHINCS, ML-DSA, SLH-DSA and optional ECDSA adapters |
 | [lean-ml-dsa](crates/ml-dsa) | Pure ML-DSA-44 and ML-DSA-65 |
 | [lean-slh-dsa](crates/slh-dsa) | Pure SLH-DSA-SHAKE-128s, 256s and 256f |
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
@@ -35,7 +35,9 @@ and [FIPS 205](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=53)
 The leanSPHINCS numbers identify its parameter profiles. Expanded ML-DSA secret
 key encodings are 2,560 / 4,032 bytes; this API takes 32-byte seeds instead.
 The shared signing API enables ML-DSA and SLH-DSA with its optional
-`ml-dsa` and `slh-dsa` features. Both use pure mode.
+`ml-dsa` and `slh-dsa` features. Both use pure mode. For ECDSA, select
+`p384` or `p521` independently and supply a cryptographic RNG to
+[`RandomizedSigner`](crates/crypto#ecdsa).
 ECDSA public-key sizes list compressed / uncompressed SEC1 encodings; the
 classical security designations follow [NIST's comparable-strength table](https://csrc.nist.gov/csrc/media/projects/cryptographic-module-validation-program/documents/fips140-2/fips1402ig.pdf#page=126).
 

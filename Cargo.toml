@@ -42,6 +42,7 @@ uninlined_format_args = "warn"
 use_self = "warn"
 
 [workspace.dependencies]
+lean-ecdsa = { version = "0.1.0", path = "crates/ecdsa", default-features = false }
 lean-keccak-lanes = { version = "0.1.0", path = "crates/keccak-lanes" }
 lean-ml-dsa = { version = "0.1.0", path = "crates/ml-dsa", default-features = false }
 lean-slh-dsa = { version = "0.1.0", path = "crates/slh-dsa", default-features = false }

@@ -32,6 +32,24 @@ its 36 encoded bytes. Both keys report `Scheme::LeanSphincs`.
 Enable `asm-keccak` for assembly hashing. Disable default features to use
 `Signer`, `Verifier` and `Scheme` without any dependencies.
 
+## ECDSA
+
+| Feature | Standalone key in `lean-ecdsa` | Shared scheme | Raw signature |
+| --- | --- | --- | --- |
+| `p384` | `p384::SigningKey` | `Scheme::EcdsaP384` | 96 bytes |
+| `p521` | `p521::SigningKey` | `Scheme::EcdsaP521` | 132 bytes |
+
+Enable either feature or both. The curve modules are available under
+`lean_crypto::ecdsa`. Pass a borrowed key and a mutable cryptographic RNG
+to `ecdsa::RandomizedSigner::new(&key, &mut rng)`. Each `Signer::sign`
+call advances that RNG through the standalone signing function. The
+adapter borrows the RNG exclusively and cannot be shared across threads.
+
+The shared traits take original messages and raw `r || s` signatures.
+`verifying_key()` returns an uncompressed SEC1 point. Both compressed and
+uncompressed `EncodedPoint` values implement `Verifier`. For exact-width
+digests, use the curve's separate `sign_prehash` and `verify_prehash` APIs.
+
 ## Adapter verification
 
 [Issue #21](https://github.com/Soubhik-10/lean-crypto/issues/21) tracks the
