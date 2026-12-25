@@ -8,7 +8,8 @@ bit and a complete 32-byte address. Endpoints are absorbed in chain order.
 The remaining chain or chains use the scalar path (one with SSE2 and three
 with AVX2).
 The batch clears its chain buffers, extracted words and packed state.
-Other targets and signature recovery use scalar hashing.
+Other targets use scalar hashing. See [verification measurements](SLH_VERIFY.md)
+for the separate recovery path.
 
 ## Signing on the integrated path
 
@@ -50,8 +51,8 @@ includes the profiling overhead.
 | AVX2 | SHAKE-256f | 106.943 [103.408–109.997] | 62.344 [61.596–75.866] | −41.7% | 5.248 [5.046–5.943] | 3.133 [3.031–4.347] | 83.0% |
 
 Each row compares modes within one binary. The two binaries ran separately,
-so their absolute times include different host conditions. Verification uses
-the scalar recovery function. The scratch declarations account for 400/800
+so their absolute times include different host conditions. Verification used
+the scalar recovery function in this experiment. Scratch includes 400/800
 bytes of packed state, 32–64/64–128 bytes of chain storage and up to 16/32
 bytes of extracted lane words for SSE2/AVX2, respectively. These sizes omit
 other frames, compiler spills, and public addressing data.
