@@ -1,0 +1,151 @@
+diff --git a/crates/sphincs/src/signing.rs b/crates/sphincs/src/signing.rs
+index 2c02841..d14912f 100644
+--- a/crates/sphincs/src/signing.rs
++++ b/crates/sphincs/src/signing.rs
+@@ -7,7 +7,7 @@ use super::{
+         CONTEXT, FORS_BYTES, KEPT_HEIGHT, LAYER_HEIGHTS, MAX_TREE_HEIGHT, NODE_BYTES, SEED_TAG,
+         WOTS_BYTES, digest_index,
+     },
+-    tree::{TopTree, build_xmss, top_root},
++    tree::{TopTree, build_xmss, build_xmss_with_leaf, top_root},
+     wots,
+ };
+ use alloy_primitives::{B256, keccak256_uncached};
+@@ -271,11 +271,21 @@ fn sign_prepared(
+         if layer == LAYER_HEIGHTS.len() - 1 {
+             path = top.path(leaf);
+         } else {
+-            node = build_xmss(
++            // Complete the emitted chain intermediates instead of deriving the
++            // selected leaf's secret chains again during tree construction.
++            let selected = wots::recover_wots(
++                &mut address,
++                &mut super::signature::Reader::new(&output[..WOTS_BYTES]),
++                leaf,
++                node,
++            )
++            .expect("the emitted WOTS+C signature has an admissible encoding");
++            node = build_xmss_with_leaf(
+                 &mut address,
+                 seed,
+                 height,
+                 leaf,
++                selected,
+                 &mut path[..height as usize],
+             );
+         }
+diff --git a/crates/sphincs/src/tree.rs b/crates/sphincs/src/tree.rs
+index dac3e25..e17beed 100644
+--- a/crates/sphincs/src/tree.rs
++++ b/crates/sphincs/src/tree.rs
+@@ -36,6 +36,10 @@ const TOP_LEAVES: usize = 1 << KEPT_HEIGHT;
+ )]
+ pub(crate) enum TreeKind {
+     Xmss,
++    XmssWithLeaf {
++        index: u32,
++        leaf: Node,
++    },
+     Fors {
+         tree_index: u32,
+         key_pair: u32,
+@@ -50,7 +54,13 @@ fn tree_leaf(
+     index: u32,
+ ) -> (Node, Node) {
+     match kind {
+-        TreeKind::Xmss => (wots::public_leaf(address, seed, index), Node::ZERO),
++        TreeKind::XmssWithLeaf {
++            index: selected,
++            leaf,
++        } if index == *selected => (*leaf, Node::ZERO),
++        TreeKind::Xmss | TreeKind::XmssWithLeaf { .. } => {
++            (wots::public_leaf(address, seed, index), Node::ZERO)
++        }
+         TreeKind::Fors {
+             tree_index,
+             key_pair,
+@@ -73,7 +83,7 @@ fn tree_parent(
+     right: &Node,
+ ) -> Node {
+     match kind {
+-        TreeKind::Xmss => {
++        TreeKind::Xmss | TreeKind::XmssWithLeaf { .. } => {
+             address.set_domain(HYPERTREE, 0);
+             address.set_position(height, index);
+         }
+@@ -156,6 +166,75 @@ pub(crate) fn build_xmss(
+     build_tree(address, seed, TreeKind::Xmss, height, target, path).0
+ }
+ 
++// The supplied public leaf must belong to target in the address's current tree.
++pub(crate) fn build_xmss_with_leaf(
++    address: &mut HashContext,
++    seed: &B256,
++    height: u32,
++    target: u32,
++    leaf: Node,
++    path: &mut [Node],
++) -> Node {
++    build_tree(
++        address,
++        seed,
++        TreeKind::XmssWithLeaf {
++            index: target,
++            leaf,
++        },
++        height,
++        target,
++        path,
++    )
++    .0
++}
++
++#[cfg(test)]
++#[test]
++fn selected_signed_leaf_preserves_lower_tree_roots_and_paths() {
++    use super::{PublicKey, params::WOTS_BYTES};
++
++    let seed = B256::repeat_byte(0x42);
++    let public_key = PublicKey::repeat_byte(0x55);
++    for (layer, &height) in LAYER_HEIGHTS[..LAYER_HEIGHTS.len() - 1].iter().enumerate() {
++        for target in [0, 1 << (height - 1), (1 << height) - 1] {
++            let mut address = HashContext::new(&public_key);
++            address.set_tree(layer as u32, 0x1234);
++            let mut reference = address.clone();
++            let message = Node::repeat_byte(0x73);
++            let mut signature = [0; WOTS_BYTES];
++            assert_eq!(
++                wots::sign(
++                    &mut address,
++                    &seed,
++                    target,
++                    &message,
++                    &mut signature,
++                    100_000
++                ),
++                Some(())
++            );
++            let leaf =
++                wots::recover_wots(&mut address, &mut Reader::new(&signature), target, message)
++                    .unwrap();
++            assert_eq!(leaf, wots::public_leaf(&mut reference, &seed, target));
++            let mut expected_path = [Node::ZERO; MAX_TREE_HEIGHT];
++            let expected = build_xmss(&mut reference, &seed, height, target, &mut expected_path);
++            let mut actual_path = [Node::ZERO; MAX_TREE_HEIGHT];
++            let actual =
++                build_xmss_with_leaf(&mut address, &seed, height, target, leaf, &mut actual_path);
++            assert_eq!(actual, expected);
++            assert_eq!(actual_path, expected_path);
++            // The caller observes the same final hash address, including when
++            // the skipped leaf is the final leaf visited by the traversal.
++            assert_eq!(
++                address.hash_node(&message.0),
++                reference.hash_node(&message.0)
++            );
++        }
++    }
++}
++
+ // Above the kept subtree, the leftmost branch uses SHAKE-derived right siblings.
+ pub(crate) fn top_root(
+     address: &mut HashContext,
