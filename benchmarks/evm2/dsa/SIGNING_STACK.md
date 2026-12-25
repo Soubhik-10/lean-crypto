@@ -36,6 +36,12 @@ Both owned wrappers make two full-signature copies in the generated assembly.
 The buffer wrapper makes no full-signature copy. It passes the destination to
 the same algorithm. ML-DSA retries reuse its algorithm frame.
 
+With the top-tree cache API and batched WOTS+ integrated, a Rust 1.97.1
+release recheck of SHAKE-256f measured 99,848 bytes for the direct wrapper
+and 104 bytes for the buffer wrapper on x64. The Cortex-M wrappers used
+99,784 and 40 bytes respectively. These counts include saved registers and
+exclude the destination and the signing algorithm's own stack frames.
+
 Reproduce the call-site assembly from the repository root. Set `target` to
 `x86_64-pc-windows-msvc` or `thumbv7em-none-eabi` with the target installed.
 
