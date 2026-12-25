@@ -2,7 +2,8 @@
 
 Both family APIs accept an exact-length buffer through `sign_with_context_into`
 and `sign_randomized_into`. An invalid context or output length is rejected
-before the signing code requests randomness or writes output.
+before the signing code requests randomness or writes output. SLH-DSA
+`PreparedSigningKey` accepts the same buffers while reusing its top tree.
 
 SLH-DSA validates its arguments before the first write. ML-DSA writes output
 after accepting a full attempt, so exhaustion leaves the buffer unchanged.
