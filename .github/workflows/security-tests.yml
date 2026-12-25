@@ -27,59 +27,56 @@ defaults:
     shell: bash
 
 jobs:
-  cache_regression:
-    name: Secret hash cache regression
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      RUSTFLAGS: '-C target-cpu=x86-64'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - name: Check cache isolation
-        run: |
-          cargo +1.97.1 clippy --locked --manifest-path testing/Cargo.toml --test cache_regression --features cache-regression -- -D warnings
-          cargo +1.97.1 test --release --locked --manifest-path testing/Cargo.toml --test cache_regression --features cache-regression
-
-  differential:
-    name: Differential (${{ matrix.name }})
+  security:
+    name: Security (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 330 || 60 }}
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
-          - { name: sse2-rustcrypto, os: ubuntu-24.04, flags: '-C target-cpu=x86-64', features: '' }
-          - { name: native-rustcrypto, os: ubuntu-24.04, flags: '-C target-cpu=native', features: '' }
-          - { name: sse2-asm, os: ubuntu-24.04, flags: '-C target-cpu=x86-64', features: asm-keccak }
-          - { name: native-asm, os: ubuntu-24.04, flags: '-C target-cpu=native', features: asm-keccak }
-          - { name: sse2-tiny, os: ubuntu-24.04, flags: '-C target-cpu=x86-64', features: tiny-keccak }
-          - { name: native-tiny, os: ubuntu-24.04, flags: '-C target-cpu=native -C no-vectorize-slp', features: tiny-keccak }
-          - { name: arm64-rustcrypto, os: ubuntu-24.04-arm, flags: '-C target-cpu=native', features: '' }
-          - { name: arm64-asm, os: ubuntu-24.04-arm, flags: '-C target-cpu=native', features: asm-keccak }
+          # Share compiled dependencies only within a runner and RUSTFLAGS combination.
+          - { name: sse2, os: ubuntu-24.04, flags: '-C target-cpu=x86-64', backends: 'rustcrypto asm tiny', fuzz: rustcrypto }
+          - { name: native, os: ubuntu-24.04, flags: '-C target-cpu=native', backends: 'rustcrypto asm', fuzz: asm }
+          - { name: native-tiny, os: ubuntu-24.04, flags: '-C target-cpu=native -C no-vectorize-slp', backends: tiny, fuzz: tiny }
+          - { name: arm64, os: ubuntu-24.04-arm, flags: '-C target-cpu=native', backends: 'rustcrypto asm', fuzz: '' }
     env:
       RUSTFLAGS: ${{ matrix.flags }}
-      FEATURES: ${{ matrix.features }}
+      BACKENDS: ${{ matrix.backends }}
+      FUZZ_BACKEND: ${{ matrix.fuzz }}
       REQUESTED_CASES: ${{ inputs.cases }}
+      REQUESTED_SECONDS: ${{ inputs.fuzz_seconds }}
       EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - name: Install Rust
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - name: Validate harness and compare implementations
+      - name: Check cache isolation
+        if: matrix.name == 'sse2'
         run: |
-          feature_args=()
-          if [[ -n "$FEATURES" ]]; then feature_args=(--features "$FEATURES"); fi
-          cargo +1.97.1 clippy --locked --manifest-path testing/Cargo.toml --all-targets "${feature_args[@]}" -- -D warnings
-          cargo +1.97.1 test --release --locked --manifest-path testing/Cargo.toml "${feature_args[@]}"
+          cargo +1.97.1 clippy --locked --manifest-path testing/Cargo.toml --test cache_regression --features cache-regression -- -D warnings
+          cargo +1.97.1 test --release --locked --manifest-path testing/Cargo.toml --test cache_regression --features cache-regression
+      - name: Validate harness and compare implementations
+        if: ${{ !cancelled() }}
+        run: |
           cases=256
           if [[ "$EVENT_NAME" == schedule ]]; then cases=10000; fi
           if [[ -n "$REQUESTED_CASES" ]]; then cases="$REQUESTED_CASES"; fi
           seed=$(python3 -c 'import hashlib,os; print(hashlib.sha256((os.environ["GITHUB_RUN_ID"]+"/"+os.environ["GITHUB_RUN_ATTEMPT"]).encode()).hexdigest())')
-          cargo +1.97.1 run --release --locked --manifest-path testing/Cargo.toml "${feature_args[@]}" --bin differential -- --cases "$cases" --jobs 4 --seed "$seed" --out testing/results/ci
+          failed=0
+          for backend in $BACKENDS; do
+            echo "::group::Differential $backend"
+            features=()
+            if [[ $backend != rustcrypto ]]; then features=(--features "$backend-keccak"); fi
+            cargo +1.97.1 clippy --locked --manifest-path testing/Cargo.toml --all-targets "${features[@]}" -- -D warnings &&
+              cargo +1.97.1 test --release --locked --manifest-path testing/Cargo.toml "${features[@]}" &&
+              cargo +1.97.1 run --release --locked --manifest-path testing/Cargo.toml "${features[@]}" --bin differential -- \
+                --cases "$cases" --jobs 4 --seed "$seed" --out "testing/results/$backend" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - name: Save summaries and counterexamples
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -89,58 +86,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  fuzz:
-    name: Fuzz (${{ matrix.mode.name }}, ${{ matrix.target }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [verify_wire, mutate_valid, sign_differential]
-        mode:
-          - { name: sse2-rustcrypto, flags: '-C target-cpu=x86-64', features: '' }
-          - { name: native-asm, flags: '-C target-cpu=native', features: asm-keccak }
-          - { name: native-tiny, flags: '-C target-cpu=native -C no-vectorize-slp', features: tiny-keccak }
-    env:
-      RUSTFLAGS: ${{ matrix.mode.flags }}
-      FEATURES: ${{ matrix.mode.features }}
-      FUZZ_TARGET: ${{ matrix.target }}
-      REQUESTED_SECONDS: ${{ inputs.fuzz_seconds }}
-      EVENT_NAME: ${{ github.event_name }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
       - name: Install fuzzing tools
+        if: ${{ !cancelled() && matrix.fuzz != '' }}
+        id: tools
         run: |
           rustup toolchain install nightly-2026-10-20 --profile minimal
           cargo +nightly-2026-10-20 install cargo-fuzz --version 0.13.2 --locked
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         with:
-          path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-1-${{ matrix.mode.name }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: fuzz-corpus-1-${{ matrix.mode.name }}-${{ matrix.target }}-
+          path: fuzz/corpus
+          key: fuzz-corpus-2-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-2-${{ matrix.name }}-
       - name: Seed valid and malformed inputs
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        id: seed
         run: sh scripts/seed_fuzz.sh
       - name: Run instrumented differential fuzzer
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: |
           feature_args=()
-          if [[ -n "$FEATURES" ]]; then feature_args=(--features "$FEATURES"); fi
+          if [[ $FUZZ_BACKEND != rustcrypto ]]; then feature_args=(--features "$FUZZ_BACKEND-keccak"); fi
           seconds=90
           if [[ "$EVENT_NAME" == schedule ]]; then seconds=600; fi
           if [[ -n "$REQUESTED_SECONDS" ]]; then seconds="$REQUESTED_SECONDS"; fi
-          [[ "$seconds" =~ ^[0-9]+$ ]] && (( seconds >= 1 && seconds <= 1800 ))
-          max_len=10003
-          if [[ "$FUZZ_TARGET" == mutate_valid ]]; then max_len=257; fi
-          if [[ "$FUZZ_TARGET" == sign_differential ]]; then max_len=68; fi
+          [[ "$seconds" =~ ^[0-9]+$ ]]
+          (( seconds >= 1 && seconds <= 1800 ))
           cargo +nightly-2026-10-20 metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml "${feature_args[@]}" > /dev/null
           mkdir -p fuzz/logs
-          cargo +nightly-2026-10-20 fuzz run "$FUZZ_TARGET" "fuzz/corpus/$FUZZ_TARGET" "${feature_args[@]}" -- -max_total_time="$seconds" -max_len="$max_len" -timeout=120 -rss_limit_mb=4096 -print_final_stats=1 2>&1 | tee "fuzz/logs/$FUZZ_TARGET.log"
+          failed=0
+          for target in verify_wire mutate_valid sign_differential; do
+            case "$target" in
+              verify_wire) max_len=10003 ;;
+              mutate_valid) max_len=257 ;;
+              sign_differential) max_len=68 ;;
+            esac
+            echo "::group::Fuzz $target"
+            cargo +nightly-2026-10-20 fuzz run "$target" "fuzz/corpus/$target" "${feature_args[@]}" -- \
+              -max_total_time="$seconds" -max_len="$max_len" -timeout=120 -rss_limit_mb=4096 -print_final_stats=1 \
+              2>&1 | tee "fuzz/logs/$target.log" || failed=1
+            echo "::endgroup::"
+          done
           git diff --exit-code -- fuzz/Cargo.lock
+          exit "$failed"
       - name: Save crashes and execution statistics
-        if: always()
+        if: always() && matrix.fuzz != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: fuzz-${{ matrix.mode.name }}-${{ matrix.target }}
+          name: fuzz-${{ matrix.name }}
           path: |
             fuzz/artifacts/
             fuzz/logs/

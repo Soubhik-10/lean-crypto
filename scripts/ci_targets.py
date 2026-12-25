@@ -19,11 +19,12 @@ GATES = ("quality", "core", "adapters", "rust", "public_types", "security", "agg
 WORKFLOWS = {
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
-    "benchmark-tests.yml": {"benchmark_checks"},
+    "benchmark-tests.yml": {"quality", "benchmark_checks"},
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 FORMAL_ONLY = {
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
+    ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
     "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
@@ -32,6 +33,7 @@ FORMAL_ONLY = {
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
 }
 SCRIPTS = {
+    "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},
     "seed_fuzz.sh": {"security"},
     "seed_aggregate_fuzz.sh": {"aggregate_fuzz"},
     "sync_vectors.sh": {"security"},
@@ -160,18 +162,15 @@ class Plan:
         self.reasons.append(reason)
 
     def required_jobs(self, event):
-        jobs = self.gates & {"quality", "adapters"}
+        # The Linux quality job also runs adapters, no_std and MSRV when selected.
+        jobs = self.gates & {"quality"}
         if "core" in self.gates:
             jobs.add("test")
-        if "rust" in self.gates:
-            jobs.update({"portability", "no-std", "msrv"})
         if event in {"pull_request", "push"}:
             if "security" in self.gates:
                 jobs.add("security")
             if "aggregate_fuzz" in self.gates:
                 jobs.add("aggregate-fuzz")
-            if "benchmark_checks" in self.gates:
-                jobs.add("benchmark-tests")
             suites = self.gates & {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"}
             if suites or "lean-keccak" in self.packages:
                 jobs.add("codspeed")

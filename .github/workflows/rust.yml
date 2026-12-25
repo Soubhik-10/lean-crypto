@@ -26,6 +26,8 @@ defaults:
   run:
     shell: bash
 
+# Peak of 15 Linux runners per PR between selection and the final status check.
+# 6 CodSpeed + 3 test + 3 security + 2 aggregate + 1 quality.
 jobs:
   changes:
     if: github.event.action != 'closed'
@@ -40,11 +42,6 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'aggregate-fuzz')
     uses: ./.github/workflows/aggregate-fuzz.yml
-
-  benchmark-tests:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'benchmark-tests')
-    uses: ./.github/workflows/benchmark-tests.yml
 
   codspeed:
     needs: changes
@@ -62,14 +59,21 @@ jobs:
   quality:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality')
-    name: Formatting, documentation and dependencies
+    name: Quality, adapters, no_std, MSRV and benchmark checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env:
+      PACKAGES: ${{ needs.changes.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - name: Install Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt
+        run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy
+      - name: Install Cortex-M and the minimum Rust toolchain
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          rustup target add --toolchain 1.97.1 thumbv7em-none-eabi
+          rustup toolchain install 1.90.0 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install dependency checks
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
@@ -93,33 +97,72 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         env:
           RUSTDOCFLAGS: -D warnings
-          PACKAGES: ${{ needs.changes.outputs.packages }}
         run: |
           read -r -a packages <<< "$PACKAGES"
           cargo doc "${packages[@]}" --locked --no-deps --all-features --document-private-items
+      - name: Check all library targets and features on Linux
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
+      - name: Check the minimum Rust version (1.90)
+        if: needs.changes.outputs.rust == 'true'
+        env:
+          FEATURES: ${{ needs.changes.outputs.no_std_features }}
+          NATIVE_FEATURES: ${{ needs.changes.outputs.assembly_features }}
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES"
+          cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$NATIVE_FEATURES"
+      - name: Test and lint affected signature adapters
+        if: needs.changes.outputs.adapter_packages != ''
+        env:
+          PACKAGES: ${{ needs.changes.outputs.adapter_packages }}
+          ALL_PACKAGES: ${{ needs.changes.outputs.packages }}
+          FEATURES: ${{ needs.changes.outputs.adapter_features }}
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo test "${packages[@]}" --release --locked --all-features
+          cargo test "${packages[@]}" --release --locked --no-default-features --features "$FEATURES"
+          if [[ "$PACKAGES" != "$ALL_PACKAGES" ]]; then
+            cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
+          fi
+      - name: Test and lint no_std and check ARM Cortex-M
+        if: needs.changes.outputs.rust == 'true'
+        env:
+          FEATURES: ${{ needs.changes.outputs.no_std_features }}
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo test "${packages[@]}" --release --locked --no-default-features
+          cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features -- -D warnings
+          cargo check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES" --target thumbv7em-none-eabi
+      - name: Check benchmark adapters and verifier
+        if: needs.changes.outputs.benchmark_checks == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        run: bash scripts/check-benchmark-adapters.sh
 
   test:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'test')
-    name: Test and Clippy (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
-    runs-on: ${{ matrix.cpu.runner }}
-    timeout-minutes: 30
+    name: Test and Clippy (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        cpu:
-          - { name: SSE2, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64' }
-          - { name: AVX2, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64-v3' }
-          - { name: ARM64, runner: ubuntu-24.04-arm, flags: '-C target-cpu=generic' }
-        backend:
-          - { name: RustCrypto }
-          - { name: assembly }
+        include:
+          # AVX2 assembly also runs the prover. Start it alongside the two paired jobs.
+          - { name: SSE2, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64', backends: 'rustcrypto assembly' }
+          - { name: AVX2 assembly, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64-v3', backends: assembly }
+          - { name: ARM64, runner: ubuntu-24.04-arm, flags: '-C target-cpu=generic', backends: 'rustcrypto assembly' }
+          - { name: AVX2 RustCrypto, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64-v3', backends: rustcrypto }
     env:
-      RUSTFLAGS: ${{ matrix.cpu.flags }}
-      FEATURES: ${{ matrix.backend.name == 'assembly' && needs.changes.outputs.assembly_features || needs.changes.outputs.native_features }}
+      RUSTFLAGS: ${{ matrix.flags }}
+      BACKENDS: ${{ matrix.backends }}
+      NATIVE_FEATURES: ${{ needs.changes.outputs.native_features }}
+      ASSEMBLY_FEATURES: ${{ needs.changes.outputs.assembly_features }}
       PACKAGES: ${{ needs.changes.outputs.packages }}
       PROVER_FEATURES: ${{ needs.changes.outputs.prover_features }}
-      CPU: ${{ matrix.cpu.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -127,132 +170,37 @@ jobs:
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: core-${{ matrix.cpu.name }}-${{ matrix.backend.name }}
+          shared-key: core-${{ matrix.name }}
       - name: Check runner instruction support
+        if: startsWith(matrix.name, 'AVX2')
         run: |
-          if [[ "$CPU" == AVX2 ]] && ! grep -qw avx2 /proc/cpuinfo; then
+          if ! grep -qw avx2 /proc/cpuinfo; then
             echo 'The AVX2 tests require an AVX2-capable runner.' >&2
             exit 1
           fi
-      - name: Test the library and its public APIs
+      - name: Test and lint the library and its public APIs
         run: |
           read -r -a packages <<< "$PACKAGES"
-          cargo test "${packages[@]}" --release --locked --features "$FEATURES"
+          failed=0
+          for backend in $BACKENDS; do
+            echo "::group::$backend"
+            features=$NATIVE_FEATURES
+            if [[ $backend == assembly ]]; then features=$ASSEMBLY_FEATURES; fi
+            cargo test "${packages[@]}" --release --locked --features "$features" || failed=1
+            cargo clippy "${packages[@]}" --release --locked --all-targets --features "$features" -- -D warnings || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - name: Check experimental prover across the workspace
-        if: matrix.cpu.name == 'AVX2' && matrix.backend.name == 'assembly' && contains(needs.changes.outputs.prover_features, 'experimental-prover')
+        if: matrix.name == 'AVX2 assembly' && contains(needs.changes.outputs.prover_features, 'experimental-prover')
         run: |
           read -r -a packages <<< "$PACKAGES"
           cargo test "${packages[@]}" --release --locked --no-default-features --features "$PROVER_FEATURES"
           cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features --features "$PROVER_FEATURES" -- -D warnings
-      - name: Lint the library and tests
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --features "$FEATURES" -- -D warnings
-
-  adapters:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'adapters')
-    name: Adapter tests and Clippy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      PACKAGES: ${{ needs.changes.outputs.adapter_packages }}
-      FEATURES: ${{ needs.changes.outputs.adapter_features }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Test and lint affected signature adapters
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo test "${packages[@]}" --release --locked --all-features
-          cargo test "${packages[@]}" --release --locked --no-default-features --features "$FEATURES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
-
-  portability:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'portability')
-    name: Portability (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macOS, runner: macos-15, flags: '-C target-cpu=apple-m1' }
-          - { name: Windows, runner: windows-2025, flags: '-C target-cpu=x86-64' }
-    env:
-      RUSTFLAGS: ${{ matrix.flags }}
-      PACKAGES: ${{ needs.changes.outputs.packages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Check all library targets and features
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
-
-  no-std:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'no-std')
-    name: no_std on ARM Cortex-M
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      PACKAGES: ${{ needs.changes.outputs.packages }}
-      FEATURES: ${{ needs.changes.outputs.no_std_features }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install Rust and the ARM Cortex-M target
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --target thumbv7em-none-eabi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Test the workspace without std features
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo test "${packages[@]}" --release --locked --no-default-features
-      - name: Lint the workspace without std features
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features -- -D warnings
-      - name: Check the no_std workspace on ARM Cortex-M
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES" --target thumbv7em-none-eabi
-
-  msrv:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'msrv')
-    name: Minimum supported Rust (1.90)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      PACKAGES: ${{ needs.changes.outputs.packages }}
-      FEATURES: ${{ needs.changes.outputs.no_std_features }}
-      NATIVE_FEATURES: ${{ needs.changes.outputs.assembly_features }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install the declared minimum Rust version
-        run: rustup toolchain install 1.90.0 --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Check the no_std workspace at the minimum Rust version
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES"
-      - name: Check workspace native hash features at the minimum Rust version
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo +1.90.0 check "${packages[@]}" --locked --lib --no-default-features --features "$NATIVE_FEATURES"
 
   status:
     name: Rust CI
-    needs: [changes, quality, test, adapters, portability, no-std, msrv, security, aggregate-fuzz, benchmark-tests, codspeed]
+    needs: [changes, quality, test, security, aggregate-fuzz, codspeed]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

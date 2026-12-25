@@ -51,6 +51,10 @@ class SelectionTests(unittest.TestCase):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
                 self.assertEqual(plan.gates, {"quality", "rust", "adapters", "dsa_benchmarks"})
+                self.assertEqual(plan.required_jobs("push"), ["codspeed", "quality"])
+                outputs = plan.outputs(snapshot())
+                self.assertEqual(outputs["rust"], "true")
+                self.assertEqual(outputs["adapter_packages"], f"-p lean-crypto -p lean-{family}")
 
     def test_independent_curves_and_keccak_select_their_own_checks(self):
         shared = self.plan("crates/keccak-lanes/src/lib.rs")
@@ -77,6 +81,10 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
 
     def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
+        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml"):
+            plan = self.plan(path)
+            self.assertEqual(plan.required_jobs("push"), ["quality"])
+            self.assertEqual(plan.outputs(snapshot())["benchmark_checks"], "true")
         for suite in ("dsa", "ecdsa"):
             for path in (f"codspeed_{suite}.rs", "Cargo.toml"):
                 plan = self.plan(f"benchmarks/evm2/{suite}/{path}")
@@ -113,7 +121,8 @@ class SelectionTests(unittest.TestCase):
     def test_formal_inputs_do_not_expand_push_checks(self):
         paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
                  "scripts/check_verifier_conformance.py", "scripts/check_sphincs_source.py",
-                 ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml")
+                 ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
+                 ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
         self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})
@@ -241,9 +250,9 @@ class SelectionTests(unittest.TestCase):
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
                     self.assertEqual(outputs["packages"], "--workspace")
-                    jobs = {"quality", "test", "adapters", "portability", "no-std", "msrv"}
+                    jobs = {"quality", "test"}
                     if event in {"pull_request", "push"}:
-                        jobs.update({"security", "aggregate-fuzz", "benchmark-tests", "codspeed"})
+                        jobs.update({"security", "aggregate-fuzz", "codspeed"})
                     self.assertEqual(set(json.loads(outputs["required_jobs"])), jobs)
 
 
