@@ -79,14 +79,15 @@ a guide for repeated signing.
 cargo +1.97.1 test --release --locked -p lean-slh-dsa --test top_tree_cache -- --ignored --nocapture --test-threads=1
 ```
 
-## FORS leaf batching experiment
+## FORS leaf batching
 
-The test-only path groups adjacent leaves within each FORS tree. Each group
+On x86-64 with SSE2, signing groups adjacent leaves within each FORS tree.
+Other targets retain the scalar builder. Each group
 derives the lane secrets, saves the selected secret, and hashes the lane values
 into leaves. It feeds those leaves in order into the existing tree reduction.
 SHAKE256 absorbs the public seed and complete address with distinct PRF and
 leaf domains. Tree-global positions, authentication path and root order follow
-the scalar path. The experiment clears the named secret buffers, extracted
+the scalar path. The signer clears the named secret buffers, extracted
 words and permutation state. It falls back to scalar for incomplete groups
 and retains at most two or four computed leaves at a time, depending on the
 build. The real tree sizes are multiples of both widths.
@@ -101,6 +102,24 @@ RUSTFLAGS="-C target-cpu=x86-64" cargo +1.97.1 test --locked --release -p lean-s
 
 RUSTFLAGS="-C target-cpu=x86-64 -C target-feature=+avx2" cargo +1.97.1 test --locked --release -p lean-slh-dsa --lib signing_profile -- --ignored --nocapture
 ```
+
+### Signing with batched WOTS+ in both paths
+
+Median milliseconds over seven pairs on one Ryzen 9 8940HX core with Rust
+1.97.1 release. Each pair alternates order and uses the same 64-byte message.
+Only FORS leaf batching changes within each build. The test compares the
+complete signatures after timing each pair.
+
+| Build | Parameter set | Scalar FORS | Batched FORS | Scalar signing | Batched signing | Signing time saved |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | SHAKE-128s | 107.9 | 73.5 | 784.8 | 749.6 | 4.5% |
+| x86-64 | SHAKE-256s | 670.1 | 466.9 | 1408.7 | 1206.2 | 14.4% |
+| x86-64 | SHAKE-256f | 33.2 | 23.7 | 131.5 | 122.0 | 7.2% |
+| x86-64-v3 | SHAKE-128s | 92.4 | 55.4 | 741.0 | 703.7 | 5.0% |
+| x86-64-v3 | SHAKE-256s | 582.5 | 402.5 | 1063.1 | 882.0 | 17.0% |
+| x86-64-v3 | SHAKE-256f | 28.9 | 20.0 | 92.6 | 83.6 | 9.7% |
+
+### Original experiment
 
 The [paired observations](../../benchmarks/data/slh-fors-batching-2026-12-20.csv)
 were recorded with the experiment at revision
@@ -126,7 +145,7 @@ column to obtain signatures per second.
 
 AVX2 SHAKE-256s was about 14–16% faster end to end in the three pairs on
 this machine. SHAKE-128s and SHAKE-256f were mixed at end-to-end level.
-The production path remains scalar.
+These earlier measurements used scalar WOTS+ chains.
 
 The x64 unwind records and direct calls in the optimized test binaries give
 the lower bounds below along the live signing → tree reduction → leaf batch →

@@ -1,7 +1,7 @@
 //! Pure SLH-DSA with the SHAKE parameter sets of FIPS 205, Table 2.
 
-#[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
-mod fors_experiment;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod fors;
 mod hash;
 mod tree;
 mod wots;
@@ -174,24 +174,28 @@ impl<const N: usize> Params<N> {
         let hashes = Hashes::<N>::new(pk_seed);
 
         #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
-        let fors_start = fors_experiment::begin();
+        let fors_start = fors::begin();
         let addr = Address::new(0, path.tree);
         let tree = addr.domain(FORS_TREE, path.leaf);
         let secret = addr.domain(FORS_PRF, path.leaf);
         let mut roots = hashes.start(addr.domain(FORS_ROOTS, path.leaf));
-        #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
-        let batched = fors_experiment::batched()
-            .then(|| fors_experiment::Leaves::new(&hashes, sk_seed, pk_seed, tree, secret));
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        let leaves = {
+            #[cfg(test)]
+            let enabled = fors::batched();
+            #[cfg(not(test))]
+            let enabled = true;
+            enabled.then(|| fors::Leaves::new(&hashes, sk_seed, tree, secret))
+        };
         for (&target, part) in path
             .fors
             .iter()
             .zip(fors.chunks_exact_mut((1 + self.fors_height) * N))
         {
             let (selected, auth) = part.split_at_mut(N);
-            #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
-            if let Some(leaves) = &batched {
-                let root = leaves.build(self.fors_height, target, selected, auth);
-                roots.update(&root);
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            if let Some(leaves) = &leaves {
+                roots.update(&leaves.build(self.fors_height, target, selected, auth));
                 continue;
             }
             let root = hashes.build(tree, self.fors_height, target, auth, |i| {
@@ -208,7 +212,7 @@ impl<const N: usize> Params<N> {
 
         let mut node: [u8; N] = finish(roots);
         #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
-        fors_experiment::end(fors_start);
+        fors::end(fors_start);
         for (layer, part) in hypertree.chunks_exact_mut(self.xmss_bytes()).enumerate() {
             let (sig, auth) = part.split_at_mut(Self::WOTS_BYTES);
             let addr = Address::new(layer, path.tree);

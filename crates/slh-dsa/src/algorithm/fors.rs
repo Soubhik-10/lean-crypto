@@ -1,101 +1,59 @@
-//! Test-only FORS batching and stage timing.
+//! Batch adjacent FORS leaves while keeping the scalar tree reduction.
 
+#[cfg(test)]
 extern crate std;
 
-use core::{array, cell::Cell, hint::black_box};
+use core::array;
+#[cfg(test)]
+use core::{cell::Cell, hint::black_box};
+#[cfg(test)]
 use std::{
     time::{Duration, Instant},
     vec,
 };
 
-use super::{Address, FORS_PRF, FORS_TREE, Hashes, Params, SHAKE128S, SHAKE256F, SHAKE256S};
-use zeroize::{Zeroize, Zeroizing};
+use super::{Address, Hashes};
+#[cfg(test)]
+use super::{FORS_PRF, FORS_TREE, Params, SHAKE128S, SHAKE256F, SHAKE256S};
+use lean_keccak_lanes::WIDTH;
+use zeroize::Zeroizing;
 
-#[path = "../../../keccak/src/batch.rs"]
-#[allow(dead_code, reason = "Reuse the permutation with SHAKE256 framing")]
-mod batch;
-
-use batch::WIDTH;
-#[cfg(not(target_feature = "avx2"))]
-use wide::u64x2 as Word;
-#[cfg(target_feature = "avx2")]
-use wide::u64x4 as Word;
-
+#[cfg(test)]
 std::thread_local! {
-    static BATCHED: Cell<bool> = const { Cell::new(false) };
+    static BATCHED: Cell<bool> = const { Cell::new(true) };
     static PROFILE: Cell<bool> = const { Cell::new(false) };
     static FORS: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
-pub(super) fn batched() -> bool {
-    BATCHED.get()
-}
-
+#[cfg(test)]
 pub(super) fn begin() -> Option<Instant> {
     PROFILE.get().then(Instant::now)
 }
 
+#[cfg(test)]
+pub(super) fn batched() -> bool {
+    BATCHED.get()
+}
+
+#[cfg(test)]
 pub(super) fn end(start: Option<Instant>) {
     if let Some(start) = start {
         FORS.set(start.elapsed());
     }
 }
 
-// PK.seed || ADRS || value occupies 64 or 96 bytes, followed by SHAKE padding.
-fn short_nodes<const N: usize>(
-    pk_seed: &[u8; N],
-    addresses: [Address; WIDTH],
-    values: &mut [[u8; N]; WIDTH],
-) {
-    const { assert!(N == 16 || N == 32) };
-    let mut state = [Word::new([0; WIDTH]); 25];
-    let addresses = addresses.map(Address::to_bytes);
-    let words = N / 8;
-    for (slot, bytes) in state.iter_mut().zip(pk_seed.as_chunks::<8>().0) {
-        *slot = Word::new([u64::from_le_bytes(*bytes); WIDTH]);
-    }
-    for i in 0..4 {
-        state[words + i] = Word::new(array::from_fn(|lane| {
-            u64::from_le_bytes(addresses[lane].as_chunks::<8>().0[i])
-        }));
-    }
-    for i in 0..words {
-        state[words + 4 + i] = Word::new(array::from_fn(|lane| {
-            u64::from_le_bytes(values[lane].as_chunks::<8>().0[i])
-        }));
-    }
-    state[2 * words + 4] = Word::new([0x1f; WIDTH]);
-    state[16] = Word::new([1 << 63; WIDTH]);
-    batch::permute(&mut state);
-    for (word, packed) in state[..words].iter().enumerate() {
-        let lanes = Zeroizing::new(packed.to_array());
-        for (value, lane) in values.iter_mut().zip(lanes.iter()) {
-            value.as_chunks_mut::<8>().0[word] = lane.to_le_bytes();
-        }
-    }
-    bytemuck::cast_slice_mut::<Word, u64>(&mut state).zeroize();
-}
-
 pub(super) struct Leaves<'a, const N: usize> {
     hashes: &'a Hashes<N>,
     seed: &'a [u8; N],
-    pk_seed: &'a [u8; N],
     tree: Address,
     prf: Address,
 }
 
 impl<'a, const N: usize> Leaves<'a, N> {
-    pub(super) fn new(
-        hashes: &'a Hashes<N>,
-        seed: &'a [u8],
-        pk_seed: &'a [u8],
-        tree: Address,
-        prf: Address,
-    ) -> Self {
+    pub(super) fn new(hashes: &'a Hashes<N>, seed: &'a [u8], tree: Address, prf: Address) -> Self {
         Self {
             hashes,
             seed: seed.try_into().unwrap(),
-            pk_seed: pk_seed.try_into().unwrap(),
             tree,
             prf,
         }
@@ -107,16 +65,14 @@ impl<'a, const N: usize> Leaves<'a, N> {
             for value in values.iter_mut() {
                 value.copy_from_slice(self.seed);
             }
-            short_nodes(
-                self.pk_seed,
+            self.hashes.short_nodes(
                 array::from_fn(|lane| self.prf.position(0, first + lane)),
                 &mut values,
             );
             if let Some(value) = target.checked_sub(first).and_then(|lane| values.get(lane)) {
                 selected.copy_from_slice(value);
             }
-            short_nodes(
-                self.pk_seed,
+            self.hashes.short_nodes(
                 array::from_fn(|lane| self.tree.position(0, first + lane)),
                 &mut values,
             );
@@ -154,6 +110,7 @@ impl<'a, const N: usize> Leaves<'a, N> {
     }
 }
 
+#[cfg(test)]
 fn inputs<const N: usize>(params: &Params<N>) -> Zeroizing<[u8; 128]> {
     let mut key = Zeroizing::new([0; 128]);
     let (seed, rest) = key[..4 * N].split_at_mut(N);
@@ -168,6 +125,7 @@ fn inputs<const N: usize>(params: &Params<N>) -> Zeroizing<[u8; 128]> {
     key
 }
 
+#[cfg(test)]
 fn check_tree<const N: usize>(params: &Params<N>) {
     let seed = [0xd1; N];
     let pk_seed = [0x20; N];
@@ -175,7 +133,7 @@ fn check_tree<const N: usize>(params: &Params<N>) {
     let addr = Address::new(0, u64::MAX);
     let tree = addr.domain(FORS_TREE, 15);
     let prf = addr.domain(FORS_PRF, 15);
-    let leaves = Leaves::new(&hashes, &seed, &pk_seed, tree, prf);
+    let leaves = Leaves::new(&hashes, &seed, tree, prf);
     let size = 1 << params.fors_height;
     for tree_index in [0, params.fors_trees / 2, params.fors_trees - 1] {
         let start = tree_index * size;
@@ -225,6 +183,7 @@ fn check_tree<const N: usize>(params: &Params<N>) {
     }
 }
 
+#[cfg(test)]
 fn check_signatures<const N: usize>(params: &Params<N>) {
     let key = inputs(params);
     let mut scalar = vec![0; params.signature_len()];
@@ -256,20 +215,13 @@ fn scalar_agreement() {
     check_signatures(&SHAKE256F);
 }
 
+#[cfg(test)]
 fn profile<const N: usize>(name: &str, params: &Params<N>) {
     let key = inputs(params);
     let mut signature = vec![0; params.signature_len()];
-    // Interleave all cases, reversing the order on the middle sample.
-    for (sample, modes) in [[false, true], [true, false], [false, true]]
-        .into_iter()
-        .enumerate()
-    {
-        let messages = [
-            b"first".as_slice(),
-            b"second".as_slice(),
-            b"third".as_slice(),
-        ];
-        let msg = messages[sample];
+    for sample in 0..7u8 {
+        let modes = [sample % 2 == 1, sample % 2 == 0];
+        let msg = &[sample; 64];
         let mut first = vec![0; signature.len()];
         for (pass, batch) in modes.into_iter().enumerate() {
             BATCHED.set(batch);
