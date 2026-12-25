@@ -1,7 +1,7 @@
 //! Bounded SHAKE128 streams for the public FIPS 204 matrix.
 
-use super::keccak_lanes::{WIDTH, Word, permute};
 use super::polynomial::{N, Poly, Q};
+use lean_keccak_lanes::{WIDTH, Word, permute};
 const RATE: usize = 168;
 pub(super) fn expand<const K: usize, const L: usize>(rho: &[u8; 32], matrix: &mut [[Poly; L]; K]) {
     for start in (0..K * L).step_by(WIDTH) {

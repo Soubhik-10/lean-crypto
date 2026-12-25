@@ -1,5 +1,7 @@
 //! FIPS 205 §11.1. SHAKE uses the full 32-byte address, including reserved zeros.
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+use lean_keccak_lanes::{WIDTH, Word, permute};
 use shake::{ExtendableOutput, Shake256, Update};
 
 #[derive(Clone, Copy)]
@@ -46,11 +48,18 @@ pub(super) fn finish<const N: usize>(hash: Shake256) -> [u8; N] {
 }
 
 // Every tweakable hash starts with the same public seed.
-pub(super) struct Hashes<const N: usize>(Shake256);
+pub(super) struct Hashes<const N: usize>(
+    Shake256,
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))] [u8; N],
+);
 
 impl<const N: usize> Hashes<N> {
     pub(super) fn new(pk_seed: &[u8]) -> Self {
-        Self(Shake256::default().chain(pk_seed))
+        Self(
+            Shake256::default().chain(pk_seed),
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            pk_seed.try_into().expect("public seed width"),
+        )
     }
 
     pub(super) fn start(&self, addr: Address) -> Shake256 {
@@ -59,6 +68,41 @@ impl<const N: usize> Hashes<N> {
 
     pub(super) fn node(&self, addr: Address, value: &[u8]) -> [u8; N] {
         finish(self.start(addr).chain(value))
+    }
+
+    // SHAKE256(PK.seed || ADRS || value) fits one 136-byte rate block for both N.
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    pub(super) fn short_nodes(&self, addresses: [Address; WIDTH], values: &mut [[u8; N]; WIDTH]) {
+        use core::array;
+        use zeroize::Zeroize;
+
+        const { assert!(N == 16 || N == 32) };
+        let mut state = [Word::new([0; WIDTH]); 25];
+        let words = N / 8;
+        for (slot, bytes) in state.iter_mut().zip(self.1.as_chunks::<8>().0) {
+            *slot = Word::new([u64::from_le_bytes(*bytes); WIDTH]);
+        }
+        for i in 0..4 {
+            state[words + i] = Word::new(array::from_fn(|lane| {
+                u64::from_le_bytes(addresses[lane].0.as_chunks::<8>().0[i])
+            }));
+        }
+        for i in 0..words {
+            state[words + 4 + i] = Word::new(array::from_fn(|lane| {
+                u64::from_le_bytes(values[lane].as_chunks::<8>().0[i])
+            }));
+        }
+        state[2 * words + 4] = Word::new([0x1f; WIDTH]);
+        state[16] = Word::new([1 << 63; WIDTH]);
+        permute(&mut state);
+        for (word, packed) in state[..words].iter().enumerate() {
+            let mut lanes = packed.to_array();
+            for (dst, output) in values.iter_mut().zip(lanes.iter()) {
+                dst.as_chunks_mut::<8>().0[word] = output.to_le_bytes();
+            }
+            lanes.zeroize();
+        }
+        bytemuck::cast_slice_mut::<Word, u64>(&mut state).zeroize();
     }
 
     pub(super) fn parent(&self, addr: Address, left: &[u8], right: &[u8]) -> [u8; N] {

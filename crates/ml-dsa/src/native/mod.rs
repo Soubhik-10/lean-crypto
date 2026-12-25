@@ -2,8 +2,6 @@
 
 mod algorithm;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-mod keccak_lanes;
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod matrix_batch;
 mod polynomial;
 

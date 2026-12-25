@@ -1,8 +1,11 @@
 {
-  "Cargo.toml": "f564a7ec726353e08b3854f48719b2267318b07b4c8342c1f3025be8a8241865",
-  "src/algorithm/hash.rs": "cdf1123af95a338c984df9700b5649ae93fbbd7aa3508e76b908de70a1dc3a4f",
+  "../keccak-lanes/Cargo.toml": "fbcff482a9f75b5a1a3baed1ed95e7cacde3bcdd24e5f914addcaafb65e0155b",
+  "../keccak-lanes/src/lib.rs": "62743f85a81c4c08936225afadf5f1494576011235c46c6b37ea825d2d78444d",
+  "Cargo.toml": "4040b96e80f417ff7c503cd934f97740c931b6792e71c070a97d4ce3a94a7b37",
+  "src/algorithm/hash.rs": "3d87d9cb0c07e3507d323af424172ba970fe24cc5b9e8f69ed32deea333d715e",
   "src/algorithm/tree.rs": "e02f049aa9f745d98f784e145dbda191dd08a02b629e2a5eaf0f4b9e25ce50b7",
-  "src/algorithm/wots.rs": "15b5da950a7aa71a19f7c673e20db20bab14d2a25e337d2cfe983daf2d1f82ea",
+  "src/algorithm/wots.rs": "e4bb93793ab0791063087e30c68010d1c02f3e6dbe23eba54357b718341417e7",
+  "src/algorithm/wots_experiment.rs": "e4960003b04be2c76201adfb792fe0b41d60eacf73c9c7873214fabeb51b95cb",
   "src/algorithm.rs": "feead7c292f8c82254b7271a062c77400d931ed11e0ddf26c467c702512ffefa",
   "src/lib.rs": "7773ecbbbd7fe51ed313c21013c67bfa5805e208c4a0f1a667bd5f1280df54e6",
   "src/params.rs": "f0cdd1bd8684fcb60420063397c1136640342c55e5df706fb025d7515d047bfe"

@@ -3,6 +3,10 @@
 use super::hash::{Address, Hashes, finish};
 use shake::{ExtendableOutput, Update};
 
+#[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
+#[path = "wots_experiment.rs"]
+mod experiment;
+
 const WOTS_HASH: u32 = 0;
 const WOTS_PK: u32 = 1;
 const WOTS_PRF: u32 = 5;
@@ -41,10 +45,57 @@ impl<const N: usize> Hashes<N> {
         sk_seed: &[u8],
         mut sign: Option<(&[u8], &mut [u8])>,
     ) -> [u8; N] {
+        #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
+        let profile =
+            matches!(experiment::mode(), experiment::Mode::Profile).then(experiment::start_profile);
         let prf = addr.domain(WOTS_PRF, key);
         let hash = addr.domain(WOTS_HASH, key);
         let mut ends = self.start(addr.domain(WOTS_PK, key));
-        for i in 0..2 * N + 3 {
+        let chains = 2 * N + 3;
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+        let tail = 0;
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        let tail = {
+            use core::array;
+            use lean_keccak_lanes::WIDTH;
+            use zeroize::Zeroizing;
+
+            let tail = chains / WIDTH * WIDTH;
+            #[cfg(test)]
+            let tail = if matches!(experiment::mode(), experiment::Mode::Batch) {
+                tail
+            } else {
+                0
+            };
+            for start in (0..tail).step_by(WIDTH) {
+                let mut values = Zeroizing::new([[0u8; N]; WIDTH]);
+                for value in values.iter_mut() {
+                    value.copy_from_slice(sk_seed);
+                }
+                self.short_nodes(array::from_fn(|i| prf.position(start + i, 0)), &mut values);
+                for step in 0..=15 {
+                    if let Some((lengths, signature)) = &mut sign {
+                        for (i, value) in values.iter().enumerate() {
+                            let chain = start + i;
+                            if step == usize::from(lengths[chain]) {
+                                signature[chain * N..][..N].copy_from_slice(value);
+                            }
+                        }
+                    }
+                    if step < 15 {
+                        self.short_nodes(
+                            array::from_fn(|i| hash.position(start + i, step)),
+                            &mut values,
+                        );
+                    }
+                }
+                for value in values.iter() {
+                    ends.update(value);
+                }
+            }
+            tail
+        };
+        for i in tail..chains {
             let mut value = self.node(prf.position(i, 0), sk_seed);
             // Each chain runs all 15 steps, saving the requested intermediate
             // value only for the leaf selected by the message digest.
@@ -57,7 +108,14 @@ impl<const N: usize> Hashes<N> {
             self.walk(hash, i, start..15, &mut value);
             ends.update(&value);
         }
-        finish(ends)
+        #[cfg(all(test, target_arch = "x86_64", target_feature = "sse2"))]
+        {
+            experiment::finish_profile(profile, finish(ends))
+        }
+        #[cfg(not(all(test, target_arch = "x86_64", target_feature = "sse2")))]
+        {
+            finish(ends)
+        }
     }
 
     pub(super) fn wots_recover(

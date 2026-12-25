@@ -36,6 +36,10 @@ def check_inputs():
         actual = {p.relative_to(crate).as_posix():
                   hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
                   for p in paths}
+        lanes = ROOT / "crates/keccak-lanes"
+        for path in [lanes / "Cargo.toml", *(lanes / "src").rglob("*.rs")]:
+            actual["../" + path.relative_to(lanes.parent).as_posix()] = hashlib.sha256(
+                path.read_text(encoding="utf-8").encode()).hexdigest()
         if expected != actual:
             raise SystemExit(f"Review {crate} against its Lean model before updating {manifest}")
     # Pin residual reference backends during migration. Native crates use the

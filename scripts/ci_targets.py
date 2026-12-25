@@ -13,7 +13,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = {"lean-sphincs", "lean-aggregation", "lean-verifier"}
-ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa", "lean-keccak"}
+ADAPTERS = {"lean-crypto", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa", "lean-keccak", "lean-keccak-lanes"}
 GATES = ("quality", "core", "adapters", "rust", "public_types", "security", "aggregate_fuzz",
          "benchmark_checks", "benchmarks", "dsa_benchmarks", "ecdsa_benchmarks")
 WORKFLOWS = {
@@ -271,7 +271,7 @@ def select(paths, before, after, force=False):
         plan.gates.add("adapters")
     if "lean-sphincs" in production:
         plan.gates.update({"security", "benchmarks"})
-    if production & {"lean-ml-dsa", "lean-slh-dsa"}:
+    if production & {"lean-ml-dsa", "lean-slh-dsa", "lean-keccak-lanes"}:
         plan.gates.add("dsa_benchmarks")
     if "lean-ecdsa" in production:
         plan.gates.add("ecdsa_benchmarks")

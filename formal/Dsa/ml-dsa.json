@@ -1,9 +1,10 @@
 {
-  "Cargo.toml": "6fff6b556f19e3a04983d04de67c4318314d937e91622a5382cb8bee9c222303",
+  "../keccak-lanes/Cargo.toml": "fbcff482a9f75b5a1a3baed1ed95e7cacde3bcdd24e5f914addcaafb65e0155b",
+  "../keccak-lanes/src/lib.rs": "62743f85a81c4c08936225afadf5f1494576011235c46c6b37ea825d2d78444d",
+  "Cargo.toml": "44e336dbaa71d7bf37a21c24be59401ebe26df2c9e305ecee7c207f534ee0c55",
   "src/lib.rs": "4bb0c873b7225d1f3f54a1686277f3796aecb3d54d75604350571dc6df581330",
   "src/native/algorithm.rs": "7efebddffc428b8799183f67b0c2fa86f7f95e7f3f1bda690f036fb769d2c58d",
-  "src/native/keccak_lanes.rs": "da1300d2487dd6649e73f9c83da59b6d51cdf8eec211b5f8547e7805b2e07546",
-  "src/native/matrix_batch.rs": "f65d354024d9fe2d9be5a978eda660acac871628f14eea36d99a0208f0b7badd",
-  "src/native/mod.rs": "1c46e65cda95d7bbe898ed01c9c06c0ea273bd0967146b04d476ab33f8bb1517",
+  "src/native/matrix_batch.rs": "c085df1e71c9fab8bd66c277bb854f36ad0e9a8340f64d9c846dff4f7969dcd8",
+  "src/native/mod.rs": "4eb7c88a0203937943db511f1a4f9169daa45d70f89117b39e73416e34fa45b0",
   "src/native/polynomial.rs": "23683295424ace314dfa9468bcde01d7b3018d1761ac5ee85a46a6abd7d4a9f3"
 }

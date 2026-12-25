@@ -1,0 +1,15 @@
+[package]
+name = "lean-keccak-lanes"
+description = "Parallel Keccak-f[1600] for x86-64"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(all(target_arch = "x86_64", target_feature = "sse2"))'.dependencies]
+wide.workspace = true
