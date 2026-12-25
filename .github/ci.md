@@ -28,6 +28,9 @@ source, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
 add a comment while that issue is open.
 
+The 144-bit source checks and partial scalar 160-v1 contracts run in separate
+jobs with separate evidence. Select `v160` to run the latter manually.
+
 Manual runs support the full suite, `verifier_only` or the separate
 [SPHINCS source workflow](workflows/sphincs-source.yml). Manual runs and
 cancellations do not open issues.

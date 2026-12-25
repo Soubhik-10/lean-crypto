@@ -1,0 +1,53 @@
+{
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "scheme": {
+    "repository": "ethereum/lean-sphincs",
+    "revision": "27c690a43fef4df2077002ab50bbbd0fd5c79f49",
+    "files": {
+      "Model/RandomPermutationModel.lean": "45631ac5a15c98b8b167544e8dcfba35f9fd486af4afe868e8dad8714c7e1735",
+      "Model/SignatureScheme.lean": "54cfc06a76c6ed65fb45c4bca9c123a7a56661ba10f568cc0746b6f3bd1b27b4",
+      "Scheme/Keccak.lean": "5fb7d36c0095be8b865af45ccedbc466b0a4577093d413845c0adcf16363c1e7",
+      "Scheme/Shake.lean": "cf0615b90830834c79eec3cf151d398b6beed85f72bba2282f6d30efa4d49c33",
+      "Scheme/Spec.lean": "48176bef5dbe00d47dd8fa4e642b42767d65205312867866fc1586f2141ce053"
+    }
+  },
+  "model": {
+    "repository": "leanEthereum/leanVM",
+    "revision": "9e2be15fa108cebd2b374f20e7e5955af6cacdbf",
+    "files": {
+      "Spec/Keccak.lean": "0f7e0acfcebef0fe94e147588ca8f1e2d0515a1fa3fc40371052d0cd8fad97cc",
+      "Spec/Schemes/HashSignatures.lean": "bb4fa14d7e151377be445142be4b855d0317f3983c0fb2db342d8f38befaa30b",
+      "Spec/Schemes/LeanSphincs.lean": "fcf91a076c34b98b560e915c49f5f85468368b10275b29eabe241793a2784cdc",
+      "Proofs/fast/Fast/Keccak.lean": "ea14872410b3607038b881749bd464abba46fe31b5833fb4ea3ccdc035a0cab5"
+    }
+  },
+  "rust": {
+    "revision": "1ffe6b35bd77553f391c4d1d63c8cf9f328a860c",
+    "sources": {
+      "crates/sphincs/src/formal_tests.rs": "171e63102de25e6ac9963faec28319865d180cc390839ac3770767572c2540b6",
+      "crates/sphincs/src/fors.rs": "8f7078af43889aa502e024ab2e4a301516c761820f82d34d2277e7c29747515e",
+      "crates/sphincs/src/hash/avx512.rs": "eec1f83e931ef9b36668f65c051f5ae70f9f9ecd48601531ea560ab7a24143bc",
+      "crates/sphincs/src/hash/batch.rs": "90ccb914dfb76823bb4aa14afb7ed4e25e08b5cad1db648a1a96db61e34e1d9e",
+      "crates/sphincs/src/hash/dispatch.rs": "373927a37f821205a5164fc0d1c7f99398adee13c12ddd5b55336c6c748af8b5",
+      "crates/sphincs/src/hash/fast_batch.rs": "3f2fa733465c0624dbe6935add67620038226702b3b57b25883b5505abef7188",
+      "crates/sphincs/src/hash.rs": "272ee7935c3c29448f89c1f8db309c7e2c76a677f527c6029cfd8da2c0ab943f",
+      "crates/sphincs/src/lib.rs": "c22ef473be7fe4a26ff49a3bac74c7e0566e3524419287a09e3a6ea744e79ae4",
+      "crates/sphincs/src/params.rs": "3a71d8cb7f07a813a47795b4163ac9fe3b255864b62470c91909ed9073922120",
+      "crates/sphincs/src/signature.rs": "e0165e8b6fdd3e188918db29bf2e14f1d138c71b3b7acb02e87c08cc9c2afcc1",
+      "crates/sphincs/src/signing.rs": "a349c2e9f7cd9f59e61faa714a96f9490188211ae4a1b84c0f9480d9774860f3",
+      "crates/sphincs/src/tree.rs": "a07dfd5a023ae27770b50297af646de04ce7e7884dc1c62ac811893c016a49bf",
+      "crates/sphincs/src/v160/mod.rs": "9994325d6864923467fbeaac16f2c9f35febd112c63b21f17c085e16cec47dfb",
+      "crates/sphincs/src/v160/params.rs": "b144aa49ab9f4d26c2a6249828fb6364cd98b30ab80cfb83d5e5e72144b21e61",
+      "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
+      "crates/sphincs/src/wots/core.rs": "4d37486b60bd6a345b4fae52d5c2198600dd836f495668c72d82b25c544f6f43",
+      "crates/sphincs/src/wots.rs": "275f9208f8fafa95ba371780ade00a68450164f8a822ab5991139f1f028efde4",
+      "Cargo.toml": "6d2efe03905a3b554f20ffcf2b9cb1d90b6e37d2e367bee0940d129a76ced878",
+      "Cargo.lock": "e6b2288f00fb3ec8798ff0d839a65623058dd5831c5d1740db9f7e721514490d",
+      "crates/sphincs/Cargo.toml": "4aa08c3da3b82afcb9bfd9c5511ba9ac413f74323b4e83948f15f28fd73f7da2"
+    }
+  },
+  "vectors": {
+    "independent.hex": "623c895bf6912ae4321eadf5988f3a1a8fc71ccad74606aa72072272da90f45e",
+    "known_answer.hex": "36de3fc35da014653adf9b31152243c7a0dabe196dcc70dacf3cbe67e3893b3a"
+  }
+}

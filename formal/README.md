@@ -14,6 +14,9 @@ The 144-bit source target is leanSPHINCS beta.3: 36-byte public keys/messages,
 [current verification guide](Current/README.md) for its contracts, executable
 comparisons and reproduction commands.
 
+The [160-v1 guide](V160/README.md) covers the reference round trip, the
+shared adapter with leanVM recovery and the translated Rust proof obligations.
+
 ## Production SPHINCS source verification
 
 Production source

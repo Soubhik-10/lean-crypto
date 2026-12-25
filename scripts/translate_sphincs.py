@@ -19,7 +19,7 @@ extraction = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(extraction)
 
 
-def load_extraction(source_run):
+def load_extraction(source_run, *, v160_scalar=False):
     manifest = json.loads((source_run / "manifest.json").read_text(encoding="utf-8"))
     if manifest["sources"] != extraction.source_snapshot():
         raise RuntimeError("production source differs from the extraction snapshot")
@@ -27,8 +27,9 @@ def load_extraction(source_run):
         raise RuntimeError("extraction must use the pinned default Rust sysroot")
     variants = manifest["variants"]
     names = [v["variant"] for v in variants]
-    if len(names) != len(extraction.VARIANTS) or set(names) != set(extraction.VARIANTS):
-        raise RuntimeError("translation gate requires all production configurations exactly once")
+    required = {"scalar"} if v160_scalar else set(extraction.VARIANTS)
+    if len(names) != len(required) or set(names) != required:
+        raise RuntimeError("translation gate requires the selected configurations exactly once")
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
     for variant in variants:
         name = variant["variant"]
@@ -80,7 +81,16 @@ def binding_hashes(destination):
             for p in sorted(paths) if p.is_file()}
 
 
-def load_translation(destination):
+def check_configuration(variant, *, v160):
+    name = variant["variant"]
+    command = variant["command"]
+    if "--" not in command or command[command.index("--") + 1:] != extraction.cargo_args(name, v160):
+        raise RuntimeError("translation uses a different SPHINCS feature set or target: " + name)
+    if variant["rustflags"] != extraction.VARIANTS[name][0]:
+        raise RuntimeError("translation uses different CPU flags: " + name)
+
+
+def load_translation(destination, *, v160_scalar=False):
     """Bind checked Lean bodies to the current extraction, pins and source bytes."""
     report = json.loads((destination / "report.json").read_text(encoding="utf-8"))
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
@@ -92,13 +102,14 @@ def load_translation(destination):
     manifest_path = source_run / "manifest.json"
     if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != report["extraction_manifest_sha256"]:
         raise RuntimeError("extraction manifest hash differs")
-    manifest = load_extraction(source_run)
+    manifest = load_extraction(source_run, v160_scalar=v160_scalar)
+    for variant in manifest["variants"]:
+        check_configuration(variant, v160=v160_scalar)
     if report["sources"] != manifest["sources"]:
         raise RuntimeError("translation source snapshot is stale")
     results = report["results"]
-    if (len(results) != len(extraction.VARIANTS) or
-            {r["variant"] for r in results} != set(extraction.VARIANTS)):
-        raise RuntimeError("all production configurations are required exactly once")
+    if sorted(r["variant"] for r in results) != sorted(v["variant"] for v in manifest["variants"]):
+        raise RuntimeError("translation configurations differ from extraction")
     if not report["translation_passed"] or any(not r["translated"] for r in results):
         raise RuntimeError("strict translation did not pass")
     for result in results:
@@ -127,11 +138,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aeneas", type=Path, required=True)
     parser.add_argument("--extraction-run", type=Path, required=True)
+    parser.add_argument("--v160-scalar", action="store_true",
+                        help="require exactly the 160-v1 scalar extraction instead of the 144-bit matrix")
     args = parser.parse_args()
     aeneas = args.aeneas.resolve(strict=True)
     source_run = args.extraction_run.resolve(strict=True)
-    manifest = load_extraction(source_run)
+    manifest = load_extraction(source_run, v160_scalar=args.v160_scalar)
     variants = manifest["variants"]
+    if args.v160_scalar:
+        check_configuration(variants[0], v160=True)
     tool_hash = hashlib.sha256(aeneas.read_bytes()).hexdigest()
     tool_version = subprocess.run([str(aeneas), "-version"], text=True, check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()

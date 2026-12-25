@@ -34,6 +34,8 @@ class TranslationGuards(unittest.TestCase):
                                "translated": {"crate_name": "lean_sphincs"}}).encode()
             (folder / "lean_sphincs.llbc").write_bytes(data)
             self.manifest["variants"].append({"variant": name, "has_errors": False,
+                "command": ["charon", "cargo", "--", *translation.extraction.cargo_args(name, False)],
+                "rustflags": translation.extraction.VARIANTS[name][0],
                 "sha256": hashlib.sha256(data).hexdigest()})
         self.save()
         for patcher in (patch.object(translation, "ROOT", self.root),
@@ -153,7 +155,8 @@ class TranslationGuards(unittest.TestCase):
         destination = self.root / "translation"
         destination.mkdir()
         results = []
-        for name in translation.extraction.VARIANTS:
+        for variant in self.manifest["variants"]:
+            name = variant["variant"]
             folder = destination / name
             folder.mkdir()
             (folder / "Types.lean").write_text("module\n")
@@ -173,6 +176,38 @@ class TranslationGuards(unittest.TestCase):
 
     def test_source_to_body_provenance_accepted(self):
         self.assertTrue(translation.load_translation(self.complete_translation_report())["translation_passed"])
+
+    def scalar_manifest(self):
+        scalar, = [v for v in self.manifest["variants"] if v["variant"] == "scalar"]
+        self.manifest["variants"] = [scalar]
+        scalar["command"].extend(["--features", "v160"])
+        self.save()
+        return scalar
+
+    def test_scalar_v160_cannot_certify_144(self):
+        self.scalar_manifest()
+        destination = self.complete_translation_report()
+        self.assertTrue(translation.load_translation(destination, v160_scalar=True)["translation_passed"])
+        with self.assertRaisesRegex(RuntimeError, "exactly once"):
+            translation.load_translation(destination)
+
+    def test_mixed_feature_sets_rejected(self):
+        self.manifest["variants"][0]["command"].extend(["--features", "v160"])
+        self.save()
+        with self.assertRaisesRegex(RuntimeError, "different SPHINCS feature set"):
+            translation.load_translation(self.complete_translation_report())
+
+    def test_extra_backend_cannot_inherit_v160_evidence(self):
+        self.scalar_manifest()["command"].extend(["--features", "fast-keccak"])
+        self.save()
+        with self.assertRaisesRegex(RuntimeError, "different SPHINCS feature set"):
+            translation.load_translation(self.complete_translation_report(), v160_scalar=True)
+
+    def test_wrong_cpu_configuration_rejected(self):
+        self.manifest["variants"][0]["rustflags"] = "-C target-cpu=native"
+        self.save()
+        with self.assertRaisesRegex(RuntimeError, "different CPU flags"):
+            translation.load_translation(self.complete_translation_report())
 
     def test_edited_generated_body_rejected(self):
         destination = self.complete_translation_report()
