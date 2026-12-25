@@ -7,7 +7,7 @@ signatures, and selected translated Rust operations. Full Rust source refinement
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `1dd82beff867e4f6d4aa466d0e2541a0c1da936a` and the
+the Rust source snapshot at `1ffe6b35bd77553f391c4d1d63c8cf9f328a860c` and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
 The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
@@ -16,7 +16,7 @@ It checks the extraction's Cargo arguments and CPU flags. The 144-bit checker
 requires its own complete five-configuration matrix. Neither check covers
 the optional `fast-keccak` backend.
 
-On the current pin, Charon extracted all five 160-v1 configurations. Aeneas
+At `1dd82be`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
 outer loop exits in `find_randomizer` and `find_encoding` and a context mismatch
 in the batched FORS signer. The x86 results obtained at `46ff406` apply only
