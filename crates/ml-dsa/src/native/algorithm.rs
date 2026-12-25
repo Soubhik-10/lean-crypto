@@ -494,9 +494,13 @@ mod tests {
             let width = N * bits / 8;
             pack(&mut actual[..width], bits, |i| values[i]);
             assert_eq!(actual, expected, "{bits}-bit encoding");
+            let mut next = 0;
             unpack(&expected[..width], bits, |i, value| {
+                assert_eq!(i, next, "{bits}-bit callback order");
+                next += 1;
                 assert_eq!(value as u32, values[i], "{bits}-bit coefficient {i}");
             });
+            assert_eq!(next, N, "{bits}-bit callback count");
         }
     }
 }

@@ -3,6 +3,8 @@
 Refs #119. Measurements use Rust 1.97.1 (8bab26f4f, LLVM 22.1.6),
 an AMD Ryzen 9 8940HX, x86-64 with the default SSE2 backend, and the default
 release profile (`opt-level=3`, no LTO, no `target-cpu` override).
+All variants inherit `RUSTFLAGS='-C link-arg=/INCREMENTAL:NO'`;
+`CARGO_ENCODED_RUSTFLAGS` is unset.
 
 The baseline is `7d9b80581a46d3d6410dc742fe3beae623de4022`, grouped codecs are
 `c6b1d56`, and the rejected grouped-plus-streamed-hints experiment is `b30c37a`.
@@ -52,6 +54,19 @@ loops with fixed groups at compile-time widths, black-boxing inputs and outputs.
 Each sample is 20,000 operations, with nine samples per row. Times are
 median [minimum, maximum] nanoseconds for one polynomial. These exploratory
 microbenchmarks are unpinned and support the whole-operation comparison above.
+
+The exact driver is preserved in [ml-encoding-119-micro.rs](ml-encoding-119-micro.rs).
+At experiment revision `b30c37a`, copy this artifact from the final revision and
+include it immediately after `use super::*;` inside `native::algorithm::tests`:
+
+```rust
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../benchmarks/data/ml-encoding-119-micro.rs"));
+```
+
+Run `cargo +1.97.1 test -p lean-ml-dsa --release --lib encoding_latency -- --ignored --nocapture`.
+This restores the measured driver without exposing benchmark helpers in the
+production API. Use the same `encoding_bench` example from the final revision
+when rebuilding the historical whole-operation variants.
 
 | Width | Scalar pack | Group pack | Scalar unpack | Group unpack |
 | --- | ---: | ---: | ---: | ---: |
