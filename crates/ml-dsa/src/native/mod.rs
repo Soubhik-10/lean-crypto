@@ -131,7 +131,9 @@ impl<P: MlDsaParams> SigningKey<P> {
 
     /// Deterministic pure ML-DSA. Contexts longer than 255 bytes are rejected.
     pub fn sign_with_context(&self, message: &[u8], context: &[u8]) -> Result<Signature<P>, Error> {
-        self.sign_inner(message, context, &[0; 32])
+        let mut output = Signature::<P>::default();
+        self.sign_with_context_into(message, context, output.as_mut_slice())?;
+        Ok(output)
     }
 
     /// Hedged pure ML-DSA. An RNG failure or a context longer than 255 bytes returns an error.
@@ -141,23 +143,8 @@ impl<P: MlDsaParams> SigningKey<P> {
         context: &[u8],
         rng: &mut R,
     ) -> Result<Signature<P>, Error> {
-        if context.len() > 255 {
-            return Err(Error::new());
-        }
-        let mut random = Zeroizing::new([0; 32]);
-        rng.try_fill_bytes(&mut random[..])
-            .map_err(|_| Error::new())?;
-        self.sign_inner(message, context, &random)
-    }
-
-    fn sign_inner(
-        &self,
-        message: &[u8],
-        context: &[u8],
-        random: &[u8; 32],
-    ) -> Result<Signature<P>, Error> {
         let mut output = Signature::<P>::default();
-        self.sign_into_inner(message, context, random, output.as_mut_slice())?;
+        self.sign_randomized_into(message, context, rng, output.as_mut_slice())?;
         Ok(output)
     }
 

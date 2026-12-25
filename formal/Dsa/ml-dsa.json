@@ -5,6 +5,6 @@
   "src/lib.rs": "4bb0c873b7225d1f3f54a1686277f3796aecb3d54d75604350571dc6df581330",
   "src/native/algorithm.rs": "7efebddffc428b8799183f67b0c2fa86f7f95e7f3f1bda690f036fb769d2c58d",
   "src/native/matrix_batch.rs": "c085df1e71c9fab8bd66c277bb854f36ad0e9a8340f64d9c846dff4f7969dcd8",
-  "src/native/mod.rs": "35dbdd39ccb59cca8d858facc65ffb78a27a894fdc40ae1ffb6aa200ac9bbc2e",
+  "src/native/mod.rs": "2b205f74364679cf10a6448c2e0d42aa7ab5c7cd11b130df29d135aace424e0e",
   "src/native/polynomial.rs": "23683295424ace314dfa9468bcde01d7b3018d1761ac5ee85a46a6abd7d4a9f3"
 }

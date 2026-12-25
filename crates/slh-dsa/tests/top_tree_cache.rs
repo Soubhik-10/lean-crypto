@@ -55,6 +55,11 @@ fn compare<P: SlhDsaParams>(node_bytes: usize) {
             let deterministic = key.sign_with_context(message, context).unwrap();
             let cached = prepared.sign_with_context(message, context).unwrap();
             assert_eq!(cached.as_ref(), deterministic.as_ref());
+            let mut output = vec![0; cached.as_ref().len()];
+            prepared
+                .sign_with_context_into(message, context, &mut output)
+                .unwrap();
+            assert_eq!(output, deterministic.as_ref());
             assert!(
                 key.verifying_key()
                     .verify_with_context(message, context, cached.as_ref())
@@ -67,6 +72,10 @@ fn compare<P: SlhDsaParams>(node_bytes: usize) {
                 .sign_randomized(message, context, &mut FixedEntropy(19))
                 .unwrap();
             assert_eq!(cached.as_ref(), randomized.as_ref());
+            prepared
+                .sign_randomized_into(message, context, &mut FixedEntropy(19), &mut output)
+                .unwrap();
+            assert_eq!(output, randomized.as_ref());
             assert!(
                 key.verifying_key()
                     .verify_with_context(message, context, cached.as_ref())
