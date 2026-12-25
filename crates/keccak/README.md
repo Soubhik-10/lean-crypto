@@ -11,6 +11,9 @@ AVX2, AVX-512F and AVX-512VL support, 160-v1 uses the accelerated kernel. Other
 hosts use the existing SIMD fallback. The 144-bit profile retains its existing
 backend. Scalar and direct assembly candidates remain here for comparison.
 
+See the [hosted Linux results](benchmarks/linux.md) for the ARM64 assembly
+regression, x86-64 dispatch comparison and process-stack measurements.
+
 Run the primitive comparison with the following command.
 
 ```sh
@@ -61,8 +64,8 @@ CPU affinity was unrestricted. Both portable builds enabled `asm-keccak`.
 | Verification | 309 µs | 127 µs | 2.43× |
 
 The [raw results](benchmarks/portable.csv) include the minimum and maximum.
-These measurements apply to this host and build. ARM64 performance was not
-measured. The tested scalar, direct assembly and eight-lane candidates did not
+These measurements apply to this host and build. This historical run
+covered x86-64 only. The scalar, direct assembly and eight-lane candidates did not
 improve on the strongest existing paths, so they were not selected for 160-v1.
 
 Tests compare known answers, every input length through 4,096 bytes, independent

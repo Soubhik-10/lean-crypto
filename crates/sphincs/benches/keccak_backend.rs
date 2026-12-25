@@ -12,6 +12,7 @@ use std::{hint::black_box, time::Instant};
 mod dispatch;
 
 fn main() {
+    let stack_only = std::env::var_os("KECCAK_STACK_ONLY").is_some();
     let backend = if !cfg!(all(target_arch = "x86_64", target_feature = "sse2")) {
         "scalar"
     } else if cfg!(target_feature = "avx2") {
@@ -34,7 +35,6 @@ fn main() {
         cfg!(feature = "fast-keccak"),
         cfg!(feature = "asm-keccak")
     );
-    let stack_only = std::env::var_os("KECCAK_STACK_ONLY").is_some();
     let mut samples = [[0u128; 4]; 7];
     for (i, sample) in samples.iter_mut().enumerate() {
         let seed = B256::repeat_byte(0x42 + i as u8);
