@@ -7,8 +7,14 @@ for script in scripts/*.sh benchmarks/*.sh benchmarks/suite/*.sh benchmarks/prov
 done
 
 failed=0
+# Cargo fingerprints target-cpu=native literally, not the detected CPU features.
+# Keep those artifacts outside restored caches shared by different runner CPUs.
+native_build=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/benchmark-adapters.XXXXXXXX")
 for cpu in x86-64 native; do
     export RUSTFLAGS="-C target-cpu=$cpu"
+    if [[ $cpu == native ]]; then
+        export CARGO_TARGET_DIR="$native_build/cargo"
+    fi
     echo "::group::$cpu"
     bash benchmarks/suite/test_setup.sh || failed=1
     bash benchmarks/run.sh plan --targets native --hashing portable --recovery k256 --groups ecrecover > /dev/null || failed=1
@@ -19,6 +25,7 @@ for cpu in x86-64 native; do
     echo "::endgroup::"
 done
 
-RUSTFLAGS='-C target-cpu=native' bash benchmarks/compare.sh verifier --hashing portable \
+VERIFIER_BUILD="$native_build/verifier" RUSTFLAGS='-C target-cpu=native' \
+    bash benchmarks/compare.sh verifier --hashing portable \
     --passes 1 --rounds 1 --iterations 1 --session "$RUNNER_TEMP/verifier-smoke"
 exit "$failed"
