@@ -21,6 +21,7 @@ private def audit (variants : List String) : CoreM Unit := do
   if variants.any (·.startsWith "Slh") then
     for v in variants.filter (·.startsWith "Slh") do
       required := Name.str (Name.str `Dsa.Native v) "source" :: required
+      required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
     if variants.contains "SlhDsaShake256f" then
       required := `Dsa.Native.SlhDsaShake256f.all_tree_bits :: required
     required := required ++ [
@@ -32,6 +33,11 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.Wire.consume, `Dsa.Native.Slh.Wire.packet, `Dsa.Native.Slh.Engine.digest_split,
       `Dsa.Native.Slh.Engine.layout, `Dsa.Native.Slh.Engine.public_recovery,
       `Dsa.Native.Slh.Engine.consistent, `Dsa.Native.Slh.Engine.correct,
+      `Dsa.Native.Slh.Cache.size, `Dsa.Native.Slh.Cache.construction, `Dsa.Native.Slh.Cache.siblings,
+      `Dsa.Native.Slh.Cache.prepared, `Dsa.Native.Slh.Cache.sign_eq,
+      `Dsa.Native.Slh.Engine.prepare_iff, `Dsa.Native.Slh.Engine.generated_ready,
+      `Dsa.Native.Slh.Engine.cached_parts, `Dsa.Native.Slh.Engine.prepared_sign,
+      `Dsa.Native.SlhWrapper.prepared,
       `Dsa.Native.SlhLink.step_append, `Dsa.Native.SlhLink.index_word, `Dsa.Native.SlhLink.mask_mod,
       `Dsa.Native.Slh.Address.size, `Dsa.Native.Slh.Address.injective,
       `Dsa.Native.Slh.fors_read_bound, `Dsa.Native.Slh.fors_block,

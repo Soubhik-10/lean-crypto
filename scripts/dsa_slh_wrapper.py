@@ -30,6 +30,7 @@ def functions(source):
 
 
 def wrapper(source):
+    require(source, "pub const TOP_TREE_CACHE_LEN:usize=P::TOP_TREE_CACHE_LEN;")
     methods = functions(source)
     if len(methods) != 24:
         raise ValueError(f"Expected 24 SLH wrapper methods, found {len(methods)}")
@@ -112,7 +113,8 @@ def dispatch(source, mir):
     require(source, """($name:ident,$n:ty,$sk:ty,$pk:ty,$sig:ty,$params:ident)""",
             """impl SlhDsaParams for $name {
                 type N=$n; type SkLen=$sk; type VkLen=$pk; type SigLen=$sig;
-            }""")
+            }""",
+            "const TOP_TREE_CACHE_LEN:usize=algorithm::$params.top_tree_cache_len();")
     rows = re.findall(r"^parameter_set!\((\w+), U(\d+), U(\d+), U(\d+), U(\d+), (\w+)\);$",
                       source, re.M)
     if len(rows) != len(SLH) or {"SlhDsa" + a: b for a, *_, b in rows} != SLH:
@@ -153,6 +155,8 @@ def algorithm(src):
     main = src["algorithm"]
     require(main, "fn indices(&self,r:&[u8],pk:&[u8],msg:&[u8],ctx:&[u8])",
             "fn public_root(&self,sk_seed:&[u8],pk_seed:&[u8])",
+            "fn top_tree_cache_len(&self)->usize",
+            "fn prepare_top_tree(&self,sk:&[u8],nodes:&mut [u8])->bool",
             """fn sign(&self,sk:&[u8],msg:&[u8],ctx:&[u8],opt_rand:Option<&[u8]>,
                        signature:&mut [u8],top_nodes:Option<&[u8]>,)""",
             "fn verify(&self,pk:&[u8],msg:&[u8],ctx:&[u8],signature:&[u8])")
@@ -181,6 +185,33 @@ def algorithm(src):
         hashes.build(addr.domain(TREE,0),self.xmss_height,0,&mut [],|i| {
             hashes.wots_leaf(addr,i,sk_seed,None)
         })""")
+    if tokens(bodies["top_tree_cache_len"]) != tokens("((2<<self.xmss_height)-2)*N") or (
+        tokens(bodies["prepare_top_tree"]) != tokens("""
+        let sk_seed=&sk[..N];
+        let (pk_seed,root)=sk[2*N..].split_at(N);
+        let hashes=Hashes::<N>::new(pk_seed);
+        let addr=Address::new(self.layers-1,0);
+        let tree=addr.domain(TREE,0);
+        let mut count=1<<self.xmss_height;
+        let (mut children,mut rest)=nodes.split_at_mut(count*N);
+        for (i,leaf) in children.chunks_exact_mut(N).enumerate() {
+            leaf.copy_from_slice(&hashes.wots_leaf(addr,i,sk_seed,None));
+        }
+        for level in 1..self.xmss_height {
+            count>>=1;
+            let (parents,remaining)=rest.split_at_mut(count*N);
+            for (i,(pair,parent)) in children.chunks_exact(2*N)
+                    .zip(parents.chunks_exact_mut(N)).enumerate() {
+                let (left,right)=pair.split_at(N);
+                parent.copy_from_slice(&hashes.parent(tree.position(level,i),left,right));
+            }
+            children=parents;
+            rest=remaining;
+        }
+        let (left,right)=children.split_at(N);
+        hashes.parent(tree.position(self.xmss_height,0),left,right)==root""")
+    ):
+        raise ValueError("Unexpected SLH top tree construction")
     require(bodies["sign"], """
         if ctx.len()>255 || sk.len()!=4*N || signature.len()!=self.signature_len() { return false; }
         let (private,pk)=sk.split_at(2*N);
@@ -204,8 +235,20 @@ def algorithm(src):
         "hashes.node(tree.position(0,i),&value)", "roots.update(&root);", "finish(roots)",
         """for (layer,part) in hypertree.chunks_exact_mut(self.xmss_bytes()).enumerate() {
             let (sig,auth)=part.split_at_mut(Self::WOTS_BYTES);
-            let addr=Address::new(layer,path.tree); let digits=wots::digits(&node);""",
-        """node=hashes.build(addr.domain(TREE,0),self.xmss_height,path.leaf,auth,|i| {
+            let addr=Address::new(layer,path.tree); let digits=wots::digits(&node);
+            if let Some(mut nodes)=top_nodes.filter(|_| layer==self.layers-1) {
+                hashes.wots_leaf(addr,path.leaf,sk_seed,Some((digits.as_slice(),sig)));
+                let mut index=path.leaf;
+                let mut count=1<<self.xmss_height;
+                for sibling in auth.chunks_exact_mut(N) {
+                    sibling.copy_from_slice(&nodes[(index^1)*N..][..N]);
+                    nodes=&nodes[count*N..];
+                    count>>=1;
+                    index>>=1;
+                }
+                break;
+            }
+            node=hashes.build(addr.domain(TREE,0),self.xmss_height,path.leaf,auth,|i| {
             let sign=(i==path.leaf).then_some((digits.as_slice(),&mut *sig));
             hashes.wots_leaf(addr,i,sk_seed,sign)
         },);
@@ -321,6 +364,24 @@ def fields (p : SlhParams) (digest : Bytes) :=
 
 {params}
 
+def cacheLen (p : SlhParams) : Nat := (2 * 2^p.xmssHeight - 2) * p.n
+
+/-- Keep all rows except the final root. Each pair feeds one addressed parent. -/
+def prepareRows {{α : Type}} (parent : Nat → Nat → α × α → α) (empty : α) :
+    Nat → Nat → Nat → List α → List α × α
+  | 0, _, _, row => ([], row.headD empty)
+  | d+1, level, count, row =>
+    let next := (List.range (count/2)).map fun i =>
+      parent (level+1) i (row.getD (2*i) empty, row.getD (2*i+1) empty)
+    let out := prepareRows parent empty d (level+1) (count/2) next
+    (row ++ out.1, out.2)
+
+def cachedPath {{n : Nat}} (empty : Field n) : Nat → Nat → Nat → Bytes → List (Field n)
+  | 0, _, _, _ => []
+  | d+1, count, i, nodes =>
+    let sibling := (nodes.drop ((i ^^^ 1) * n)).take n
+    (parse n sibling).getD empty :: cachedPath empty d (count/2) (i/2) (nodes.drop (count*n))
+
 open Dsa.Slh
 variable {{n w : Nat}} {{Sig E : Type}} (b : Engine n w Sig Unit)
 
@@ -369,6 +430,8 @@ def bindings(crate, mir):
         ("lib", "P::verify(&self.0, message, context", "P::verify(&self.0, context, message"),
         ("hash", "bytes[8..16]", "bytes[4..12]"),
         ("tree", "level + 1, index), left, right", "level + 1, index), right, left"),
+        ("algorithm", "tree.position(level, i), left, right", "tree.position(level, i), right, left"),
+        ("algorithm", "nodes[(index ^ 1) * N..]", "nodes[index * N..]"),
     ):
         if src[path].count(before) != 1:
             raise ValueError(f"Stale SLH negative control: {before}")

@@ -100,6 +100,28 @@ theorem outcomes {p : SlhParams} (v : Slh.Engine.Supported p) (shake : Slh.Engin
     cases hr : rng p.n <;> simp [randomizedInto, signInto, hr, Slh.Engine.engine,
       Except.map, Except.toOption, ok.1, ok.2, Nat.not_lt.mpr ok.1]
 
+/-- The same key and the same random draw produce the same bytes. This
+includes the rejection branches and whether a draw was requested. -/
+def Prepared (p : SlhParams) (width : Nat) : Prop :=
+  width = cacheLen p ∧
+  ∀ (v : Slh.Engine.Supported p) (shake : Slh.Engine.Shake),
+    (∀ seed prf pub, (Slh.Engine.prepare shake v
+      (new (Slh.Engine.engine shake v) seed prf pub) width).isSome) ∧
+    ∀ (sk : Secret p.n) (saved : Bytes), Slh.Engine.prepare shake v sk width = some saved →
+    ∀ (msg ctx : Bytes) (len : Nat) {E : Type} (draw : (size : Nat) → Except E (Field size)),
+      let cached := Slh.Engine.preparedEngine shake v saved
+      let ordinary := Slh.Engine.engine shake v
+      signInto cached sk msg ctx none len = signInto ordinary sk msg ctx none len ∧
+      randomizedInto cached sk msg ctx draw len = randomizedInto ordinary sk msg ctx draw len
+
+theorem prepared {p : SlhParams} {width : Nat} (hw : width = cacheLen p) :
+    Prepared p width := by
+  subst width
+  refine ⟨rfl, fun v shake => ⟨Slh.Engine.generated_ready shake v, ?_⟩⟩
+  intro key saved ok m c len E draw
+  simp only [randomizedInto, signInto, Slh.Engine.prepared_sign shake v key ok]
+  exact ⟨rfl, rfl⟩
+
 def Source (p : SlhParams) (widths : Nat × Nat × Nat × Nat) : Prop :=
   widths = (p.n, 4 * p.n, 2 * p.n, RustSlh.signatureLen p) ∧
   ∃ v : Slh.Engine.Supported p, ∀ shake : Slh.Engine.Shake,

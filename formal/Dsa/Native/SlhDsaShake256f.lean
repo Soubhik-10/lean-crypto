@@ -16,6 +16,9 @@ theorem core :
 theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256f RustSlhApi.SlhDsaShake256f :=
   SlhWrapper.source ⟨core.2.1, by decide, by decide, by decide⟩ (by decide)
 
+theorem prepared : SlhWrapper.Prepared RustSlh.SlhDsaShake256f 960 :=
+  SlhWrapper.prepared (by decide)
+
 theorem all_tree_bits (tree : LeanCrypto.Field 8) :
     Slh.index tree.toList RustSlh.SlhDsaShake256f.treeBits =
       LeanCrypto.BigEndian.decode tree.toList := by

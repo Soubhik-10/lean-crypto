@@ -82,7 +82,8 @@ def check_native(build, native, compile_module, lean):
             api = build / "Dsa/Native/RustSlhApi.lean"
             api.write_text(slh_bindings(ROOT / "crates/slh-dsa/src", source), encoding="utf-8")
             compile_module("Dsa/Native/RustSlhApi", build)
-            for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhEngine", "Dsa/SlhWrapper"):
+            for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
+                           "Dsa/Native/SlhEngine", "Dsa/SlhWrapper"):
                 compile_module(module)
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlWire",

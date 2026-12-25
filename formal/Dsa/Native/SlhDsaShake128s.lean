@@ -16,4 +16,7 @@ theorem core :
 theorem source : SlhWrapper.Source RustSlh.SlhDsaShake128s RustSlhApi.SlhDsaShake128s :=
   SlhWrapper.source ⟨core.2.1, by decide, by decide, by decide⟩ (by decide)
 
+theorem prepared : SlhWrapper.Prepared RustSlh.SlhDsaShake128s 16352 :=
+  SlhWrapper.prepared (by decide)
+
 end Dsa.Native.SlhDsaShake128s
