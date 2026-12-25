@@ -127,6 +127,14 @@ jobs:
           if [[ "$PACKAGES" != "$ALL_PACKAGES" ]]; then
             cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
           fi
+      - name: Check shared SHAKE integration independently
+        if: contains(needs.changes.outputs.packages, 'lean-shake') || contains(needs.changes.outputs.packages, 'lean-ml-dsa') || contains(needs.changes.outputs.packages, 'lean-slh-dsa') || contains(needs.changes.outputs.packages, 'lean-sphincs')
+        run: |
+          cargo test -p lean-shake --release --locked --test shake
+          cargo test -p lean-crypto --release --locked --no-default-features --features ml-dsa,slh-dsa,sphincs,shared-shake
+          cargo test -p lean-sphincs --release --locked --no-default-features --features v160,shared-shake
+          cargo check -p lean-ml-dsa -p lean-slh-dsa -p lean-sphincs --locked --target thumbv7em-none-eabi --no-default-features --features lean-ml-dsa/shared-shake,lean-slh-dsa/shared-shake,lean-sphincs/shared-shake
+          cargo +1.90.0 check -p lean-ml-dsa -p lean-slh-dsa -p lean-sphincs --locked --no-default-features --features lean-ml-dsa/shared-shake,lean-slh-dsa/shared-shake,lean-sphincs/shared-shake
       - name: Test and lint no_std and check ARM Cortex-M
         if: needs.changes.outputs.rust == 'true'
         env:

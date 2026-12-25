@@ -1,8 +1,8 @@
 {
   "../keccak-lanes/Cargo.toml": "fbcff482a9f75b5a1a3baed1ed95e7cacde3bcdd24e5f914addcaafb65e0155b",
   "../keccak-lanes/src/lib.rs": "62743f85a81c4c08936225afadf5f1494576011235c46c6b37ea825d2d78444d",
-  "Cargo.toml": "4040b96e80f417ff7c503cd934f97740c931b6792e71c070a97d4ce3a94a7b37",
-  "src/algorithm/hash.rs": "878e40a3fd9b1b114e69eed08b35533719b5897be3556d17824414e17d94b7fd",
+  "Cargo.toml": "7447b6bb0b148a803f673660300b9a6180378bf1f6b5a60eb92ed7bd4934ad45",
+  "src/algorithm/hash.rs": "9690e28116733b2456ab97447a00d2c0c633ccd48b088d9716ba2459af81dd87",
   "src/algorithm/tree.rs": "e02f049aa9f745d98f784e145dbda191dd08a02b629e2a5eaf0f4b9e25ce50b7",
   "src/algorithm/wots.rs": "d223f9fffc22835e9443414e6981b23bc15b54086620c414eef0937848b85359",
   "src/algorithm/wots_experiment.rs": "f9029629bc2ee3ae1d3459e0b31c7ed445bf3654fbf40151ae871a497f13106f",

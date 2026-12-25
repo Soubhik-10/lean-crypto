@@ -569,9 +569,21 @@ version = "0.1.0"
 dependencies = [
  "hybrid-array",
  "lean-keccak-lanes",
+ "lean-shake",
  "ml-dsa",
  "shake",
  "signature",
+ "zeroize",
+]
+
+[[package]]
+name = "lean-shake"
+version = "0.1.0"
+dependencies = [
+ "digest 0.11.3",
+ "hex-literal",
+ "sha3",
+ "shake",
  "zeroize",
 ]
 
@@ -582,6 +594,7 @@ dependencies = [
  "bytemuck",
  "hybrid-array",
  "lean-keccak-lanes",
+ "lean-shake",
  "shake",
  "signature",
  "zeroize",
@@ -593,6 +606,7 @@ version = "0.1.0"
 dependencies = [
  "alloy-primitives",
  "cpufeatures 0.2.17",
+ "lean-shake",
  "lean_sphincs",
  "serde_json",
  "sha3",

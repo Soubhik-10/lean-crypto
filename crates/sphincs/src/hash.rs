@@ -1,8 +1,11 @@
 //! Keccak hashing and FIPS 205 address encoding.
 
 use alloy_primitives::{B256, Keccak256, keccak256_uncached};
+#[cfg(feature = "shared-shake")]
+use lean_shake::{ExtendableOutput, Shake256, Shake256Reader, Update, XofReader};
+#[cfg(not(feature = "shared-shake"))]
 use sha3::{
-    Shake256,
+    Shake256, Shake256Reader,
     digest::{ExtendableOutput, Update, XofReader},
 };
 
@@ -295,7 +298,7 @@ pub(crate) mod search {
     }
 }
 
-pub(crate) struct SecretReader(sha3::Shake256Reader);
+pub(crate) struct SecretReader(Shake256Reader);
 
 impl SecretReader {
     pub(crate) fn take<const N: usize>(&mut self) -> [u8; N] {

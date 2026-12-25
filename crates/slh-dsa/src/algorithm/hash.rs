@@ -2,6 +2,9 @@
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use lean_keccak_lanes::{WIDTH, Word, permute};
+#[cfg(feature = "shared-shake")]
+use lean_shake::{ExtendableOutput, Shake256, Update};
+#[cfg(not(feature = "shared-shake"))]
 use shake::{ExtendableOutput, Shake256, Update};
 
 #[derive(Clone, Copy)]
