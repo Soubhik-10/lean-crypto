@@ -1,0 +1,55 @@
+name: Lean coverage report
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: lean-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # Only run the default branch script. Read the PR as Git objects, even for forks.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare Lean inputs with Rust sources
+        shell: bash
+        run: |
+          git fetch --no-tags --no-recurse-submodules origin "refs/pull/$PR/head"
+          [[ $(git rev-parse FETCH_HEAD) == "$HEAD_SHA" ]] || exit 0
+          bash scripts/lean-coverage.sh "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Update the coverage comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          [[ -s "$report" ]] || exit 0
+          repo="repos/$GITHUB_REPOSITORY"
+          comments="$repo/issues/$PR/comments"
+          id=$(gh api --paginate "$comments?per_page=100" | jq -rs '
+            [.[][] | select(.user.login == "github-actions[bot]" and
+              ((.body // "") | startswith("<!-- lean-coverage-report -->"))) | .id][0] // empty')
+          current=$(gh api "$repo/pulls/$PR" --jq 'select(.state == "open") | .head.sha')
+          [[ "$current" == "$HEAD_SHA" ]] || exit 0
+          if [[ -n "$id" ]]; then
+            gh api --silent --method PATCH "$repo/issues/comments/$id" -F "body=@$report"
+          else
+            gh api --silent --method POST "$comments" -F "body=@$report"
+          fi
