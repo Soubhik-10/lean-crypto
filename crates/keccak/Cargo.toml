@@ -22,12 +22,15 @@ workspace = true
 sha3-asm = { version = "0.1.9", default-features = false, optional = true }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
-wide.workspace = true
+lean-keccak-lanes.workspace = true
 cpufeatures = "0.2.17"
 
 [dev-dependencies]
 alloy-primitives.workspace = true
 hex-literal = "0.4"
+
+[target.'cfg(target_arch = "x86_64")'.dev-dependencies]
+wide.workspace = true
 
 [features]
 default = []

@@ -1,14 +1,7 @@
 //! Parallel Keccak-256 for independent inputs shorter than one rate block.
 
-#[path = "../../ml-dsa/src/native/keccak_lanes.rs"]
-mod lanes;
-
-pub(crate) use lanes::WIDTH;
-use lanes::permute;
-#[cfg(not(target_feature = "avx2"))]
-use wide::u64x2 as Word;
-#[cfg(target_feature = "avx2")]
-use wide::u64x4 as Word;
+pub(crate) use lean_keccak_lanes::WIDTH;
+use lean_keccak_lanes::{Word, permute};
 
 const STATE_LANES: usize = 25;
 const RATE_LANES: usize = 17;

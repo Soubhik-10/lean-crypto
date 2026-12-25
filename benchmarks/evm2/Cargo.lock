@@ -2263,6 +2263,13 @@ name = "lean-keccak"
 version = "0.1.0"
 dependencies = [
  "cpufeatures 0.2.17",
+ "lean-keccak-lanes",
+]
+
+[[package]]
+name = "lean-keccak-lanes"
+version = "0.1.0"
+dependencies = [
  "wide",
 ]
 
@@ -2271,9 +2278,9 @@ name = "lean-ml-dsa"
 version = "0.1.0"
 dependencies = [
  "hybrid-array",
+ "lean-keccak-lanes",
  "shake",
  "signature 3.0.0",
- "wide",
  "zeroize",
 ]
 
@@ -2281,7 +2288,9 @@ dependencies = [
 name = "lean-slh-dsa"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "hybrid-array",
+ "lean-keccak-lanes",
  "shake",
  "signature 3.0.0",
  "zeroize",

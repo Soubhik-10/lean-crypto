@@ -17,10 +17,11 @@ def snapshot(extra=None):
         "lean-aggregation": {"lean-sphincs"},
         "lean-verifier": {"lean-sphincs"},  # Also follow test-only consumers.
         "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa"},
-        "lean-ml-dsa": {"ml-dsa"},
-        "lean-slh-dsa": {"slh-dsa"},
+        "lean-ml-dsa": {"ml-dsa", "lean-keccak-lanes"},
+        "lean-slh-dsa": {"slh-dsa", "lean-keccak-lanes"},
         "lean-ecdsa": {"p384", "p521"},
-        "lean-keccak": {"wide"},
+        "lean-keccak": {"lean-keccak-lanes"},
+        "lean-keccak-lanes": {"wide"},
     }
     packages = {name: {"path": f"crates/{name.removeprefix('lean-')}/",
                        "dependencies": deps, "production": deps,
@@ -52,6 +53,9 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(plan.gates, {"quality", "rust", "adapters", "dsa_benchmarks"})
 
     def test_independent_curves_and_keccak_select_their_own_checks(self):
+        shared = self.plan("crates/keccak-lanes/src/lib.rs")
+        self.assertEqual(shared.packages, ADAPTERS - {"lean-ecdsa"})
+        self.assertIn("dsa_benchmarks", shared.gates)
         for crate in ("ecdsa", "keccak"):
             with self.subTest(crate=crate):
                 state = snapshot()

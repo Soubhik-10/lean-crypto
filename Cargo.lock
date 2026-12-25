@@ -549,7 +549,15 @@ dependencies = [
  "alloy-primitives",
  "cpufeatures 0.2.17",
  "hex-literal",
+ "lean-keccak-lanes",
  "sha3-asm",
+ "wide",
+]
+
+[[package]]
+name = "lean-keccak-lanes"
+version = "0.1.0"
+dependencies = [
  "wide",
 ]
 
@@ -558,10 +566,10 @@ name = "lean-ml-dsa"
 version = "0.1.0"
 dependencies = [
  "hybrid-array",
+ "lean-keccak-lanes",
  "ml-dsa",
  "shake",
  "signature",
- "wide",
  "zeroize",
 ]
 
@@ -571,9 +579,9 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "hybrid-array",
+ "lean-keccak-lanes",
  "shake",
  "signature",
- "wide",
  "zeroize",
 ]
 

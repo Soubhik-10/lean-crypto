@@ -1,15 +1,31 @@
-# SLH-DSA WOTS+ batching experiment
+# SLH-DSA WOTS+ batching
 
-The experiment lives in the x86-64 unit-test build. It uses the existing
-SIMD Keccak-f[1600] permutation to hash two or four independent chains at
+On x86-64, signing and public root generation use the shared SIMD
+Keccak-f[1600] permutation to hash two or four independent chains at
 once. Each chain step takes its input from the previous step of that chain. Each SHAKE256
 state uses `PK.seed || ADRS || value`, the `0x1f` suffix, the final rate
 bit and a complete 32-byte address. Endpoints are absorbed in chain order.
 The remaining chain or chains use the scalar path (one with SSE2 and three
 with AVX2).
-The experiment clears its chain buffers, extracted words and packed state.
+The batch clears its chain buffers, extracted words and packed state.
+Other targets and signature recovery use scalar hashing.
 
-## Measurements
+## Signing on the integrated path
+
+Median milliseconds for seven alternating pairs of uncached signatures on
+one Ryzen 9 8940HX core, Rust 1.97.1 release, based on `ca8a43b`. Each pair
+uses the same key, message and context. Compare columns within each build.
+
+| Target | Parameter | Scalar | Batched | Time saved |
+| --- | --- | ---: | ---: | ---: |
+| x86-64 | SHAKE-128s | 1307.408 | 766.036 | 41.4% |
+| x86-64 | SHAKE-256s | 2008.391 | 1400.544 | 30.3% |
+| x86-64 | SHAKE-256f | 212.087 | 131.389 | 38.0% |
+| x86-64-v3 | SHAKE-128s | 1161.495 | 732.828 | 36.9% |
+| x86-64-v3 | SHAKE-256s | 1729.891 | 1061.833 | 38.6% |
+| x86-64-v3 | SHAKE-256f | 188.167 | 94.182 | 49.9% |
+
+## Original experiment
 
 The recorded results use the original experiment based on main revision
 `2c9f3e8`. The probe exercises uncached signing and selects that path
@@ -53,7 +69,7 @@ The permutation is shared by both seed widths within each binary.
 The five bodies total 13,050 bytes in the SSE2 test executable and 13,338
 bytes in the AVX2 executable. The frames describe individual functions in
 those executables. End-to-end peak stack, incremental shipping code size,
-runtime feature dispatch and a production SHAKE backend remain to be evaluated.
+and runtime feature dispatch were outside that measurement.
 
 
 Run the agreement tests and benchmark on an x86-64 host. Add the AVX2 setting

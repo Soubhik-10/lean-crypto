@@ -1,14 +1,20 @@
 //! `Keccak-f[1600]` over independent, interleaved x86_64 states.
 
-#[cfg(not(target_feature = "avx2"))]
-pub(crate) use wide::u64x2 as Word;
-#[cfg(target_feature = "avx2")]
-pub(crate) use wide::u64x4 as Word;
+#![no_std]
+#![forbid(unsafe_code)]
+#![cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 
 #[cfg(not(target_feature = "avx2"))]
-pub(crate) const WIDTH: usize = 2;
+pub use wide::u64x2 as Word;
 #[cfg(target_feature = "avx2")]
-pub(crate) const WIDTH: usize = 4;
+pub use wide::u64x4 as Word;
+
+/// Number of independent states in a single permutation.
+#[cfg(not(target_feature = "avx2"))]
+pub const WIDTH: usize = 2;
+/// Number of independent states in a single permutation.
+#[cfg(target_feature = "avx2")]
+pub const WIDTH: usize = 4;
 
 const STATE_LANES: usize = 25;
 
@@ -117,7 +123,8 @@ fn round(state: &mut [Word; STATE_LANES], constant: u64) {
     ];
 }
 
-pub(crate) fn permute(state: &mut [Word; STATE_LANES]) {
+/// Apply all 24 rounds to each state. The caller supplies framing and padding.
+pub fn permute(state: &mut [Word; STATE_LANES]) {
     round(state, ROUND_CONSTANTS[0]);
     let mut i = 1;
     while i < ROUND_CONSTANTS.len() - 1 {
