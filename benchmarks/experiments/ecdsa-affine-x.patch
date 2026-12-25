@@ -1,0 +1,52 @@
+diff --git a/crates/ecdsa/src/api.rs b/crates/ecdsa/src/api.rs
+index 313386e..3728834 100644
+--- a/crates/ecdsa/src/api.rs
++++ b/crates/ecdsa/src/api.rs
+@@ -147,9 +147,9 @@ pub(crate) fn sign_digest<const N: usize>(
+     loop {
+         let nonce = next_nonce();
+         let mut point = curve.mul_generator(nonce.0);
+-        let affine = point.to_affine(curve);
++        let affine = point.to_affine_x(curve);
+         point.zeroize();
+-        let (x, _) = affine.ok_or_else(Error::new)?;
++        let x = affine.ok_or_else(Error::new)?;
+         let r = reduce_once(x, order.modulus);
+         let inverse = Secret(order.invert(order.to_mont(nonce.0)));
+         let product = Secret(order.mul(order.to_mont(r), d.0));
+diff --git a/crates/ecdsa/src/point.rs b/crates/ecdsa/src/point.rs
+index 1fa1af9..2422be2 100644
+--- a/crates/ecdsa/src/point.rs
++++ b/crates/ecdsa/src/point.rs
+@@ -320,6 +320,19 @@ impl<const N: usize> Point<N> {
+             && self.x == f.mul(f.to_mont(alternate), z_squared)
+     }
+
++    /// Converts only the coordinate consumed by signing.
++    pub(crate) fn to_affine_x(self, curve: &Curve<N>) -> Option<Uint<N>> {
++        let f = &curve.field;
++        // Match full conversion: invert even for infinity before exposing it.
++        let inverse = f.invert(self.z);
++        let x = f.from_mont(f.mul(self.x, f.square(inverse)));
++        if bool::from(self.z.ct_eq(&Uint::ZERO)) {
++            None
++        } else {
++            Some(x)
++        }
++    }
++
+     pub(crate) fn to_affine(self, curve: &Curve<N>) -> Option<(Uint<N>, Uint<N>)> {
+         let f = &curve.field;
+         // Perform the same inversion even for infinity. The Option exposes only
+@@ -394,8 +407,9 @@ mod tests {
+     }
+
+     fn affine(p: Point<1>) -> Option<(i64, i64)> {
+-        p.to_affine(&TEST_CURVE)
+-            .map(|(x, y)| (x.0[0] as i64, y.0[0] as i64))
++        let full = p.to_affine(&TEST_CURVE);
++        assert_eq!(p.to_affine_x(&TEST_CURVE), full.map(|(x, _)| x));
++        full.map(|(x, y)| (x.0[0] as i64, y.0[0] as i64))
+     }
+
+     #[test]

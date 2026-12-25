@@ -1,0 +1,49 @@
+profile,pass,variant,curve,operation,ns
+bench-no-lto,1,baseline,p384,signing,792918
+bench-no-lto,1,baseline,p384,prehash signing,896228
+bench-no-lto,1,baseline,p521,signing,1525925
+bench-no-lto,1,baseline,p521,prehash signing,1559325
+bench-no-lto,1,candidate,p384,signing,833790
+bench-no-lto,1,candidate,p384,prehash signing,913821
+bench-no-lto,1,candidate,p521,signing,1446684
+bench-no-lto,1,candidate,p521,prehash signing,1584271
+bench-no-lto,2,baseline,p384,signing,796765
+bench-no-lto,2,baseline,p384,prehash signing,784712
+bench-no-lto,2,baseline,p521,signing,1257196
+bench-no-lto,2,baseline,p521,prehash signing,1738928
+bench-no-lto,2,candidate,p384,signing,862521
+bench-no-lto,2,candidate,p384,prehash signing,826321
+bench-no-lto,2,candidate,p521,signing,1334475
+bench-no-lto,2,candidate,p521,prehash signing,1399371
+bench-no-lto,3,baseline,p384,signing,764003
+bench-no-lto,3,baseline,p384,prehash signing,764240
+bench-no-lto,3,baseline,p521,signing,1255568
+bench-no-lto,3,baseline,p521,prehash signing,1257906
+bench-no-lto,3,candidate,p384,signing,780818
+bench-no-lto,3,candidate,p384,prehash signing,787321
+bench-no-lto,3,candidate,p521,signing,1483196
+bench-no-lto,3,candidate,p521,prehash signing,1497118
+bench,1,baseline,p384,signing,843921
+bench,1,baseline,p384,prehash signing,781034
+bench,1,baseline,p521,signing,1189871
+bench,1,baseline,p521,prehash signing,1124756
+bench,1,candidate,p384,signing,901562
+bench,1,candidate,p384,prehash signing,711353
+bench,1,candidate,p521,signing,1320853
+bench,1,candidate,p521,prehash signing,1194550
+bench,2,baseline,p384,signing,710909
+bench,2,baseline,p384,prehash signing,718465
+bench,2,baseline,p521,signing,1148140
+bench,2,baseline,p521,prehash signing,1253615
+bench,2,candidate,p384,signing,784525
+bench,2,candidate,p384,prehash signing,838575
+bench,2,candidate,p521,signing,1205762
+bench,2,candidate,p521,prehash signing,1179443
+bench,3,baseline,p384,signing,731806
+bench,3,baseline,p384,prehash signing,760068
+bench,3,baseline,p521,signing,1070243
+bench,3,baseline,p521,prehash signing,1071225
+bench,3,candidate,p384,signing,698228
+bench,3,candidate,p384,prehash signing,697975
+bench,3,candidate,p521,signing,1071606
+bench,3,candidate,p521,prehash signing,1065953
