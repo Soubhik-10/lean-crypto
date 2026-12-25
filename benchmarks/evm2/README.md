@@ -121,6 +121,11 @@ The RNG cases draw from ChaCha20 inside the timed loop. RNG initialization
 is excluded. The `codspeed_dsa` target also measures deterministic signing
 and verification for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. It uses
 a fixed 32-byte message, an empty context and a prepared verification key.
+The original `_sign` case returns an owned signature. `_sign_into` reuses
+caller storage. SLH-DSA also measures `_prepare_top_tree`, `_sign_cached`
+and `_sign_cached_into`. Storage allocation is outside every timed loop.
+Only the preparation case times construction of the cache. Each alternative
+signer must match the owned bytes and pass public verification before timing.
 CI runs this suite once on the x86-64 baseline.
 
 ```sh
