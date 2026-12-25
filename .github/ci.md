@@ -58,9 +58,14 @@ baselines. Lockfile updates follow the changed dependency's consumers.
 | ML-DSA or SLH-DSA | The affected crate and `lean-crypto` |
 | ECDSA, Keccak or `lean-crypto` | Affected crates and consumers |
 | SPHINCS production code or dependencies | SPHINCS and consumer checks, security, fuzzing and benchmark adapter checks |
+| SPHINCS `src/hash/avx512.rs` or `src/hash/batch.rs` | SPHINCS checks plus `lean-keccak` conformance and `short_inputs` benchmark compilation |
 | SPHINCS test vectors | Rust and security checks |
 | Verifier code or reference pin | Verifier Rust checks, aggregate fuzzing and benchmark adapter checks |
 | Formal verification files or root documentation alone | Selection only |
+
+The Keccak lane test always checks the portable implementation on the standard
+x86-64 runner. Its log records whether runtime dispatch also exercised AVX-512VL.
+The executable checks leave the separate Keccak permutation proof unchanged.
 
 ## Formal verification
 

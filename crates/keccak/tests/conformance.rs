@@ -55,4 +55,8 @@ fn simd_lanes_match_individual_hashes() {
     check::<128>();
     check::<132>();
     check::<135>();
+    println!(
+        "Keccak portable lanes passed, AVX-512VL exercised = {}",
+        lean_keccak::batch_uses_avx512()
+    );
 }
