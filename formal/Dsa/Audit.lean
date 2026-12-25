@@ -7,6 +7,9 @@ private def required (variants : List String) : List Name := Id.run do
     `LeanCrypto.Backend.roundtrip, `Dsa.digest_input, `Dsa.trait_roundtrip]
   if variants.any (·.startsWith "Ml") then
     names := names ++ [
+      `Dsa.Ml.Wrapper.packing_shape, `Dsa.Ml.Wrapper.callback_order, `Dsa.Ml.Wrapper.pack_refines,
+      `Dsa.Ml.Wrapper.unpack_refines, `Dsa.Ml.Wrapper.packed_polynomial, `Dsa.Ml.Wrapper.admissible_iff,
+      `Dsa.Ml.Wrapper.response_refines, `Dsa.Ml.Wrapper.rounding_words, `Dsa.Ml.Wrapper.prepared_public,
       `Dsa.Ml.Wrapper.seed_split, `Dsa.Ml.Wrapper.power2round, `Dsa.Ml.Wrapper.prepared_row,
       `Dsa.Ml.Wrapper.layout44, `Dsa.Ml.Wrapper.layout65, `Dsa.Ml.Wrapper.nonce_budget,
       `Dsa.Ml.Wrapper.message_frame, `Dsa.Ml.Wrapper.prepared, `Dsa.Ml.Wrapper.import_refines,

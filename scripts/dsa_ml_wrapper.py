@@ -19,7 +19,7 @@ FAIL = "const Result::<Infallible, signature::Error>::Err(signature::Error {{ }}
 
 def normal(mir, heading):
     code = blocks(body(mir, heading))
-    code = re.split(r"\nbb\d+ \(cleanup\):", code, 1)[0]
+    code = re.sub(r"^bb\d+ \(cleanup\): \{.*?^}$", "", code, flags=re.M | re.S)
     # Only the unwind destination and closure source coordinates are immaterial.
     code = re.sub(r", unwind(?: continue|: bb\d+)\]", "]", code)
     code = re.sub(r"\{closure@crates/ml-dsa/src/native/mod\.rs:\d+:\d+: \d+:\d+\}", "closure", code)
@@ -275,16 +275,148 @@ def expansion(mir):
         "_17 = slice::<impl [u8]>::split_at(move _18, const 32_usize) -> [return: bb6];",
         "_15 = copy (_17.0: &[u8]); _16 = copy (_17.1: &[u8]); "
         "_23 = slice::<impl [u8]>::split_at(copy _16, const 64_usize) -> [return: bb7];")
-    if not seed.startswith(prefix) or not re.search(r"^const D: u32 = const 13_u32;$", mir, re.M):
-        raise ValueError("Changed seed expansion or rounding shift")
-    # Tie the two ten-bit callbacks to the actual pack/unpack calls.
-    for method_name, number, operation, operands in (
-            ("from_seed", 2, "pack", "copy _84, const 10_usize, move _101"),
-            ("from_bytes", 0, "unpack", "copy _21, const 10_usize, move _23")):
-        heading = "fn " + ALGORITHM + method_name
-        loc = re.search("^" + heading + rf"::\{{closure#{number}\}}\(_1: &mut (\{{closure@[^}}]+\}})", mir, re.M)
-        if not loc or f"= {operation}::<{loc[1]}>({operands})" not in normal(mir, heading + r"\("):
-            raise ValueError("Changed public key packing callback")
+    if not (re.search(r"^const D: u32 = const 13_u32;$", mir, re.M)
+            and re.search(r"^const N: usize = const 256_usize;$", mir, re.M)):
+        raise ValueError("Changed ML polynomial dimension or rounding shift")
+    expect(mir, "const T1_BYTES:",
+           overflow(2, "Mul", "const native::polynomial::N", "const 10_usize", 1),
+           '_1 = move (_2.0: usize); _3 = Eq(const 8_usize, const 0_usize); '
+           'assert(!move _3, "attempt to divide `{}` by zero", copy _1) -> [success: bb2];',
+           "_0 = Div(move _1, const 8_usize); return;")
+
+    def closure(name, number):
+        loc = re.search("^fn " + ALGORITHM + name + rf"::\{{closure#{number}\}}\(_1: &mut (\{{closure@[^}}]+\}})", mir, re.M)
+        if not loc:
+            raise ValueError("Missing ML key construction callback")
+        return loc[1]
+
+    decode = closure("from_bytes", 0)
+    eta1, eta2, encode = (closure("from_seed", i) for i in range(3))
+    rows = "Zip<core::slice::IterMut<'_, Poly>, ChunksExact<'_, u8>>"
+    expect(mir, "fn " + ALGORITHM + r"from_bytes\(",
+           "_5 = RangeTo::<usize> { end: const 32_usize }; "
+           "_4 = <[u8] as Index<RangeTo<usize>>>::index(copy _1, move _5) -> [return: bb1];",
+           "_3 = <&[u8] as TryInto<&[u8; 32]>>::try_into(copy _4) -> [return: bb2];",
+           '_6 = const "fixed public key width"; '
+           "_2 = Result::<&[u8; 32], TryFromSliceError>::expect(move _3, move _6) -> [return: bb3];",
+           "_7 = [const native::algorithm::Public::<K, L>::from_bytes::{constant#0}; K]; _12 = &mut _7; "
+           "_11 = move _12 as &mut [native::polynomial::Poly] (PointerCoercion(Unsize, Implicit)); "
+           "_10 = slice::<impl [Poly]>::iter_mut(move _11) -> [return: bb4];",
+           "_15 = core::ops::RangeFrom::<usize> { start: const 32_usize }; "
+           "_14 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(copy _1, move _15) -> [return: bb5];",
+           "_13 = slice::<impl [u8]>::chunks_exact(copy _14, const native::algorithm::T1_BYTES) -> [return: bb6];",
+           "_9 = <core::slice::IterMut<'_, Poly> as Iterator>::zip::<ChunksExact<'_, u8>>(move _10, move _13) -> [return: bb7];",
+           f"_8 = <{rows} as IntoIterator>::into_iter(move _9) -> [return: bb8];",
+           "_16 = move _8; goto -> bb9;",
+           f"_18 = &mut _16; _17 = <{rows} as Iterator>::next(copy _18) -> [return: bb10];",
+           "_19 = discriminant(_17); switchInt(move _19) -> [0: bb13, 1: bb12, otherwise: bb11];",
+           "unreachable;",
+           "_20 = move (((_17 as Some).0: (&mut native::polynomial::Poly, &[u8])).0: &mut native::polynomial::Poly); "
+           "_21 = copy (((_17 as Some).0: (&mut native::polynomial::Poly, &[u8])).1: &[u8]); "
+           f"_24 = &mut ((*_20).0: [i32; 256]); _23 = {decode} {{ poly: move _24 }}; "
+           f"_22 = unpack::<{decode}>(copy _21, const 10_usize, move _23) -> [return: bb14];",
+           "_26 = [const 0_u8; 64]; _29 = &mut _26; "
+           "_28 = copy _29 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _32 = [copy _1]; _31 = &_32; "
+           "_30 = copy _31 as &[&[u8]] (PointerCoercion(Unsize, Implicit)); "
+           "_27 = xof(move _28, move _30) -> [return: bb15];",
+           "_25 = Poly::ntt(copy _20) -> [return: bb9];",
+           "_33 = matrix::<K, L>(copy _2) -> [return: bb16];",
+           "_34 = move _7; _35 = copy _26; "
+           "_0 = Public::<K, L> { matrix: move _33, t1_ntt: move _34, tr: move _35 }; return;")
+    expect(mir, "fn " + ALGORITHM + r"from_seed::\{closure#0\}",
+           "_6 = no_retag copy ((*_1).0: &&[u8; 64]); _3 = copy (*_6); _4 = copy _2 as u16 (IntToInt); "
+           "_7 = no_retag copy ((*_1).1: &i32); _5 = copy (*_7); "
+           "_0 = Poly::sample_eta(move _3, move _4, move _5) -> [return: bb1];", "return;")
+    expect(mir, "fn " + ALGORITHM + r"from_seed::\{closure#1\}",
+           "_7 = no_retag copy ((*_1).0: &[u8; 64]); " + overflow(5, "Add", "const L", "copy _2", 1, keep=True),
+           "_4 = move (_5.0: usize); _3 = move _4 as u16 (IntToInt); "
+           "_8 = no_retag copy ((*_1).1: &i32); _6 = copy (*_8); "
+           "_0 = Poly::sample_eta(copy _7, move _3, move _6) -> [return: bb2];", "return;")
+
+    indices = "Enumerate<Zip<core::slice::Iter<'_, [Poly; L]>, ChunksExactMut<'_, u8>>>"
+    row = "(&[native::polynomial::Poly; L], &mut [u8])"
+    key = PK.replace("MlDsaParams", "native::MlDsaParams")
+    secret = "Zeroizing<SecretMaterial<K, L>>"
+    bound = 'assert(move _{}, "index out of bounds: the length is {{}} but the index is {{}}", const K, copy _82) -> [success: bb{}];'
+    construction = cfg(
+        "_21 = copy (_23.0: &[u8]); _22 = copy (_23.1: &[u8]); "
+        "_25 = <&[u8] as TryInto<&[u8; 64]>>::try_into(copy _21) -> [return: bb8];",
+        '_26 = const "64-byte sampling seed"; '
+        "_24 = Result::<&[u8; 64], TryFromSliceError>::expect(move _25, move _26) -> [return: bb9];",
+        "_30 = <&[u8] as TryInto<[u8; 32]>>::try_into(copy _22) -> [return: bb10];",
+        '_31 = const "32-byte signing seed"; '
+        "_29 = Result::<[u8; 32], TryFromSliceError>::expect(move _30, move _31) -> [return: bb11];",
+        f"_34 = &_24; _35 = &_2; _33 = {eta1} {{ rho_prime: move _34, eta: move _35 }}; "
+        f"_32 = core::array::from_fn::<Poly, L, {eta1}>(move _33) -> [return: bb12];",
+        f"_38 = &_2; _37 = {eta2} {{ rho_prime: copy _24, eta: move _38 }}; "
+        f"_36 = core::array::from_fn::<Poly, K, {eta2}>(move _37) -> [return: bb13];",
+        "_39 = [const native::algorithm::Secret::<K, L, PK>::from_seed::<P>::{constant#3}; K]; "
+        "_28 = SecretMaterial::<K, L> { k: move _29, s1_ntt: move _32, s2_ntt: move _36, t0_ntt: move _39 }; "
+        "_27 = Zeroizing::<SecretMaterial<K, L>>::new(move _28) -> [return: bb14];",
+        f"_43 = &mut _27; _42 = <{secret} as DerefMut>::deref_mut(move _43) -> [return: bb15];",
+        "_41 = &mut ((*_42).1: [native::polynomial::Poly; L]); "
+        "_40 = <&mut [Poly; L] as IntoIterator>::into_iter(move _41) -> [return: bb16];",
+        "_44 = move _40; goto -> bb17;",
+        "_46 = &mut _44; _45 = <core::slice::IterMut<'_, Poly> as Iterator>::next(copy _46) -> [return: bb18];",
+        "_47 = discriminant(_45); switchInt(move _47) -> [0: bb21, 1: bb20, otherwise: bb19];",
+        "unreachable;",
+        "_48 = move ((_45 as Some).0: &mut native::polynomial::Poly); _49 = Poly::ntt(copy _48) -> [return: bb64];",
+        "_54 = <&[u8] as TryInto<&[u8; 32]>>::try_into(copy _15) -> [return: bb22];",
+        '_55 = const "32-byte matrix seed"; '
+        "_53 = Result::<&[u8; 32], TryFromSliceError>::expect(move _54, move _55) -> [return: bb23];",
+        "_52 = matrix::<K, L>(move _53) -> [return: bb24];",
+        "_56 = [const native::algorithm::Secret::<K, L, PK>::from_seed::<P>::{constant#5}; K]; "
+        "_57 = [const 0_u8; 64]; _51 = Public::<K, L> { matrix: move _52, t1_ntt: move _56, tr: move _57 }; "
+        f"_59 = [const 0_u8; PK]; _58 = <[u8; PK] as Into<{PK}>>::into(move _59) -> [return: bb25];",
+        "_50 = VerifyingKey::<P> { encoded: move _58, key: move _51 }; _63 = &mut (_50.1: native::algorithm::Public<K, L>); "
+        "_60 = &mut ((*_63).0: [[native::polynomial::Poly; L]; K]); _61 = &mut ((*_63).1: [native::polynomial::Poly; K]); "
+        f"_62 = &mut ((*_63).2: [u8; 64]); _66 = &mut (_50.0: {key}); _67 = RangeTo::<usize> {{ end: const 32_usize }}; "
+        f"_65 = <{PK} as IndexMut<RangeTo<usize>>>::index_mut(move _66, move _67) -> [return: bb26];",
+        "_64 = slice::<impl [u8]>::copy_from_slice(copy _65, copy _15) -> [return: bb27];",
+        "_73 = &(*_60); _72 = move _73 as &[[native::polynomial::Poly; L]] (PointerCoercion(Unsize, Implicit)); "
+        "_71 = slice::<impl [[Poly; L]]>::iter(move _72) -> [return: bb28];",
+        f"_76 = &mut (_50.0: {key}); _77 = core::ops::RangeFrom::<usize> {{ start: const 32_usize }}; "
+        f"_75 = <{PK} as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _76, move _77) -> [return: bb29];",
+        "_74 = slice::<impl [u8]>::chunks_exact_mut(copy _75, const native::algorithm::T1_BYTES) -> [return: bb30];",
+        "_70 = <core::slice::Iter<'_, [Poly; L]> as Iterator>::zip::<ChunksExactMut<'_, u8>>(move _71, move _74) -> [return: bb31];",
+        "_69 = <Zip<core::slice::Iter<'_, [Poly; L]>, ChunksExactMut<'_, u8>> as Iterator>::enumerate(move _70) -> [return: bb32];",
+        f"_68 = <{indices} as IntoIterator>::into_iter(move _69) -> [return: bb33];",
+        "_78 = move _68; goto -> bb34;",
+        f"_80 = &mut _78; _79 = <{indices} as Iterator>::next(copy _80) -> [return: bb35];",
+        "_81 = discriminant(_79); switchInt(move _81) -> [0: bb37, 1: bb36, otherwise: bb19];",
+        f"_82 = copy (((_79 as Some).0: (usize, {row})).0: usize); "
+        f"_83 = copy ((((_79 as Some).0: (usize, {row})).1: {row}).0: &[native::polynomial::Poly; L]); "
+        f"_84 = move ((((_79 as Some).0: (usize, {row})).1: {row}).1: &mut [u8]); "
+        f"_89 = &_27; _88 = <{secret} as Deref>::deref(move _89) -> [return: bb38];",
+        f"_119 = copy _62 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _124 = &(_50.0: {key}); "
+        f"_123 = <{PK} as Deref>::deref(copy _124) -> [return: bb56];",
+        "_87 = &((*_88).1: [native::polynomial::Poly; L]); _86 = row_product::<L>(copy _83, copy _87) -> [return: bb39];",
+        "_85 = Zeroizing::<Poly>::new(move _86) -> [return: bb40];",
+        "_92 = &mut _85; _91 = <Zeroizing<Poly> as DerefMut>::deref_mut(move _92) -> [return: bb41];",
+        "_90 = Poly::intt(copy _91) -> [return: bb42];",
+        "_95 = &mut _85; _94 = <Zeroizing<Poly> as DerefMut>::deref_mut(move _95) -> [return: bb43];",
+        f"_98 = &_27; _97 = <{secret} as Deref>::deref(move _98) -> [return: bb44];",
+        "_99 = Lt(copy _82, const K); " + bound.format(99, 45),
+        "_96 = &((*_97).2: [native::polynomial::Poly; K])[_82]; _93 = Poly::add(copy _94, copy _96) -> [return: bb46];",
+        "_102 = &_85; _103 = &_82; _104 = &mut _27; "
+        f"_101 = {encode} {{ t: move _102, t1_ntt: copy _61, i: move _103, secret: move _104 }}; "
+        f"_100 = pack::<{encode}>(copy _84, const 10_usize, move _101) -> [return: bb47];",
+        "_107 = Lt(copy _82, const K); " + bound.format(107, 48),
+        "_106 = &mut (*_61)[_82]; _105 = Poly::ntt(move _106) -> [return: bb49];",
+        f"_111 = &mut _27; _110 = <{secret} as DerefMut>::deref_mut(move _111) -> [return: bb50];",
+        "_112 = Lt(copy _82, const K); " + bound.format(112, 51),
+        "_109 = &mut ((*_110).3: [native::polynomial::Poly; K])[_82]; _108 = Poly::ntt(move _109) -> [return: bb52];",
+        f"_116 = &mut _27; _115 = <{secret} as DerefMut>::deref_mut(move _116) -> [return: bb53];",
+        "_117 = Lt(copy _82, const K); " + bound.format(117, 54),
+        "_114 = &mut ((*_115).2: [native::polynomial::Poly; K])[_82]; _113 = Poly::ntt(move _114) -> [return: bb55];",
+        "drop(_85) -> [return: bb34];",
+        "_122 = [copy _123]; _121 = &_122; _120 = copy _121 as &[&[u8]] (PointerCoercion(Unsize, Implicit)); "
+        "_118 = xof(move _119, move _120) -> [return: bb57];",
+        "_126 = move _27; _125 = Secret::<K, L, PK> { secret: move _126 }; _127 = move _50; "
+        "_0 = SigningKey::<P> { secret: move _125, public: move _127 }; drop(_3) -> [return: bb58];",
+        "return;", start=7)
+    if seed != " ".join((prefix, construction, cfg("goto -> bb17;", start=64))):
+        raise ValueError("Changed ML key construction")
     index = '"index out of bounds: the length is {} but the index is {}"'
 
     def bounds(n, value, size, bb):
@@ -331,10 +463,11 @@ def expansion(mir):
 
 def overflow(dst, op, lhs, rhs, bb, *, keep=False):
     symbol = {"Add": "+", "Sub": "-", "Mul": "*"}[op]
+    first = lhs if op == "Mul" else lhs.replace("copy ", "move ")
     diagnostic = rhs if op == "Mul" or keep else rhs.replace("copy ", "move ")
     return (f"_{dst} = {op}WithOverflow({lhs}, {rhs}); "
             f'assert(!move (_{dst}.1: bool), "attempt to compute `{{}} {symbol} {{}}`, which would overflow", '
-            f"{lhs.replace('copy ', 'move ')}, {diagnostic}) -> [success: bb{bb}];")
+            f"{first}, {diagnostic}) -> [success: bb{bb}];")
 
 
 def native(mir):
@@ -391,6 +524,90 @@ def native(mir):
         raise ValueError("Changed ML signing nonce iterator or exhaustion path")
 
 
+def packing(mir):
+    """Match every normal block of both width switches and their u128 group loops."""
+    widths = [4, 6, 10, 18, 20]
+    shapes = {}
+    for operation in ("pack", "unpack"):
+        pack = operation == "pack"
+        callback = "impl FnMut(usize) -> u32" if pack else "impl FnMut(usize, i32)"
+        code = normal(mir, rf"fn {operation}\(")
+        branches = []
+        for bb, width in enumerate(reversed(widths), start=2):
+            call = re.search(rf"{operation}::group::<{width}, (\d+), (\d+), ", code)
+            if not call or (width in shapes and shapes[width] != call.groups()):
+                raise ValueError("Inconsistent ML pack and unpack widths")
+            shapes[width] = call.groups()
+            arg = 10 - bb
+            branches.append(f"_{arg} = &mut _3; _0 = {operation}::group::<{width}, {call[1]}, "
+                            f"{call[2]}, {callback}>(copy _1, copy _{arg}) -> [return: bb{bb+10}];")
+        initial = cfg(
+            "switchInt(copy _2) -> [4: bb6, 6: bb5, 10: bb4, 18: bb3, 20: bb2, otherwise: bb1];",
+            """_10 = Arguments::<'_>::from_str_nonconst(const "internal error: entered unreachable code: fixed encoding width") -> [return: bb7];""",
+            *branches,
+            "_9 = panic_fmt(move _10) -> bb10;", "drop(_3) -> [return: bb9];", "return;")
+        if code != initial + " " + cfg(*(["goto -> bb8;"] * len(widths)), start=12):
+            raise ValueError("Changed ML packing dispatch: " + operation)
+
+        chunks = "chunks_exact_mut" if pack else "chunks_exact"
+        chunk = "ChunksExactMut<'_, u8>" if pack else "ChunksExact<'_, u8>"
+        ref, access = ("&mut [u8]", "move") if pack else ("&[u8]", "copy")
+        common = [
+            f"_5 = slice::<impl [u8]>::{chunks}(copy _1, const BYTES) -> [return: bb1];",
+            f"_4 = <{chunk} as Iterator>::enumerate(move _5) -> [return: bb2];",
+            f"_3 = <Enumerate<{chunk}> as IntoIterator>::into_iter(move _4) -> [return: bb3];",
+            "_6 = move _3; goto -> bb4;",
+            f"_8 = &mut _6; _7 = <Enumerate<{chunk}> as Iterator>::next(copy _8) -> [return: bb5];",
+            "_9 = discriminant(_7); switchInt(move _9) -> [0: bb8, 1: bb7, otherwise: bb6];",
+            "unreachable;",
+        ]
+        row = (f"_10 = copy (((_7 as Some).0: (usize, {ref})).0: usize); "
+               f"_11 = {access} (((_7 as Some).0: (usize, {ref})).1: {ref}); ")
+        indices = "core::ops::Range::<usize> { start: const 0_usize, end: const COEFFICIENTS }; "
+        heading = rf"fn {operation}::group\("
+        if pack:
+            expect(mir, heading, *common,
+                   row + "_12 = const 0_u128; _14 = " + indices
+                   + "_13 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _14) -> [return: bb9];",
+                   "return;", "_15 = move _13; goto -> bb10;",
+                   "_17 = &mut _15; _16 = <core::ops::Range<usize> as Iterator>::next(copy _17) -> [return: bb11];",
+                   "_18 = discriminant(_16); switchInt(move _18) -> [0: bb13, 1: bb12, otherwise: bb6];",
+                   "_19 = copy ((_16 as Some).0: usize); " + overflow(26, "Mul", "copy _10", "const COEFFICIENTS", 14),
+                   "_35 = copy _12; _34 = core::num::<impl u128>::to_le_bytes(move _35) -> [return: bb20];",
+                   "_25 = move (_26.0: usize); " + overflow(27, "Add", "copy _25", "copy _19", 15, keep=True),
+                   "_24 = move (_27.0: usize); _23 = (move _24,); "
+                   f"_22 = <{callback} as FnMut<(usize,)>>::call_mut(copy _2, move _23) -> [return: bb16];",
+                   "_21 = <u128 as From<u32>>::from(move _22) -> [return: bb17];",
+                   overflow(29, "Mul", "copy _19", "const BITS", 18),
+                   "_28 = move (_29.0: usize); _30 = Lt(copy _28, const 128_usize); "
+                   'assert(move _30, "attempt to shift left by `{}`, which would overflow", copy _28) -> [success: bb19];',
+                   "_20 = Shl(move _21, move _28); _12 = BitOr(copy _12, move _20); goto -> bb10;",
+                   "_33 = &_34; _36 = RangeTo::<usize> { end: const BYTES }; "
+                   "_32 = <[u8; 16] as Index<RangeTo<usize>>>::index(move _33, move _36) -> [return: bb21];",
+                   "_31 = slice::<impl [u8]>::copy_from_slice(copy _11, copy _32) -> [return: bb4];")
+        else:
+            expect(mir, heading, *common,
+                   row + "_12 = [const 0_u8; 16]; _15 = &mut _12; _16 = RangeTo::<usize> { end: const BYTES }; "
+                   "_14 = <[u8; 16] as IndexMut<RangeTo<usize>>>::index_mut(move _15, move _16) -> [return: bb9];",
+                   "return;", "_13 = slice::<impl [u8]>::copy_from_slice(copy _14, copy _11) -> [return: bb10];",
+                   "_18 = copy _12; _17 = core::num::<impl u128>::from_le_bytes(move _18) -> [return: bb11];",
+                   "_20 = " + indices + "_19 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _20) -> [return: bb12];",
+                   "_21 = move _19; goto -> bb13;",
+                   "_23 = &mut _21; _22 = <core::ops::Range<usize> as Iterator>::next(copy _23) -> [return: bb14];",
+                   "_24 = discriminant(_22); switchInt(move _24) -> [0: bb4, 1: bb15, otherwise: bb6];",
+                   "_25 = copy ((_22 as Some).0: usize); " + overflow(30, "Mul", "copy _10", "const COEFFICIENTS", 16),
+                   "_29 = move (_30.0: usize); " + overflow(31, "Add", "copy _29", "copy _25", 17, keep=True),
+                   "_28 = move (_31.0: usize); " + overflow(36, "Mul", "copy _25", "const BITS", 18),
+                   "_35 = move (_36.0: usize); _37 = Lt(copy _35, const 128_usize); "
+                   'assert(move _37, "attempt to shift right by `{}`, which would overflow", copy _35) -> [success: bb19];',
+                   "_34 = Shr(copy _17, move _35); _40 = Lt(const BITS, const 128_usize); "
+                   'assert(move _40, "attempt to shift left by `{}`, which would overflow", const BITS) -> [success: bb20];',
+                   "_39 = Shl(const 1_u128, const BITS); " + overflow(41, "Sub", "copy _39", "const 1_u128", 21),
+                   "_38 = move (_41.0: u128); _33 = BitAnd(move _34, move _38); "
+                   "_32 = move _33 as i32 (IntToInt); _27 = (move _28, move _32); "
+                   f"_26 = <{callback} as FnMut<(usize, i32)>>::call_mut(copy _2, move _27) -> [return: bb13];")
+    return "\n".join(f"  | {w} => ({shapes[w][0]}, {shapes[w][1]})" for w in widths)
+
 def bindings(mir, src):
     mir = mir.replace("\\", "/")
     crate = src / "lib.rs"
@@ -415,14 +632,66 @@ open LeanCrypto Dsa.Native
 
 """ + params + """
 
+def shape : Nat → Nat × Nat
+""" + packing(mir) + """
+  | _ => (0, 0)
+
+def packWord (w : Nat) : List Nat → Nat → BitVec 128 → BitVec 128
+  | [], _, v => v
+  | x :: xs, i, v => packWord w xs (i+1) (v ||| (BitVec.ofNat 128 x <<< (i*w)))
+
+def unpackWord (w : Nat) (v : BitVec 128) : Nat → Nat → List Nat
+  | 0, _ => []
+  | n+1, i =>
+    let x := (v >>> (i*w)) &&& ((1#128 <<< w) - 1#128)
+    (x.truncate 32).toInt.toNat :: unpackWord w v n (i+1)
+
+def packChunks (w c b : Nat) : Nat → List Nat → List Nat
+  | 0, _ => []
+  | n+1, xs =>
+    let v := packWord w (xs.take c) 0 0
+    (MlWire.digits 8 16 v.toNat).take b ++ packChunks w c b n (xs.drop c)
+
+def unpackChunks (w c b : Nat) : Nat → List Nat → List Nat
+  | 0, _ => []
+  | n+1, xs =>
+    let v := BitVec.ofNat 128 (MlWire.value 8 (xs.take b))
+    unpackWord w v c 0 ++ unpackChunks w c b n (xs.drop b)
+
+def pack (w : Nat) (xs : List Nat) :=
+  let (c,b) := shape w
+  packChunks w c b (32*w / b) xs
+
+def unpack (w : Nat) (xs : List Nat) :=
+  let (c,b) := shape w
+  unpackChunks w c b (xs.length / b) xs
+
 def seedInput (q : MlParams) (seed : Field 32) := seed.toList ++ [q.k.toUInt8, q.ell.toUInt8]
 
 def splitSeed (bytes : Field 128) :=
   let rest := bytes.toList.drop 32
   (bytes.toList.take 32, rest.take 64, rest.drop 64)
 
-def high (x : Nat) := (x + 2^(13-1) - 1) / 2^13
-def scaled (x : Nat) := x * 2^13
+def high (x : Nat) := (((BitVec.ofNat 32 x + (1#32 <<< 12)) - 1#32).sshiftRight 13).toNat
+def scaled (x : Nat) := (BitVec.ofNat 32 x <<< 13).toNat
+
+def encodedRows (rows : List (List Nat)) := rows.flatMap fun xs => pack 10 (xs.map high)
+
+def scaledRows (ntt : List Nat → List Nat) (rows : List (List Nat)) :=
+  rows.map fun xs => ntt (xs.map (fun x => scaled (high x)))
+
+def readRows (ntt : List Nat → List Nat) : Nat → List Nat → List (List Nat)
+  | 0, _ => []
+  | k+1, bs => ntt ((unpack 10 (bs.take 320)).map scaled) :: readRows ntt k (bs.drop 320)
+
+def encodePublic {M H : Type} (matrix : List Nat → M) (xof : List Nat → H)
+    (ntt : List Nat → List Nat) (rho : List Nat) (rows : List (List Nat)) :=
+  let encoded := rho ++ encodedRows rows
+  (encoded, matrix rho, scaledRows ntt rows, xof encoded)
+
+def decodePublic {M H : Type} (matrix : List Nat → M) (xof : List Nat → H)
+    (ntt : List Nat → List Nat) (k : Nat) (encoded : List Nat) :=
+  (matrix (encoded.take 32), readRows ntt k (encoded.drop 32), xof encoded)
 
 def responseWidth (q : MlParams) := 256 * (q.gammaBits + 1) / 8
 
@@ -435,7 +704,7 @@ def hints (q : MlParams) (raw : Bytes) :=
 
 def response (q : MlParams) (raw : Bytes) (i : Nat) :=
   let bytes := (raw.drop (q.challengeBytes + i * responseWidth q)).take (responseWidth q)
-  let words := MlWire.digits (q.gammaBits + 1) 256 (MlWire.value 8 (bytes.map UInt8.toNat))
+  let words := unpack (q.gammaBits + 1) (bytes.map UInt8.toNat)
   words.map fun (w : Nat) => ((2^q.gammaBits : Nat) : Int) - w
 
 def admissible (q : MlParams) (raw : Bytes) : Bool :=
@@ -499,6 +768,15 @@ def checked_wrapper(mir, src):
     result = bindings(mir, src)
     # Mutate the compiler output, independently of the source-manifest pins.
     for checker, before, after in (
+        (packing, "pack::group::<10, 4, 5, impl FnMut(usize) ->", "pack::group::<10, 4, 6, impl FnMut(usize) ->"),
+        (packing, "::to_le_bytes(move _35)", "::to_be_bytes(move _35)"),
+        (packing, "_12 = BitOr(copy _12,", "_12 = BitAnd(copy _12,"),
+        (packing, "_33 = BitAnd(move _34,", "_33 = BitOr(move _34,"),
+        (packing, "AddWithOverflow(copy _29, copy _25)", "SubWithOverflow(copy _29, copy _25)"),
+        (expansion, "_64 = slice::<impl [u8]>::copy_from_slice(copy _65, copy _15)",
+         "_64 = slice::<impl [u8]>::copy_from_slice(copy _65, copy _16)"),
+        (expansion, "_105 = Poly::ntt(move _106)", "_105 = Poly::intt(move _106)"),
+        (expansion, "_122 = [copy _123]", "_122 = [copy _15]"),
         (expansion, "_100 = pack::<", "_100 = unpack::<"),
         (keys, "Backend>::verify(copy _5, copy _2, copy _3", "Backend>::verify(copy _5, copy _3, copy _2"),
         (signing, "Gt(move _6, const 255_usize)", "Gt(move _6, const 256_usize)"),

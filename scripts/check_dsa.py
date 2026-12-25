@@ -120,6 +120,7 @@ def check(build, variants, native):
                 compile_module("Dsa/Native/MlWire")
                 compile_module("Dsa/Native/MlHints")
                 compile_module("Dsa/RustMlWrapper", build)
+                compile_module("Dsa/MlPacking")
                 compile_module("Dsa/MlWrapper")
     for variant in variants:
         compile_module("Dsa/" + variant)

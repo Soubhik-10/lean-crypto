@@ -41,11 +41,15 @@ failed draw leaves the caller's output unchanged. The model distinguishes
 failure origins even where Rust returns the same opaque error.
 
 This translation trusts the matcher, rustc and the usual semantics of slice,
-iterator, dereference and random-fill operations. Prepared-key consistency
-requires the native expansion contract. `SignContract` supplies the backend
+iterator, dereference and random-fill operations. The [grouped codec
+proofs](MlPacking.lean) connect the native word operations to fixed-width
+digits. `prepared_public` proves reimport consistency for canonical public
+rows. The family round trip still requires agreement with the abstract
+expansion and backend. `SignContract` supplies the backend
 result and unchanged output on signing failure. `VerifyContract` relates
-the decoder to the native guards and supplies the remaining verification
-result. See [the per-variant native scope](Native/ML-DSA.md).
+the abstract decoder to the signature specification and supplies the remaining
+verification result. Lean proves that the native guards implement the
+specification for exact-width signatures. See [the per-variant native scope](Native/ML-DSA.md).
 
 | Methods | Modeled behavior |
 | --- | --- |
