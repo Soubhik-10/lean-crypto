@@ -15,6 +15,10 @@ categories = ["cryptography", "no-std"]
 [package.metadata.docs.rs]
 all-features = true
 
+# The short_inputs benchmark imports sphincs/src/hash/batch.rs by path.
+[package.metadata.cargo-machete]
+ignored = ["wide"]
+
 [lints]
 workspace = true
 
