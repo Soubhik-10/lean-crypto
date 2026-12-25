@@ -49,8 +49,8 @@ def mir_controls(mir):
 
 def snapshot():
     files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", FORMAL / "lean-toolchain",
-             *(ROOT / "scripts" / name for name in ("check_dsa.py", "check_lean_library.py",
-                                                    "dsa_mir.py", "dsa_native_mir.py")),
+             ROOT / "scripts/check_dsa.py", ROOT / "scripts/check_lean_library.py",
+             *(ROOT / "scripts").glob("dsa_*.py"),
              *(FORMAL / "Dsa").rglob("*"), *(FORMAL / "LeanCrypto").glob("*.lean")]
     for crate in ("crypto", "ml-dsa", "slh-dsa", "keccak-lanes"):
         base = ROOT / "crates" / crate
