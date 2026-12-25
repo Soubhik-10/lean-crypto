@@ -87,8 +87,7 @@ jobs:
         run: cargo install cargo-codspeed --git https://github.com/CodSpeedHQ/codspeed-rust --rev aa1bc87957a9c69f09c40fc2de1cf2355a96b7aa --locked
       - name: Build benchmarks
         run: cargo codspeed build --locked --measurement-mode simulation -p "$BENCH_PACKAGE" --bench codspeed --features "$FEATURES"
-      - &upload
-        name: Run and upload benchmarks
+      - name: Run and upload benchmarks
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5
         with:
           mode: simulation
@@ -102,8 +101,7 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .benchmark-base
           persist-credentials: false
-      - &compare
-        name: Compare native timings on the same CPU
+      - name: Compare native timings on the same CPU
         shell: bash
         if: github.event_name == 'pull_request' || contains(env.FEATURES, 'fast-keccak')
         run: |
@@ -129,50 +127,52 @@ jobs:
       LEAN_SPHINCS_EXPECT_AVX2: '0'
     steps: *sphincs-steps
 
-  dsa:
-    if: inputs.dsa_benchmarks || github.event_name == 'workflow_dispatch'
-    name: Benchmarks (ML-DSA and SLH-DSA)
+  signatures:
+    if: inputs.dsa_benchmarks || inputs.ecdsa_benchmarks || github.event_name == 'workflow_dispatch'
+    name: Signature benchmarks
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
     env:
-      BENCH_PACKAGE: lean-dsa-bench
-      BENCH_TARGET: codspeed_dsa
       RUSTFLAGS: '-C target-cpu=x86-64'
+      SUITES: >-
+        ${{ (inputs.dsa_benchmarks || github.event_name == 'workflow_dispatch') && 'dsa' || '' }}
+        ${{ (inputs.ecdsa_benchmarks || github.event_name == 'workflow_dispatch') && 'ecdsa' || '' }}
     steps:
       - *checkout
       - *install-rust
       - name: Validate DSA signatures
+        if: inputs.dsa_benchmarks || github.event_name == 'workflow_dispatch'
         run: cargo test --manifest-path ../../Cargo.toml --locked --release -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --test dsa
-      - *install-codspeed
-      - &build-signatures
-        name: Build signature benchmarks
-        run: cargo codspeed build --locked --measurement-mode simulation -p "$BENCH_PACKAGE" --bench "$BENCH_TARGET"
-      - *upload
-      - *base
-      - *compare
-
-  ecdsa:
-    if: inputs.ecdsa_benchmarks || github.event_name == 'workflow_dispatch'
-    name: Benchmarks (P-384 and P-521)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      BENCH_PACKAGE: lean-ecdsa-bench
-      BENCH_TARGET: codspeed_ecdsa
-      RUSTFLAGS: '-C target-cpu=x86-64'
-    steps:
-      - *checkout
-      - *install-rust
       - name: Validate ECDSA signatures
+        if: inputs.ecdsa_benchmarks || github.event_name == 'workflow_dispatch'
         run: cargo test --manifest-path ../../Cargo.toml --locked --release -p lean-ecdsa --all-features
       - *install-codspeed
-      - *build-signatures
-      - *upload
+      - name: Build selected signature benchmarks
+        id: build
+        shell: bash
+        run: |
+          packages=()
+          for suite in $SUITES; do
+            package="lean-$suite-bench"
+            cargo codspeed build --locked --measurement-mode simulation -p "$package" --bench "codspeed_$suite"
+            packages+=(-p "$package")
+          done
+          echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
+      - name: Run and upload signature benchmarks
+        uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5
+        with:
+          mode: simulation
+          working-directory: benchmarks/evm2
+          run: cargo codspeed run ${{ steps.build.outputs.packages }}
       - *base
-      - *compare
+      - name: Compare native timings on the same CPU
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          for suite in $SUITES; do
+            BENCH_PACKAGE="lean-$suite-bench" BENCH_TARGET="codspeed_$suite" \
+              bash paired.sh ../../.benchmark-base/benchmarks/evm2 | tee -a "$GITHUB_STEP_SUMMARY"
+          done

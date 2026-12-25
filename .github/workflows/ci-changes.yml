@@ -11,6 +11,8 @@ on:
         value: ${{ jobs.select.outputs.public_types }}
       benchmarks:
         value: ${{ jobs.select.outputs.benchmarks }}
+      benchmark_checks:
+        value: ${{ jobs.select.outputs.benchmark_checks }}
       dsa_benchmarks:
         value: ${{ jobs.select.outputs.dsa_benchmarks }}
       ecdsa_benchmarks:
@@ -42,6 +44,7 @@ jobs:
       rust: ${{ steps.plan.outputs.rust }}
       public_types: ${{ steps.plan.outputs.public_types }}
       benchmarks: ${{ steps.plan.outputs.benchmarks }}
+      benchmark_checks: ${{ steps.plan.outputs.benchmark_checks }}
       dsa_benchmarks: ${{ steps.plan.outputs.dsa_benchmarks }}
       ecdsa_benchmarks: ${{ steps.plan.outputs.ecdsa_benchmarks }}
       packages: ${{ steps.plan.outputs.packages }}

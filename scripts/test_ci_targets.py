@@ -51,7 +51,7 @@ class SelectionTests(unittest.TestCase):
                 plan = self.plan(f"crates/{family}/src/lib.rs")
                 self.assertEqual(plan.packages, {f"lean-{family}", "lean-crypto"})
                 self.assertEqual(plan.gates, {"quality", "rust", "adapters", "dsa_benchmarks"})
-                self.assertEqual(plan.required_jobs("push"), ["codspeed", "portability", "quality"])
+                self.assertEqual(plan.required_jobs("push"), ["codspeed", "quality"])
                 outputs = plan.outputs(snapshot())
                 self.assertEqual(outputs["rust"], "true")
                 self.assertEqual(outputs["adapter_packages"], f"-p lean-crypto -p lean-{family}")
@@ -81,6 +81,10 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
 
     def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
+        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml"):
+            plan = self.plan(path)
+            self.assertEqual(plan.required_jobs("push"), ["quality"])
+            self.assertEqual(plan.outputs(snapshot())["benchmark_checks"], "true")
         for suite in ("dsa", "ecdsa"):
             for path in (f"codspeed_{suite}.rs", "Cargo.toml"):
                 plan = self.plan(f"benchmarks/evm2/{suite}/{path}")
@@ -246,9 +250,9 @@ class SelectionTests(unittest.TestCase):
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
                     self.assertEqual(outputs["packages"], "--workspace")
-                    jobs = {"quality", "test", "portability"}
+                    jobs = {"quality", "test"}
                     if event in {"pull_request", "push"}:
-                        jobs.update({"security", "aggregate-fuzz", "benchmark-tests", "codspeed"})
+                        jobs.update({"security", "aggregate-fuzz", "codspeed"})
                     self.assertEqual(set(json.loads(outputs["required_jobs"])), jobs)
 
 

@@ -1,7 +1,6 @@
 name: Benchmark adapter checks
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -17,27 +16,5 @@ jobs:
         with: { persist-credentials: false }
       - name: Install Rust
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - name: Install shell tooling
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends jq
-      - name: Check shell setup, adapters and report analysis
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for script in scripts/*.sh benchmarks/*.sh benchmarks/suite/*.sh benchmarks/prover/*.sh; do bash -n "$script"; done
-          failed=0
-          for cpu in x86-64 native; do
-            export RUSTFLAGS="-C target-cpu=$cpu"
-            echo "::group::$cpu"
-            bash benchmarks/suite/test_setup.sh || failed=1
-            bash benchmarks/run.sh plan --targets native --hashing portable --recovery k256 --groups ecrecover > /dev/null || failed=1
-            bash benchmarks/compare.sh verifier plan > /dev/null || failed=1
-            cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml --bench matrix --no-default-features -- -D warnings || failed=1
-            cargo +1.97.1 test --locked --release -p lean-sphincs --test leanvm || failed=1
-            echo "::endgroup::"
-          done
-          exit "$failed"
-      - name: Check the aggregate verifier benchmark end to end
-        env:
-          RUSTFLAGS: -C target-cpu=native
-        shell: bash
-        run: bash benchmarks/compare.sh verifier --hashing portable --passes 1 --rounds 1 --iterations 1 --session "$RUNNER_TEMP/verifier-smoke"
+      - name: Check benchmark adapters and verifier
+        run: bash scripts/check-benchmark-adapters.sh

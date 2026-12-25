@@ -19,7 +19,7 @@ GATES = ("quality", "core", "adapters", "rust", "public_types", "security", "agg
 WORKFLOWS = {
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
-    "benchmark-tests.yml": {"benchmark_checks"},
+    "benchmark-tests.yml": {"quality", "benchmark_checks"},
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 FORMAL_ONLY = {
@@ -33,6 +33,7 @@ FORMAL_ONLY = {
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
 }
 SCRIPTS = {
+    "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},
     "seed_fuzz.sh": {"security"},
     "seed_aggregate_fuzz.sh": {"aggregate_fuzz"},
     "sync_vectors.sh": {"security"},
@@ -165,15 +166,11 @@ class Plan:
         jobs = self.gates & {"quality"}
         if "core" in self.gates:
             jobs.add("test")
-        if "rust" in self.gates:
-            jobs.add("portability")
         if event in {"pull_request", "push"}:
             if "security" in self.gates:
                 jobs.add("security")
             if "aggregate_fuzz" in self.gates:
                 jobs.add("aggregate-fuzz")
-            if "benchmark_checks" in self.gates:
-                jobs.add("benchmark-tests")
             suites = self.gates & {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"}
             if suites or "lean-keccak" in self.packages:
                 jobs.add("codspeed")

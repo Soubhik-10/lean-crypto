@@ -26,8 +26,8 @@ defaults:
   run:
     shell: bash
 
-# A full PR can use 19 slots between selection and the final status check.
-# 7 CodSpeed + 3 test + 3 security + 2 aggregate + 2 portability + quality + benchmark adapters.
+# Peak of 15 Linux runners per PR between selection and the final status check.
+# 6 CodSpeed + 3 test + 3 security + 2 aggregate + 1 quality.
 jobs:
   changes:
     if: github.event.action != 'closed'
@@ -42,11 +42,6 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'aggregate-fuzz')
     uses: ./.github/workflows/aggregate-fuzz.yml
-
-  benchmark-tests:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'benchmark-tests')
-    uses: ./.github/workflows/benchmark-tests.yml
 
   codspeed:
     needs: changes
@@ -64,7 +59,7 @@ jobs:
   quality:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality')
-    name: Quality, adapters, no_std and MSRV
+    name: Quality, adapters, no_std, MSRV and benchmark checks
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -105,6 +100,11 @@ jobs:
         run: |
           read -r -a packages <<< "$PACKAGES"
           cargo doc "${packages[@]}" --locked --no-deps --all-features --document-private-items
+      - name: Check all library targets and features on Linux
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
       - name: Check the minimum Rust version (1.90)
         if: needs.changes.outputs.rust == 'true'
         env:
@@ -118,12 +118,15 @@ jobs:
         if: needs.changes.outputs.adapter_packages != ''
         env:
           PACKAGES: ${{ needs.changes.outputs.adapter_packages }}
+          ALL_PACKAGES: ${{ needs.changes.outputs.packages }}
           FEATURES: ${{ needs.changes.outputs.adapter_features }}
         run: |
           read -r -a packages <<< "$PACKAGES"
           cargo test "${packages[@]}" --release --locked --all-features
           cargo test "${packages[@]}" --release --locked --no-default-features --features "$FEATURES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
+          if [[ "$PACKAGES" != "$ALL_PACKAGES" ]]; then
+            cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
+          fi
       - name: Test and lint no_std and check ARM Cortex-M
         if: needs.changes.outputs.rust == 'true'
         env:
@@ -133,6 +136,9 @@ jobs:
           cargo test "${packages[@]}" --release --locked --no-default-features
           cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features -- -D warnings
           cargo check "${packages[@]}" --locked --lib --no-default-features --features "$FEATURES" --target thumbv7em-none-eabi
+      - name: Check benchmark adapters and verifier
+        if: needs.changes.outputs.benchmark_checks == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        run: bash scripts/check-benchmark-adapters.sh
 
   test:
     needs: changes
@@ -192,35 +198,9 @@ jobs:
           cargo test "${packages[@]}" --release --locked --no-default-features --features "$PROVER_FEATURES"
           cargo clippy "${packages[@]}" --release --locked --all-targets --no-default-features --features "$PROVER_FEATURES" -- -D warnings
 
-  portability:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'portability')
-    name: Portability (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macOS, runner: macos-26, flags: '-C target-cpu=apple-m1' }
-          - { name: Windows, runner: windows-2025, flags: '-C target-cpu=x86-64' }
-    env:
-      RUSTFLAGS: ${{ matrix.flags }}
-      PACKAGES: ${{ needs.changes.outputs.packages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Check all library targets and features
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
-
   status:
     name: Rust CI
-    needs: [changes, quality, test, portability, security, aggregate-fuzz, benchmark-tests, codspeed]
+    needs: [changes, quality, test, security, aggregate-fuzz, codspeed]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

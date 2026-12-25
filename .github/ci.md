@@ -1,9 +1,20 @@
 # CI selection
 
 Opening, reopening or pushing commits to a pull request runs all workspace tests,
-Clippy, formatting, documentation, dependency checks, portability, no_std,
+Clippy, formatting, documentation, dependency checks, no_std,
 minimum Rust version checks, security tests, fuzzing, benchmark adapter checks
 and all CodSpeed suites. `Rust CI` requires all these jobs to succeed.
+
+A full PR uses 19 CI jobs and up to 15 Linux runners concurrently. Rust and
+security matrices each use up to three runners. The quality job includes
+the benchmark adapter checks. DSA and ECDSA share a CodSpeed job and keep
+separate native comparisons.
+
+The advisory [Lean coverage report](workflows/lean-coverage.yml) updates one
+PR comment independently of Rust CI. It compares Rust input hashes with
+the DSA and 160-v1 manifests. Reproduce it with
+`bash scripts/lean-coverage.sh BASE HEAD`. Only the nightly or manually
+dispatched proof workflows run the Lean checks.
 
 ## Pushes to main
 
