@@ -1,33 +1,56 @@
 name: Lean coverage report
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number to refresh
+        required: true
+        type: number
 
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: lean-coverage-${{ github.event.pull_request.number }}
+  group: lean-coverage-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
   report:
+    if: github.event.workflow_run.event == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
-    env:
-      PR: ${{ github.event.pull_request.number }}
-      BASE: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Resolve the open PR and ignore superseded runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
+        shell: bash
+        run: |
+          # Fork runs can have an empty pull_requests array. Use only GitHub's PR metadata.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" |
+            jq -rs '
+              [.[][] | select(
+                if env.NUMBER != "" then (.number | tostring) == env.NUMBER
+                else (.head.repo.id | tostring) == env.HEAD_REPO end)
+              | select(env.RUN_SHA == "" or .head.sha == env.RUN_SHA)][0] // empty
+              | "PR=\(.number)\nBASE=\(.base.sha)\nHEAD_SHA=\(.head.sha)"' >> "$GITHUB_ENV"
       # Only run the default branch script. Read the PR as Git objects, even for forks.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.PR != ''
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
       - name: Compare Lean inputs with Rust sources
+        if: env.PR != ''
         shell: bash
         run: |
           git fetch --no-tags --no-recurse-submodules origin "refs/pull/$PR/head"
@@ -35,6 +58,7 @@ jobs:
           bash scripts/lean-coverage.sh "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Update the coverage comment
+        if: env.PR != ''
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
