@@ -1,6 +1,7 @@
 module
 
 public import Dsa.Native.SlhEffects
+public import Dsa.Native.SlhVerify
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256f
@@ -12,6 +13,9 @@ theorem core :
     RustSlh.SlhDsaShake256f.Bounds ∧ Slh.Roundtrip RustSlh.SlhDsaShake256f :=
   ⟨by decide, by unfold SlhParams.Bounds; decide,
     Slh.parameter_roundtrip _ (by unfold SlhParams.Bounds; decide)⟩
+
+theorem verifier : Slh.Verify.Source RustSlh.SlhDsaShake256f :=
+  Slh.Verify.source ⟨core.2.1, by decide, by decide, by decide⟩
 
 theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256f RustSlhApi.SlhDsaShake256f :=
   SlhWrapper.source ⟨core.2.1, by decide, by decide, by decide⟩ (by decide)
@@ -30,5 +34,21 @@ theorem all_tree_bits (tree : LeanCrypto.Field 8) :
   have h := LeanCrypto.BigEndian.toNat_lt tree.toList
   rw [tree.length_toList] at h
   exact h
+
+/-- The actual H_msg split feeds all eight bytes to the 256f tree word. -/
+theorem verifier_tree (h : Slh.Verify.Hashes RustSlh.SlhDsaShake256f) (bits : Nat)
+    (r pk msg ctx : LeanCrypto.Bytes) :
+    let p := RustSlh.SlhDsaShake256f
+    let digest := h.stream [r,pk,[0,ctx.length.toUInt8],ctx,msg] p.digestBytes
+    (Slh.Verify.paths h bits r pk msg ctx).tree =
+      LeanCrypto.BigEndian.decode (RustSlhApi.fields p digest.toList).2.1 := by
+  let p := RustSlh.SlhDsaShake256f
+  let digest := h.stream [r,pk,[0,ctx.length.toUInt8],ctx,msg] p.digestBytes
+  let tree := (RustSlhApi.fields p digest.toList).2.1
+  have size : tree.length = (p.treeBits+7)/8 := (Slh.Engine.digest_split p digest).2.1
+  rw [show (p.treeBits+7)/8 = 8 by decide] at size
+  have full := all_tree_bits ⟨tree.toArray, by simp [size]⟩
+  rw [Vector.toList_mk, List.toList_toArray] at full
+  exact full
 
 end Dsa.Native.SlhDsaShake256f
