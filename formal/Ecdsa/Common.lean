@@ -1,4 +1,7 @@
 import Ecdsa.Montgomery
+import LeanCrypto.BigEndian
+
+open LeanCrypto
 
 namespace Ecdsa
 
@@ -23,42 +26,36 @@ theorem sec1_reject {w p tag len x y : Nat} {onCurve recovered : Prop}
   unfold sec1
   grind
 
--- Fixed-width big-endian representation, including leading zeros.
-def encode (x : Nat) : Nat → List Nat
-  | 0 => []
-  | w + 1 => encode (x / 256) w ++ [x % 256]
-
-def decode (bs : List Nat) := bs.foldl (fun a b => 256 * a + b) 0
+-- Use the same byte type and big-endian operation as the other wire models.
+abbrev encode (x w : Nat) := BigEndian.encode w x
+abbrev decode := BigEndian.decode
 
 theorem codec (w x : Nat) (h : x < 256 ^ w) :
-    (encode x w).length = w ∧ decode (encode x w) = x := by
-  induction w generalizing x with
-  | zero =>
-    simp only [Nat.pow_zero] at h
-    have : x = 0 := by omega
-    simp [this, encode, decode]
-  | succ w ih =>
-    rw [Nat.pow_succ] at h
-    obtain ⟨len, val⟩ := ih (x / 256) ((Nat.div_lt_iff_lt_mul (by decide)).mpr h)
-    unfold decode at val ⊢
-    simp only [encode, List.length_append, List.length_cons, List.length_nil, len,
-      List.foldl_append, val, List.foldl_cons, List.foldl_nil]
-    exact ⟨trivial, by omega⟩
+    (encode x w).length = w ∧ decode (encode x w) = x :=
+  ⟨by simp [encode, BigEndian.encode], BigEndian.toNat_bigEndian w x h⟩
 
 -- After decoding DER, place each unsigned magnitude at the right edge of
 -- its own fixed-width field. The external reader reports malformed input
 -- (including trailing data) as none.
-def padMagnitude (w : Nat) (xs : List Nat) := List.replicate (w - xs.length) 0 ++ xs
+def padMagnitude (w : Nat) (xs : Bytes) := List.replicate (w - xs.length) 0 ++ xs
 
-def der (w n : Nat) (input : Option (List Nat × List Nat)) : Option (List Nat) := do
+def fromSlice (w n : Nat) (xs : Bytes) : Option Bytes :=
+  if xs.length ≠ 2*w then none else
+    let x := decode (xs.take w)
+    let y := decode (xs.drop w)
+    if x = 0 ∨ n ≤ x ∨ y = 0 ∨ n ≤ y then none else some xs
+
+theorem raw_accept (w n : Nat) (xs bytes : Bytes) :
+    fromSlice w n xs = some bytes ↔
+      raw w n xs.length (decode (xs.take w)) (decode (xs.drop w)) ∧ xs = bytes := by
+  simp [fromSlice, raw, valid, not_or, and_assoc]
+
+def der (w n : Nat) (input : Option (Bytes × Bytes)) : Option Bytes := do
   let (r,s) ← input
   if w < r.length ∨ w < s.length then none else
-    let bytes := padMagnitude w r ++ padMagnitude w s
-    let x := decode (bytes.take w)
-    let y := decode (bytes.drop w)
-    if x = 0 ∨ n ≤ x ∨ y = 0 ∨ n ≤ y then none else some bytes
+    fromSlice w n (padMagnitude w r ++ padMagnitude w s)
 
-private theorem left_pad (w : Nat) (xs : List Nat) (h : xs.length ≤ w) :
+theorem left_pad (w : Nat) (xs : Bytes) (h : xs.length ≤ w) :
     (padMagnitude w xs).length = w ∧ decode (padMagnitude w xs) = decode xs := by
   constructor
   · simp [padMagnitude, Nat.sub_add_cancel h]
@@ -70,23 +67,23 @@ private theorem left_pad (w : Nat) (xs : List Nat) (h : xs.length ≤ w) :
       rw [List.replicate_succ, List.cons_append]
       exact ih
 
-theorem der_accept (w n : Nat) (r s bytes : List Nat) :
+theorem der_accept (w n : Nat) (r s bytes : Bytes) :
     der w n (some (r,s)) = some bytes ↔
       r.length ≤ w ∧ s.length ≤ w ∧ valid n (decode r) ∧ valid n (decode s) ∧
       padMagnitude w r ++ padMagnitude w s = bytes := by
   by_cases hr : r.length ≤ w
   · by_cases hs : s.length ≤ w
     · obtain ⟨len, x⟩ := left_pad w r hr
-      have y := (left_pad w s hs).2
+      obtain ⟨lenS, y⟩ := left_pad w s hs
       have take := List.take_left (l₁ := padMagnitude w r) (l₂ := padMagnitude w s)
       have drop := List.drop_left (l₁ := padMagnitude w r) (l₂ := padMagnitude w s)
       rw [len] at take drop
-      simp [der, hr, hs, Nat.not_lt.mpr hr, Nat.not_lt.mpr hs, take, drop, x, y,
-        valid, not_or, and_assoc]
+      simp [der, hr, hs, Nat.not_lt.mpr hr, Nat.not_lt.mpr hs, raw_accept, raw,
+        len, lenS, Nat.two_mul, take, drop, x, y, and_assoc]
     · simp [der, hs, Nat.lt_of_not_ge hs]
   · simp [der, hr, Nat.lt_of_not_ge hr]
 
-private theorem restore (xs : List Nat) :
+private theorem restore (xs : Bytes) :
     padMagnitude xs.length (xs.dropWhile (· == 0)) = xs := by
   induction xs with
   | nil => rfl
@@ -103,10 +100,10 @@ private theorem restore (xs : List Nat) :
 
 /-- The DER library strips leading zeroes from nonzero unsigned magnitudes.
     Reconstruct the original fixed-width encoding, including all leading zeroes. -/
-theorem der_roundtrip (w n : Nat) (r s : List Nat) (hr : r.length = w) (hs : s.length = w)
+theorem der_roundtrip (w n : Nat) (r s : Bytes) (hr : r.length = w) (hs : s.length = w)
     (vr : valid n (decode r)) (vs : valid n (decode s)) :
     der w n (some (r.dropWhile (· == 0), s.dropWhile (· == 0))) = some (r ++ s) := by
-  have part (xs : List Nat) (len : xs.length = w) :
+  have part (xs : Bytes) (len : xs.length = w) :
       let mag := xs.dropWhile (· == 0)
       mag.length ≤ w ∧ decode mag = decode xs ∧ padMagnitude w mag = xs := by
     have restored := restore xs
