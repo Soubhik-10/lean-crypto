@@ -119,19 +119,26 @@ def check_native(build, native, compile_module, lean):
         compile_module(f"Dsa/Native/Rust{suffix}", build)
         if family == "slh-dsa":
             from dsa_slh_wrapper import bindings as slh_bindings
+            from dsa_slh_batch import check_batch
 
+            check_batch(ROOT / "crates/slh-dsa")
             for module in ("LeanCrypto/BigEndian", "LeanCrypto/Merkle",
                            "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
                 compile_module(module)
             api = build / "Dsa/Native/RustSlhApi.lean"
             api.write_text(slh_bindings(ROOT / "crates/slh-dsa/src", source), encoding="utf-8")
             compile_module("Dsa/Native/RustSlhApi", build)
+            compile_module("LeanCrypto/Hash")
+            compile_module("LeanCrypto/Shake")
+            compile_module("Dsa/Native/SlhSchedule")
             for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
                            "Dsa/Native/SlhEngine", "Dsa/SlhWrapper", "Dsa/Native/SlhEffects"):
                 compile_module(module)
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink"):
                 compile_module(module)
+        if family == "slh-dsa":
+            compile_module("Dsa/Native/SlhBatch")
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
         variants.extend(checked)

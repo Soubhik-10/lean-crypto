@@ -32,9 +32,9 @@ theorem checked_import (root : Bytes → Bytes → Bytes) :
   | none => simp [checkedImport, h]
   | some key =>
     by_cases ok : (publicKey key).drop n = root (key.toList.take n) ((publicKey key).take n)
-    · simp only [checkedImport, h, if_pos ok, Option.some.injEq]
+    · simp only [checkedImport, h, ite_eq_left ok, Option.some.injEq]
       exact ⟨fun e => ⟨e, e ▸ ok⟩, And.left⟩
-    · simp only [checkedImport, h, if_neg ok, Option.some.injEq]
+    · simp only [checkedImport, h, ite_eq_right ok, Option.some.injEq]
       exact iff_of_false (by simp) (by rintro ⟨rfl, eq⟩; exact ok eq)
 
 /-- The two message hashes have different prefixes and the same pure-mode suffix. -/

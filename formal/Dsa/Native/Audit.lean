@@ -24,6 +24,7 @@ private def audit (variants : List String) : CoreM Unit := do
       required := Name.str (Name.str `Dsa.Native v) "source" :: required
       required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
       required := Name.str (Name.str `Dsa.Native v) "buffers" :: required
+      required := Name.str (Name.str `Dsa.Native v) "batch" :: required
     if variants.contains "SlhDsaShake256f" then
       required := `Dsa.Native.SlhDsaShake256f.all_tree_bits :: required
     required := required ++ [
@@ -50,12 +51,21 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.Wots.walk_split, `Dsa.Native.Slh.Wots.recover_sign,
       `Dsa.Native.Slh.Tree.build, `Dsa.Native.Slh.Tree.build_climb,
       `Dsa.Native.Slh.Fors.recover, `Dsa.Native.Slh.Hypertree.recover,
-      `Dsa.Native.Slh.roundtrip]
+      `Dsa.Native.Slh.roundtrip,
+      `Dsa.Native.Slh.Batch.layout, `Dsa.Native.Slh.Batch.lane_byte, `Dsa.Native.Slh.Batch.pack_eq,
+      `Dsa.Native.Slh.Batch.short_hashes, `Dsa.Native.Slh.Batch.tails,
+      `Dsa.Native.Slh.Schedule.advance_eq, `Dsa.Native.Slh.Schedule.drain_eq,
+      `Dsa.Native.Slh.Schedule.refill_eq, `Dsa.Native.Slh.Schedule.window_eq,
+      `Dsa.Native.Slh.Schedule.recover_eq, `Dsa.Native.Slh.Schedule.positions_eq,
+      `Dsa.Native.Slh.Schedule.signing_eq, `Dsa.Native.Slh.Schedule.leaf_eq,
+      `Dsa.Native.Slh.Schedule.group_eq, `Dsa.Native.Slh.Schedule.cached_leaf,
+      `Dsa.Native.Slh.Schedule.grouped_roots]
   let count ← LeanCrypto.audit [`Dsa.Native, `Dsa.Ml.Arithmetic, `LeanCrypto] required
   IO.println s!"{variants}: {required.length} required native theorems, {count} declarations audited"
 
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
+  let modules := if variants.any (·.startsWith "Slh") then `Dsa.Native.SlhBatch :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }
