@@ -63,10 +63,13 @@ equivalence proof for their algorithm bodies is included.
 
 The family model assumes the codecs, primitives, pure-mode framing and
 specified randomizer behavior of its backend. The round-trip results assume
-backend correctness on successful signing. The SLH-DSA prepared signing path
-is covered by the Rust agreement tests in `crates/slh-dsa/tests/top_tree_cache.rs`.
-SLH requires generated keys or
-equivalent intact encodings. The proofs do not establish the validity of an
+backend correctness on successful signing. For SLH-DSA, the
+[native model](Native/README.md#shake-slh-dsa) discharges that premise
+under its SHAKE and translation assumptions. It proves that successfully
+prepared signing keys reproduce the ordinary signer's bytes and errors.
+The Rust agreement tests in `crates/slh-dsa/tests/top_tree_cache.rs`
+exercise the implementation. The SLH round trip requires generated keys
+or equivalent intact encodings. The proofs do not establish the validity of an
 arbitrary imported secret, cryptographic security, timing, zeroization,
 RNG quality or mutable RNG state. They cover normal returns.
 

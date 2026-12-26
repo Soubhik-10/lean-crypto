@@ -16,3 +16,60 @@ security, timing, and zeroization are outside these results.
 
 The specifications use [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
 and [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
+
+## SHAKE SLH-DSA
+
+The scheduled DSA job imports each variant's `source` and `prepared`
+theorems alongside `parameters` and `core`. Each row uses its own dispatch,
+key sizes, signature layout and digest split. All widths are bytes except
+the tree index.
+
+| Native namespace | Wrapper SK / PK / signature | Top cache | Native digest FORS / tree / leaf | Tree bits | Primitive contract |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [SlhDsaShake128s](SlhDsaShake128s.lean) | 64 / 32 / 7,856 | 16,352 | 21 / 7 / 2 | 54 | SHAKE256, 16-byte nodes |
+| [SlhDsaShake256s](SlhDsaShake256s.lean) | 128 / 64 / 29,792 | 16,320 | 39 / 7 / 1 | 56 | SHAKE256, 32-byte nodes |
+| [SlhDsaShake256f](SlhDsaShake256f.lean) | 128 / 64 / 49,856 | 960 | 40 / 8 / 1 | 64 | SHAKE256, 32-byte nodes |
+
+The [trusted checker](../../../scripts/dsa_slh_wrapper.py) matches the
+wrapper method bodies and argument order in the pinned Rust sources.
+It checks the expanded release MIR calls and promoted parameter tables,
+extracts the RNG context guard, widths and address domains and emits
+`RustSlhApi`. It matches the cache-size expression, the whole top-tree
+builder and the final-layer lookup branch before emitting the row and
+byte-slice operations. Five controls bypass the hashes and require rejection
+of a swapped message and context, a shifted address field, reversed children
+in each of the two tree builders and a lookup of the current node in place
+of its sibling.
+
+* [SlhWrapper](../SlhWrapper.lean) relates those normal-return operations
+  to the family model. It covers the three key-generation draws, byte
+  imports and exports, redacted signing-key formatting, both signing modes,
+  draw width and failure, context and output limits and the raw verdict.
+  Exact-size imports preserve arbitrary bytes. Successful signatures verify
+  under a generated or consistent secret key.
+* [SlhWire](SlhWire.lean) accounts for the complete signature, including
+  authentication paths. [SlhEngine](SlhEngine.lean) instantiates the
+  [native tree proofs](Slh.lean) with addressed hashes, models both message
+  hashes and discharges the family model's backend correctness premise.
+  Verification uses public data only. The 256f theorem `all_tree_bits`
+  proves equality to the full big-endian tree word.
+* [SlhCache](SlhCache.lean) proves the stored rows omit only the root.
+  Their parent hashes reproduce the one-pass tree root. For every leaf
+  the sibling slices at `(index ^ 1) * N` and row skips of `count * N`
+  yield that tree's authentication path. The proof follows the lower
+  layers until the final tree index reaches zero.
+  `Slh.Engine.prepare_iff` characterizes successful preparation by exact
+  storage length, matching root and cache contents. All generated keys
+  prepare successfully at the listed widths. For any successfully
+  prepared key, `prepared` proves equality of deterministic and randomized
+  results for every message, context and destination length, including
+  requested draw width, RNG errors and signature bytes for the same draw.
+
+The proof treats SHAKE as a deterministic function on concatenated byte
+slices with the requested output width. Rust slice and array operations,
+standard Result and formatting behavior, RNG calls and the translation
+rules are trusted. Native source checks cover selected data flow, including
+digest, address, WOTS, FORS and path order. The Lean proofs model tree
+construction with fixed-width nodes and cache reads with byte slices.
+They do not cover SIMD scheduling, mutable buffer effects on errors,
+the underlying SHAKE implementation or general Rust semantics.

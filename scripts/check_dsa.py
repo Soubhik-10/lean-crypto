@@ -114,12 +114,20 @@ def check_native(build, native, compile_module, lean):
         subprocess.run(["cargo", "+1.97.1", "rustc", "--release", "--locked", "--lib",
                         "-p", "lean-" + family, "--", f"--emit=mir={mir}"], cwd=ROOT, check=True)
         target = build / f"Dsa/Native/Rust{suffix}.lean"
-        target.write_text(native_bindings(mir.read_text(encoding="utf-8"), family, checked),
-                          encoding="utf-8")
+        source = mir.read_text(encoding="utf-8")
+        target.write_text(native_bindings(source, family, checked), encoding="utf-8")
         compile_module(f"Dsa/Native/Rust{suffix}", build)
         if family == "slh-dsa":
+            from dsa_slh_wrapper import bindings as slh_bindings
+
             for module in ("LeanCrypto/BigEndian", "LeanCrypto/Merkle",
                            "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
+                compile_module(module)
+            api = build / "Dsa/Native/RustSlhApi.lean"
+            api.write_text(slh_bindings(ROOT / "crates/slh-dsa/src", source), encoding="utf-8")
+            compile_module("Dsa/Native/RustSlhApi", build)
+            for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
+                           "Dsa/Native/SlhEngine", "Dsa/SlhWrapper"):
                 compile_module(module)
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlWire",
