@@ -37,12 +37,17 @@ The map distinguishes repeated names by their order in the file.
 The initial map uses the sources at `9a020e6`, checked against the
 [beta.3 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51723301549),
 the [160-v1 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51746241293)
-and a local `scripts/check_dsa.py` run on that revision. A newer successful
-scheduled proof run on `main` can advance the comparison revision while the
-required audits and workflow gates are unchanged. Changed inputs put the
-affected proof group in pending status, excluded from the count.
-The 160-v1 migration changes the audit gates. The report keeps the historical
-baseline until the new nightly evidence and function map have been reviewed.
+and a local `scripts/check_dsa.py` run on that revision. Each proof group
+uses the latest successful scheduled run on `main` if its audit and workflow
+gates still match the reviewed map. Otherwise it uses the reviewed revision.
+The PR report lists the evidence revision for each applicable group.
+
+Changes to proof inputs await a successful nightly. A shared input such as
+`Cargo.lock` affects every group. Changes to an audit require review of that
+group's theorem map. The formal workflow gates all groups, while the SPHINCS
+source workflow gates both SPHINCS profiles. A shared definition counts once.
+Any current contract covers it. Otherwise it awaits a nightly if one can
+refresh a contract, or needs map review if all its contracts have changed gates.
 
 Reproduce with `bash scripts/lean-coverage.sh BASE HEAD`. Set `PROOF_SHA` to
 the successful nightly revision to reproduce a later report. When adding
