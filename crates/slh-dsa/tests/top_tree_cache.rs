@@ -42,7 +42,8 @@ fn compare<P: SlhDsaParams>(node_bytes: usize) {
     assert_eq!(SigningKey::<P>::TOP_TREE_CACHE_LEN, node_bytes);
     let generated = SigningKey::<P>::new(&mut FixedEntropy(7));
     let bytes = Zeroizing::new(generated.to_bytes());
-    let imported = SigningKey::<P>::try_from(bytes.as_slice()).unwrap();
+    let imported = SigningKey::<P>::from_bytes_checked(bytes.as_slice()).unwrap();
+    assert!(Zeroizing::new(imported.to_bytes()) == bytes);
     let mut storage = vec![0; node_bytes];
 
     assert!(generated.prepare(&mut storage[..node_bytes - 1]).is_err());
@@ -116,10 +117,13 @@ fn cached_256f_matches() {
 }
 
 #[test]
-fn prepare_rejects_a_mismatched_root() {
+fn checked_import_and_prepare_reject_mismatched_roots() {
     let key = SigningKey::<Shake256f>::new(&mut FixedEntropy(1));
     let mut encoded = Zeroizing::new(key.to_bytes());
+    assert!(SigningKey::<Shake256f>::from_bytes_checked(&encoded[..127]).is_err());
+    assert!(SigningKey::<Shake256s>::from_bytes_checked(encoded.as_slice()).is_err());
     encoded[127] ^= 1;
+    assert!(SigningKey::<Shake256f>::from_bytes_checked(encoded.as_slice()).is_err());
     let invalid = SigningKey::<Shake256f>::try_from(encoded.as_slice()).unwrap();
     let mut storage = [0; SigningKey::<Shake256f>::TOP_TREE_CACHE_LEN];
     assert!(invalid.prepare(&mut storage).is_err());

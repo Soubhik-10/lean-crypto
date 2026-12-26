@@ -13,8 +13,10 @@ Choose the parameter set explicitly when generating or importing keys. The two
 cryptographic RNG. Each seed is 32 bytes for the 256-bit variants and 16 bytes
 for 128s. The secret key encodes
 `SK.seed || SK.prf || PK.seed || PK.root`.
-`SigningKey::try_from` checks the length and trusts the embedded public root.
-Only import authenticated keys for the selected parameter set. The backend
+`SigningKey::from_bytes_checked` checks the length and recomputes the public
+root for the selected parameter set without retaining a tree cache.
+`SigningKey::try_from` checks only the length and trusts the embedded root.
+Authenticate keys before either import. The root does not cover `SK.prf`. The backend
 erases the stored secret seeds on drop. Callers must protect and erase their
 own copies, including any output of `SigningKey::to_bytes`.
 

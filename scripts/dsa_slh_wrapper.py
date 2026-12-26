@@ -32,8 +32,8 @@ def functions(source):
 def wrapper(source):
     require(source, "pub const TOP_TREE_CACHE_LEN:usize=P::TOP_TREE_CACHE_LEN;")
     methods = functions(source)
-    if len(methods) != 24:
-        raise ValueError(f"Expected 24 SLH wrapper methods, found {len(methods)}")
+    if len(methods) != 25:
+        raise ValueError(f"Expected 25 SLH wrapper methods, found {len(methods)}")
 
     def expect(name, args, body):
         actual, params, code = methods.pop(0)
@@ -78,6 +78,14 @@ def wrapper(source):
         rng.fill_bytes(seed); rng.fill_bytes(prf); rng.fill_bytes(pk_seed);
         P::public_root(seed,pk_seed,root);
         key""")
+    expect("from_bytes_checked", "bytes", """
+        let key = Self::try_from(bytes)?;
+        let n = P::N::USIZE;
+        let (pk_seed,root) = key.0[2*n..].split_at(n);
+        let mut computed = Array::<u8,P::N>::default();
+        P::public_root(&key.0[..n],pk_seed,&mut computed);
+        if computed.as_slice()!=root { return Err(Error::new()); }
+        Ok(key)""")
     expect("to_bytes", "self", "self.0.clone()")
     expect("verifying_key", "self", """
         let mut key = Array::default();
@@ -462,6 +470,13 @@ def importBytes (len : Nat) (bytes : Bytes) : Except Unit (Field len) :=
   | .some v => .ok v
   | .none => .error ()
 
+def checkedImport (n : Nat) (root : Bytes → Bytes → Bytes) (raw : Bytes) : Option (Secret n) :=
+  match parse (4 * n) raw with
+  | none => none
+  | some sk =>
+    let pk := publicKey sk
+    if pk.drop n = root (sk.toList.take n) (pk.take n) then some sk else none
+
 def signInto (sk : Secret n) (msg ctx : Bytes) (random : Option (Field n))
     (len : Nat) : Except Unit (Field w) :=
   if 255 < ctx.length ∨ len ≠ w then .error ()
@@ -498,6 +513,7 @@ def bindings(crate, mir):
          "rng.try_fill_bytes(&mut [0; 1]).map_err(|_| Error::new())?; if context.len() > 255 || output.len()"),
         ("algorithm", "if ctx.len() > 255 || sk.len()", "signature.fill(0); if ctx.len() > 255 || sk.len()"),
         ("lib", "P::verify(&self.0, message, context", "P::verify(&self.0, context, message"),
+        ("lib", "computed.as_slice() != root", "computed.as_slice() == root"),
         ("hash", "bytes[8..16]", "bytes[4..12]"),
         ("tree", "level + 1, index), left, right", "level + 1, index), right, left"),
         ("algorithm", "tree.position(level, i), left, right", "tree.position(level, i), right, left"),

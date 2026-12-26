@@ -36,16 +36,18 @@ It checks the expanded release MIR calls and promoted parameter tables,
 extracts the RNG context guard, widths and address domains and emits
 `RustSlhApi`. It matches the complete native signing and top-tree builder
 bodies and the slice sizes before emitting the row and byte operations.
-Eight controls bypass the hashes. They check that the matcher rejects
-premature signature and cache writes, an early RNG draw, swapped message
-and context, a shifted address field, reversed children in each of the
-two tree builders and reading the current node instead of its sibling.
+Nine controls bypass the hashes. They check that the matcher rejects
+an inverted root check, premature signature and cache writes, an early
+RNG draw, swapped message and context, a shifted address field, reversed
+children in each tree builder and reading the current node instead of
+its sibling.
 
 * [SlhWrapper](../SlhWrapper.lean) relates those normal-return operations
   to the family model. It covers the three key-generation draws, byte
   imports and exports, redacted signing-key formatting, both signing modes,
   draw width and failure, context and output limits and the raw verdict.
-  Exact-size imports preserve arbitrary bytes. Successful signatures verify
+  Raw imports preserve arbitrary exact-size encodings. `checked_import` also
+  requires agreement with the supplied public-root function. Successful signatures verify
   under a generated or consistent secret key.
 * [SlhWire](SlhWire.lean) accounts for the complete signature, including
   authentication paths. [SlhEngine](SlhEngine.lean) instantiates the

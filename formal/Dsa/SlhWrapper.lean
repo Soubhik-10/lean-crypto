@@ -23,6 +23,20 @@ theorem raw_keys :
     exportBytes pk = pk.toList ∧ debugKey sk = debug sk := by
   exact ⟨rfl, rfl, rfl, by simp [publicKey, verifyingKey], rfl, rfl⟩
 
+/-- Checked import preserves exactly the encodings whose embedded root matches. -/
+theorem checked_import (root : Bytes → Bytes → Bytes) :
+    checkedImport n root raw = some sk ↔ raw = sk.toList ∧
+      (publicKey sk).drop n = root (sk.toList.take n) ((publicKey sk).take n) := by
+  rw [← parse_iff]
+  cases h : parse (4 * n) raw with
+  | none => simp [checkedImport, h]
+  | some key =>
+    by_cases ok : (publicKey key).drop n = root (key.toList.take n) ((publicKey key).take n)
+    · simp only [checkedImport, h, if_pos ok, Option.some.injEq]
+      exact ⟨fun e => ⟨e, e ▸ ok⟩, And.left⟩
+    · simp only [checkedImport, h, if_neg ok, Option.some.injEq]
+      exact iff_of_false (by simp) (by rintro ⟨rfl, eq⟩; exact ok eq)
+
 /-- The two message hashes have different prefixes and the same pure-mode suffix. -/
 theorem framing (first second : Bytes) :
     message first second msg ctx = first ++ second ++ frame ctx msg := rfl
