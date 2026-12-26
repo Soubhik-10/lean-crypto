@@ -19,8 +19,8 @@ the translated module paths. The `v160` feature remains available for existing
 callers. Charon extracts scalar AArch64 with only that feature enabled.
 The checker verifies the extraction's Cargo arguments and CPU flags. The
 audit also checks a model of the `v160-parallel` fork using the scalar
-kernels. The optional `fast-keccak` and `shared-shake` backends have
-separate checks with narrower claims.
+kernels. The production checker then composes the accelerated lane and fork
+models under explicit external hash and scheduling contracts.
 
 At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
@@ -100,6 +100,54 @@ returning Rayon execution that runs each closure once and returns the pair
 in argument order. It makes no claim about Rayon internals, thread scheduling,
 worker failure, platform-specific acceleration or generated machine code.
 
+## Production feature boundaries
+
+[The production checker](check_production.py) records the Rust sources, lockfile,
+compiler, target flags, feature selections and dependencies in `Production.json`.
+It queries `rustc --print cfg` for the four Linux profiles below. The 16 feature
+combinations per profile share the same parametric proofs. The inventory
+describes selection and does not imply that 64 binaries were built.
+
+| Target profile | Ordinary node width | Fast node width | Message width |
+| --- | --- | --- | --- |
+| AArch64 | scalar | scalar | scalar |
+| x86-64 SSE2 | 2 | 4 | 2 |
+| x86-64-v3 AVX2 | 4 | 4 | 4 |
+| x86-64-v4 native AVX-512 | 4 | 4 portable | 4 |
+
+`fast-keccak` switches the SSE2 and AVX2 node helper to runtime dispatch.
+The accelerated path requires a sound AVX2, AVX-512F and AVX-512VL probe
+and OS register support. The fallback copies consecutive portable groups.
+[ProductionLanes](ProductionLanes.lean) checks the 42-byte prefix,
+left/right order, truncated node outputs and the scalar remainder after
+complete groups. In the 120-byte message input the third little-endian
+word contains four randomizer bytes and four key bytes. The proof checks
+that ORing three zero-extended words into the template preserves the key,
+padding and all 32 digest bytes in each portable lane.
+
+[Production](Production.lean) projects an arbitrary slot of the checked
+permutation through the reference oracle. Other slots can contain unrelated
+states. It checks the full randomizer scan, including first-hit order and
+the scalar suffix, and links the wrapped counter inputs to the translated
+codeword check. The node width drives the three layer searches. The
+`v160-parallel` entry uses the same pool, address, split and join assumptions
+as the fork proof above. It agrees on every lower path, cached public tree,
+successful 6,772-byte output, randomizer exhaustion and counter exhaustion
+with its exact layer. Repeated calls share the same immutable key. The
+caller still accounts for all requests against the per-seed limit. The
+verifier accepts arbitrary slices as input and the round trip requires
+a successful search.
+
+This composition trusts the matched Rust call sites, iterator and SIMD
+semantics, the ordinary traversal and the [dispatch assumptions](../FastKeccak/README.md).
+It assumes Alloy's Keccak contract with or without `asm-keccak` and the
+same consecutive SHAKE256 reader contract for `sha3` and the opt-in
+`shared-shake` implementation. The [reader proofs](../SharedShake/Contracts.lean)
+and the ordinary x86 translations remain separate checks. The
+[production audit](ProductionAudit.lean) checks the composition without
+adding jobs. Its controls bypass the source pins to change a lane, the
+message width, shared-word merge, join order and target configuration.
+
 ## Reuse and trust
 
 The check uses the shared [field](../LeanCrypto/Bytes.lean),
@@ -154,6 +202,7 @@ report=$(python3 -I scripts/translate_sphincs.py --v160-scalar --aeneas "$(comma
   --extraction-run "$extract" | tail -1)
 evidence=$(python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tail -1)
 python3 -I formal/V160/check_search.py "$evidence"
+python3 -I -B formal/V160/check_production.py "$evidence"
 python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
 cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
