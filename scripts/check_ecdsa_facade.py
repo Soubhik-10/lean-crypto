@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+import check_ecdsa
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 
 # Exact basic blocks, with @ standing for the receiver's curve module.
@@ -166,15 +167,19 @@ def main():
     out = logs / "Facade"
     out.mkdir(parents=True)
     proof, audit = (folder / name for name in ("Contracts.lean", "Audit.lean"))
-    for path in (proof, audit):
+    signed = folder / "Signing.lean"
+    dependencies = [FORMAL / "Ecdsa" / f"{name}.lean" for name in
+                    ("Montgomery", "Common", "Sec1", "Prehash", "Nonce", "Signing")]
+    sources = check_ecdsa.checked_sources()
+    for path in (proof, signed, audit, *dependencies):
         check_proof(path, path.read_bytes())
-    subprocess.run(["lake", "build", "LeanCrypto.Bytes", "LeanCrypto.Audit"], cwd=FORMAL, check=True)
+    subprocess.run(["lake", "build", "LeanCrypto.BigEndian", "Adapters.Sha2Compression", "LeanCrypto.Audit"], cwd=FORMAL, check=True)
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")]))
     cmd = ["lean", "-DwarningAsError=true"]
 
     def compile_module(path, root):
-        subprocess.run([*cmd, "-R", root, "-o", out / path.with_suffix(".olean").name, path],
-                       cwd=FORMAL, env=env, check=True)
+        dest = logs / path.relative_to(root).with_suffix(".olean")
+        subprocess.run([*cmd, "-R", root, "-o", dest, path], cwd=FORMAL, env=env, check=True)
 
     def build(curves):
         mir = logs / ("-".join(curves) + ".mir")
@@ -210,15 +215,29 @@ def main():
     rust.write_text(bindings(rows), encoding="utf-8")
     compile_module(rust, logs)
     compile_module(proof, FORMAL)
+    # Rebuild the signing dependency chain from the same reviewed sources.
+    # A standalone facade run must never consume stale ECDSA oleans.
+    backend = logs / "Ecdsa/Rust.lean"
+    backend.parent.mkdir()
+    backend.write_text(check_ecdsa.translate(sources), encoding="utf-8")
+    compile_module(backend, logs)
+    for path in [*dependencies, signed]:
+        compile_module(path, FORMAL)
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True).strip()
     audit_controls(audit.read_text(encoding="utf-8"), "Facade", logs, FORMAL, env)
-    inputs = [proof, audit, Path(__file__).resolve(), ROOT / "crates/crypto/src/ecdsa.rs",
+    inputs = [proof, signed, audit, *dependencies, Path(check_ecdsa.__file__).resolve(),
+              ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/check_lean_library.py",
+              *(ROOT / "crates/ecdsa/src" / name for name in sources),
+              FORMAL / "LeanCrypto/BigEndian.lean", FORMAL / "Adapters/Sha2.lean",
+              FORMAL / "Adapters/Sha2Compression.lean",
+              Path(__file__).resolve(), ROOT / "crates/crypto/src/ecdsa.rs",
               ROOT / "crates/crypto/src/lib.rs", ROOT / "crates/crypto/Cargo.toml", ROOT / "Cargo.lock",
               FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/Audit.lean"]
     report = {
         "audit": result, "features": rows,
         "source": {p.relative_to(ROOT).as_posix(): sha(p.read_text(encoding="utf-8")) for p in inputs},
-        "generated": {p.name: sha(p.read_text(encoding="utf-8")) for p in [rust, *logs.glob("*.mir")]},
+        "generated": {p.relative_to(logs).as_posix(): sha(p.read_text(encoding="utf-8"))
+                      for p in [rust, backend, *logs.glob("*.mir")]},
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "rustc": subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True).strip(),
         "rejected": ["sign RNG", "verify arguments", "scheme", "missing theorem", "injected assumption"],

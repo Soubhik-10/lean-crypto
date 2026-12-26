@@ -37,13 +37,57 @@ def one(pattern, text):
     return result
 
 
-def nonce_bindings(api):
+def nonce_bindings(api, point):
     """Recognize both retry loops and lower the arguments supplied to KGenerator."""
     def require(method, expected, source=api):
         _, body = one(r"(?m)^( *)(?:pub(?:\(crate\))? )?fn " + method + r"\b[^{]+\{(.*?)^\1\}", source)
         if body.split() != expected.split():
             raise ValueError("unexpected nonce operation: " + method)
 
+    require("random_scalar", """
+        loop {
+            let mut bytes = [0u8; 72];
+            rng.fill_bytes(&mut bytes[..curve.bytes]);
+            bytes[0] &= 0xff >> (curve.bytes * 8 - curve.bits);
+            let candidate = Secret(Uint::from_be_bytes(&bytes[..curve.bytes]));
+            bytes.zeroize();
+            if valid_scalar(&candidate.0, curve) { return candidate; }
+        }
+    """)
+    require("key_gen", """
+        SigningKey::from_scalar(api::random_scalar(&CURVE, rng))
+            .expect("nonzero scalar on a prime-order curve")
+    """)
+    require("from_scalar", """
+        let mut point = CURVE.mul_generator(scalar.0);
+        let affine = point.to_affine(&CURVE);
+        point.zeroize();
+        let (x, y) = affine.ok_or_else(Error::new)?;
+        let point = CURVE.point_from_affine(x, y).ok_or_else(Error::new)?;
+        Ok(Self { scalar, public: VerifyingKey { point, x, y }, })
+    """)
+    require("from_slice", """
+        if bytes.len() != SECRET_KEY_BYTES { return Err(Error::new()); }
+        let scalar = Secret(Uint::from_be_bytes(bytes));
+        if !api::valid_scalar(&scalar.0, &CURVE) { return Err(Error::new()); }
+        Self::from_scalar(scalar)
+    """, api.split("impl SigningKey {", 1)[1])
+    require("affine_x", "self.affine_with(curve, |x, _, _| x)", point)
+    require("to_affine", """
+        self.affine_with(curve, |x, inverse, inverse_squared| {
+            let f = &curve.field;
+            let y = f.from_mont(f.mul(f.mul(self.y, inverse_squared), inverse));
+            (x, y)
+        })
+    """, point)
+    require("affine_with", """
+        let f = &curve.field;
+        let inverse = f.invert(self.z);
+        let inverse_squared = f.square(inverse);
+        let x = f.from_mont(f.mul(self.x, inverse_squared));
+        let result = finish(x, inverse, inverse_squared);
+        if bool::from(self.z.ct_eq(&Uint::ZERO)) { None } else { Some(result) }
+    """, re.sub(r"//[^\n]*", "", point))
     require("digest_scalar", """
         let digest = &digest[..digest.len().min(curve.bytes)];
         let mut value: Uint<N> = Uint::from_be_bytes(digest);
@@ -319,15 +363,11 @@ def point_formulas(point):
 
 def translate(src):
     api, arith, point = (src[name + ".rs"] for name in ("api", "arithmetic", "point"))
-    generator = nonce_bindings(api)
+    generator = nonce_bindings(api, point)
     routes = calls(api)
     carry = one(r"take\(2 \* N \+ (\d+)\)", arith)
     top = one(r"Choice::from\(\(product\[2 \* N\] \| \(borrow \^ (\d+)\)\)", arith)
     for source, operations in (
-        (api, ["SigningKey::from_scalar(api::random_scalar(&CURVE, rng))",
-               "rng.fill_bytes(&mut bytes[..curve.bytes])", "0xff >> (curve.bytes * 8 - curve.bits)",
-               "let affine = point.to_affine(&CURVE); point.zeroize(); let (x, y) = affine.ok_or_else(Error::new)?;",
-               "if bytes.len() != SECRET_KEY_BYTES"]),
         (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
                  "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
                  "same_x & same_y", "same_x & !same_y", "if self.z == Uint::ZERO", "r.add_with_carry(curve.order.modulus)",
@@ -388,13 +428,18 @@ def translate(src):
     return "\n".join([*out, "end Ecdsa.Rust", ""])
 
 
-def main():
+def checked_sources():
     sources = {name: (ROOT / "crates/ecdsa/src" / name).read_text(encoding="utf-8") for name in PINS}
     if {name: sha(s) for name, s in sources.items()} != PINS:
         raise ValueError("review ECDSA source changes before translating")
     locked = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))["package"]
     if sorted((p["name"], p["version"]) for p in locked if p["name"] in NONCE_DEPS) != sorted(NONCE_DEPS.items()):
         raise ValueError("review the external ECDSA nonce contracts")
+    return sources
+
+
+def main():
+    sources = checked_sources()
     subprocess.run(["lake", "build", "LeanCrypto.Audit", "LeanCrypto.BigEndian",
                     "Adapters.Sha2Compression"], cwd=FORMAL, check=True)
     logs = FORMAL / ".cache/library-evidence" / f"ecdsa-{time.time_ns()}"
@@ -409,7 +454,7 @@ def main():
                    FORMAL / "Ecdsa/Indexed.lean", FORMAL / "Ecdsa/Reduction.lean",
                    FORMAL / "Ecdsa/Power.lean"])
     curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
-              FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean"]
+              FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean", FORMAL / "Ecdsa/Signing.lean"]
     curves.extend([FORMAL / "Ecdsa/P384Arithmetic.lean", FORMAL / "Ecdsa/P521Arithmetic.lean"])
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
@@ -449,6 +494,11 @@ def main():
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
         ("prehash", "api.rs", "key.sign_prehash_with_rng(rng, digest)",
          "key.sign_prehash_with_rng(rng, &<$hash>::digest(digest))", None),
+        ("scalar-mask", "api.rs", "0xff >> (curve.bytes", "0x7f >> (curve.bytes", None),
+        ("inverse-power", "point.rs", "f.mul(self.y, inverse_squared)", "f.mul(self.y, inverse)", None),
+        ("component-order", "api.rs", "r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);",
+         "s.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);", None),
+        ("public-encoding", "api.rs", "result.bytes[0] = 4;", "result.bytes[0] = 3;", None),
         ("entropy", "api.rs", "entropy.as_ref(),", "&[],", "Nonce"),
         ("restart", "api.rs", setup + closure, closure + setup, None),
         ("shift", "api.rs", "*limb << (64 - shift)", "*limb << (63 - shift)", None),
