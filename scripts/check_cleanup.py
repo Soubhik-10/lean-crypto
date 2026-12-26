@@ -1,0 +1,111 @@
+"""Check signing and hash lifetimes against freshly elaborated Rust drops."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import tomllib
+
+from check_lean_library import ROOT, FORMAL, audit_controls, check_proof, reject
+import cleanup_buffers
+import cleanup_dsa
+import cleanup_mir
+
+FEATURES = {"ml-dsa": "shared-shake", "slh-dsa": "shared-shake", "shake": "",
+            "sphincs": "shared-shake,v160-parallel", "ecdsa": "native-sha2"}
+RUST = "+1.97.1"
+
+
+def snapshot():
+    paths = [ROOT / name for name in ("Cargo.toml", "Cargo.lock", "formal/lean-toolchain",
+             "formal/LeanCrypto/Audit.lean",
+             "formal/Cleanup.lean", "formal/CleanupAudit.lean", "scripts/check_lean_library.py",
+             "scripts/dsa_native_mir.py", "scripts/dsa_slh_wrapper.py", "scripts/check_cleanup.py",
+             "scripts/cleanup_buffers.py", "scripts/sphincs_parallel.py", "scripts/cleanup_dsa.py", "scripts/cleanup_mir.py")]
+    for crate in FEATURES:
+        root = ROOT / "crates" / crate
+        paths.append(root / "Cargo.toml")
+        paths.extend((root / "src").rglob("*.rs"))
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+def generate(graphs):
+    lines = ["import Cleanup", "namespace Cleanup", "set_option maxRecDepth 4096"]
+    for crate, methods in graphs.items():
+        group = crate.replace("-", "_")
+        names = []
+        for index, method in enumerate(methods):
+            name = f"{group}_{index}"
+            names.append(name)
+            layout = ", ".join(f"({n}, .{role})" for n, role in method["layout"].items())
+            lines.append(f"def {name} : Frame := ⟨[{layout}], [")
+            entries = []
+            for start, ops, end in method["edges"]:
+                events = ", ".join("." + " ".join(map(str, op)) for op in ops)
+                entries.append(f"  ⟨{list(start)}, [{events}], {list(end)}⟩")
+            lines.append(",\n".join(entries) + "]⟩")
+        lines.append(f"theorem {group} (es : Frame) (h : es ∈ [{', '.join(names)}]) : Sound es := by")
+        lines.append(f"  have ok : [{', '.join(names)}].all checked = true := by decide")
+        lines.append("  intro s xs t path\n  exact of_checked (List.all_eq_true.mp ok es h) path")
+    return "\n".join([*lines, "end Cleanup", ""])
+
+
+def main():
+    before = snapshot()
+    build = FORMAL / ".cache/library-evidence" / f"cleanup-{time.time_ns()}"
+    (build / "LeanCrypto").mkdir(parents=True)
+    env = dict(os.environ, LEAN_PATH=str(build))
+    locked = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    if [p["version"] for p in locked if p["name"] == "zeroize"] != ["1.9.1"]:
+        raise ValueError("review the Zeroizing drop contract")
+    controls = cleanup_dsa.check(ROOT) + cleanup_buffers.check(ROOT)
+    rustc = subprocess.check_output(["rustc", RUST, "-vV"], text=True)
+    graphs = {}
+    for crate, features in FEATURES.items():
+        mir = build / (crate + ".mir")
+        args = ["--features", features] if features else []
+        subprocess.run(["cargo", RUST, "rustc", "--locked", "--lib", "-p", "lean-" + crate,
+                        *args, "--", "--emit=mir=" + str(mir)], cwd=ROOT, check=True)
+        graphs[crate] = cleanup_mir.extract(crate, mir.read_text(encoding="utf-8"))
+    cleanup_mir.reject_early_return((build / "ecdsa.mir").read_text(encoding="utf-8"))
+    controls.append("early-point-return")
+    source = build / "RustCleanup.lean"
+    source.write_text(generate(graphs), encoding="utf-8")
+    audit = FORMAL / "CleanupAudit.lean"
+    lean = ["lean", "-DwarningAsError=true"]
+    for root, name in ((FORMAL, "LeanCrypto/Audit"), (FORMAL, "Cleanup"), (build, "RustCleanup")):
+        path = root / (name + ".lean")
+        check_proof(path, path.read_bytes())
+        subprocess.run([*lean, "-R", root, "-o", build / (name + ".olean"), path],
+                       cwd=FORMAL, env=env, check=True)
+    check_proof(audit, audit.read_bytes())
+    result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
+    print(result.strip())
+    (build / "audit.log").write_text(result, encoding="utf-8")
+    audit_controls(audit.read_text(encoding="utf-8"), "Cleanup", build, FORMAL, env)
+
+    # Keep all surrounding annotations and the pop, but delete one wipe.
+    bad = build / "NoWipe.lean"
+    code = source.read_text(encoding="utf-8")
+    start = code.index(".wipe ")
+    bad.write_text(code[:start] + code[code.index(", ", start) + 2:], encoding="utf-8")
+    reject(bad, "is false", build / "NoWipe.log", FORMAL, env)
+    changed, count = re.subn(r"\.retire (\d+)", r".retire \1, .access \1", code, count=1)
+    if not count:
+        raise ValueError("no manual buffer retirement")
+    late = build / "LateAccess.lean"
+    late.write_text(changed, encoding="utf-8")
+    reject(late, "is false", build / "LateAccess.log", FORMAL, env)
+    controls.append("access-after-wipe")
+    if before != snapshot():
+        raise ValueError("cleanup inputs changed during check")
+    evidence = dict(rustc=rustc, lean=subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True),
+                    features=FEATURES, inputs=before, projection=graphs,
+                    rejected=controls + ["missing-wipe", "missing-theorem", "unexpected-assumption"])
+    (build / "evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+    print(build)
+
+
+if __name__ == "__main__":
+    main()
