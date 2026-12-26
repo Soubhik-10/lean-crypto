@@ -1,0 +1,63 @@
+# [keccak]
+# check_keccak_stream.py lowers the scalar round and matches the byte wrappers.
+# hash_with is covered with scalar::permute for arbitrary input lengths.
+keccak/src/scalar.rs permute KeccakStream.permute_eq
+keccak/src/lib.rs hash_with KeccakStream.scalar
+keccak/src/lib.rs keccak256 KeccakStream.scalar
+# The asm feature assumes sha3_absorb satisfies AssemblyContract.
+keccak/src/asm.rs hash KeccakStream.asm_eq
+keccak/src/lib.rs keccak256_asm KeccakStream.asm_eq
+
+# [fast]
+# check_fast_keccak.py checks x86-64 SSE2 batches with N < 136.
+# The shared kernel assumes lane-wise intrinsics and 32-byte unaligned transfers.
+sphincs/src/hash/avx512.rs hash FastKeccak.kernel_bytes
+# Dispatch assumes valid target features and a sound CPU and OS probe.
+keccak/src/lib.rs batch_uses_avx512 FastKeccak.feature_guard
+keccak/src/lib.rs keccak256_batch FastKeccak.call_contracts
+keccak/src/lib.rs keccak256_batch_portable FastKeccak.fallback_correct
+keccak/src/batch.rs hash FastKeccak.portable_correct
+# The checker matches the shared round operands and tables to the fused round.
+# Componentwise shifts and the portable permutation loop are trusted. Neither
+# rotate nor permute has a separately translated body in this audit.
+keccak-lanes/src/lib.rs round FastKeccak.fused
+# With fast-keccak, the 20-byte signing helper prefers portable lanes on native
+# AVX2 + AVX-512F + AVX-512VL builds. The detector itself is assumed sound.
+sphincs/src/hash/dispatch.rs wide_batches FastKeccak.feature_guard
+sphincs/src/hash/dispatch.rs uses_avx512 FastKeccak.feature_guard
+sphincs/src/hash/fast_batch.rs hash FastKeccak.call_contracts
+# fallback_tables checks chi index order and the rho/pi source list only.
+# The recurrence lemmas do not extract the fallback table generators.
+sphincs/src/hash/batch.rs chi FastKeccak.fallback_tables
+sphincs/src/hash/batch.rs round_once FastKeccak.fallback_tables
+# Only the checked three-word truncation to a 20-byte node.
+sphincs/src/hash/batch.rs hash FastKeccak.portable_node
+
+# [shake]
+# check_shake.py checks Rust 1.97.1 x86-64 release MIR for SHAKE128 and SHAKE256.
+# The stream assumes the loop summaries and permutation. The scalar permutation
+# has table and lane-order checks only. Drop and formatting have no witness here.
+shake/src/lib.rs default SharedShake.stream
+shake/src/lib.rs update SharedShake.absorb_eq
+shake/src/lib.rs finalize_xof SharedShake.finalize_eq
+shake/src/lib.rs read SharedShake.read_eq
+shake/src/scalar.rs permute SharedShake.lane_order
+# Scalar shared-shake consumers. Only input order and refills are covered for ML.
+# The x86-64 checker exposes uniform via cfg(test). SSE2 dispatch is outside scope.
+ml-dsa/src/native/polynomial.rs uniform SharedShake.ml_refills
+ml-dsa/src/native/polynomial.rs seeded_xof SharedShake.ml_refills
+ml-dsa/src/native/polynomial.rs sample_eta SharedShake.ml_refills
+# Hashes::new is the second new. start and finish are inlined in node and parent.
+# The contracts assume digest trait semantics and omit SIMD short hashes.
+slh-dsa/src/algorithm/hash.rs new#2 SharedShake.slh_node
+slh-dsa/src/algorithm/hash.rs start SharedShake.slh_node
+slh-dsa/src/algorithm/hash.rs finish SharedShake.slh_node
+slh-dsa/src/algorithm/hash.rs node SharedShake.slh_node
+slh-dsa/src/algorithm/hash.rs parent SharedShake.slh_parent
+# Only the 160-v1 key-expansion prefix and the inlined 20- and 32-byte reads
+# from one reader are covered here. Other domains and read sizes are outside scope.
+sphincs/src/hash.rs new SharedShake.v160_prefix
+sphincs/src/hash.rs set_domain SharedShake.v160_prefix
+sphincs/src/hash.rs secrets SharedShake.v160_secrets
+sphincs/src/hash.rs take SharedShake.v160_secrets
+sphincs/src/signing.rs expand_key SharedShake.v160_secrets
