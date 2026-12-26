@@ -43,7 +43,7 @@ pub trait SlhDsaParams: sealed::Algorithm + Clone + fmt::Debug {
     type SigLen: ArraySize;
 }
 
-/// An SLH-DSA signing key. Import only trusted, intact secret key encodings.
+/// An SLH-DSA signing key. Use [`Self::from_bytes_checked`] to check the embedded root.
 pub struct SigningKey<P: SlhDsaParams>(Array<u8, P::SkLen>);
 
 impl<P: SlhDsaParams> fmt::Debug for SigningKey<P> {
@@ -76,6 +76,22 @@ impl<P: SlhDsaParams> SigningKey<P> {
         rng.fill_bytes(pk_seed);
         P::public_root(seed, pk_seed, root);
         key
+    }
+
+    /// Import a raw key and recompute the public root for this parameter set.
+    ///
+    /// This builds the top XMSS tree once without retaining a cache. The root
+    /// does not depend on `SK.prf`, so callers must still authenticate the key.
+    pub fn from_bytes_checked(bytes: &[u8]) -> Result<Self, Error> {
+        let key = Self::try_from(bytes)?;
+        let n = P::N::USIZE;
+        let (pk_seed, root) = key.0[2 * n..].split_at(n);
+        let mut computed = Array::<u8, P::N>::default();
+        P::public_root(&key.0[..n], pk_seed, &mut computed);
+        if computed.as_slice() != root {
+            return Err(Error::new());
+        }
+        Ok(key)
     }
 
     /// Export the raw secret key. Protect this copy and erase it after use.

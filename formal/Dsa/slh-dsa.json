@@ -8,6 +8,6 @@
   "src/algorithm/wots_experiment.rs": "f9029629bc2ee3ae1d3459e0b31c7ed445bf3654fbf40151ae871a497f13106f",
   "src/algorithm/fors.rs": "724eca4c86b2158eafd9c80dff1694f381f188497433555d84d478f9d8f010b2",
   "src/algorithm.rs": "d56963a7325c7c56e6b8580679ca07efd20486c722283c548b0c65092edb4963",
-  "src/lib.rs": "a1f88fe362b6d3f083b49aadf3222ca76755132d7b041cbdf3655f79503f6ca9",
+  "src/lib.rs": "b46722e13a7ec87cab999f58509bbf3a4fad94e0f69381f3c37fca79ef479ab4",
   "src/params.rs": "f0cdd1bd8684fcb60420063397c1136640342c55e5df706fb025d7515d047bfe"
 }

@@ -28,7 +28,7 @@ private def audit (variants : List String) : CoreM Unit := do
       required := `Dsa.Native.SlhDsaShake256f.all_tree_bits :: required
     required := required ++ [
       `Dsa.Native.SlhWrapper.domains, `Dsa.Native.SlhWrapper.key_generation,
-      `Dsa.Native.SlhWrapper.raw_keys, `Dsa.Native.SlhWrapper.framing,
+      `Dsa.Native.SlhWrapper.raw_keys, `Dsa.Native.SlhWrapper.checked_import, `Dsa.Native.SlhWrapper.framing,
       `Dsa.Native.SlhWrapper.deterministic, `Dsa.Native.SlhWrapper.randomized,
       `Dsa.Native.SlhWrapper.before_draw, `Dsa.Native.SlhWrapper.draw_failure,
       `Dsa.Native.SlhWrapper.verification, `Dsa.Native.SlhWrapper.refines, `Dsa.Native.SlhWrapper.outcomes,
