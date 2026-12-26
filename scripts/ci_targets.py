@@ -23,6 +23,7 @@ WORKFLOWS = {
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 FORMAL_ONLY = {
+    "scripts/check_fast_keccak.py",
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
     ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
