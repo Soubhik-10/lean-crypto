@@ -18,9 +18,15 @@ signature=$(sed -n '2p' "$fixture")
 message=$(awk 'BEGIN { for (i=0; i<36; i++) printf "%02x", (7*i+3)%256 }')
 printf '%s%s%s' "$key" "$message" "$signature" | xxd -r -p > "$out/verify_wire/seed-valid"
 printf '%s%s%s00' "$key" "$message" "$signature" | xxd -r -p > "$out/verify_wire/seed-extended"
-for length in 0 17 18 5561 5562 7005 7006 8449 8450 9929; do
-    { printf '%s%s' "$key" "$message"; printf '%s' "$signature" | cut -c "1-$((length*2+1))" | head -c "$((length*2))"; } |
-        xxd -r -p > "$out/verify_wire/seed-truncated-$length"
+# Match the signature boundaries in testing/src/cases.rs.
+for length in 0 17 18 3185 3186 3927 3928 4669 4670 5645; do
+    size=$((72 + length))
+    file="$out/verify_wire/seed-truncated-$length"
+    head -c "$size" "$out/verify_wire/seed-valid" > "$file"
+    if [ "$(wc -c < "$file")" -ne "$size" ]; then
+        echo "Expected $size bytes in $file" >&2
+        exit 1
+    fi
 done
 index=0
 while read -r name fields; do

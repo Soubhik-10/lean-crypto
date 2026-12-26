@@ -27,7 +27,7 @@ pub fn generated_case(master_seed: [u8; 32], index: u64) -> Case {
     rng.set_stream(index);
     let mut case = Case {
         secret_seed: [0; 32],
-        message: vec![0; 36],
+        message: vec![0; lean_sphincs::MESSAGE_BYTES],
     };
     rng.fill_bytes(&mut case.secret_seed);
     rng.fill_bytes(&mut case.message);
