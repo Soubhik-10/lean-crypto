@@ -18,6 +18,13 @@ private def required (variants : List String) : List Name := Id.run do
       `Dsa.Ml.Wrapper.owned_refines, `Dsa.Ml.Wrapper.verify_rejects, `Dsa.Ml.Wrapper.verify_refines,
       `Dsa.Ml.Wrapper.generated_roundtrip, `Dsa.Ml.Wrapper.response_fits,
       `Dsa.Ml.Wrapper.hint_widths, `Dsa.Ml.Wrapper.invalid_hints, `Dsa.Ml.Wrapper.invalid_norm,
+      `Dsa.Ml.Wrapper.Signing.high_encoding, `Dsa.Ml.Wrapper.Signing.nonce_exact,
+      `Dsa.Ml.Wrapper.Signing.weight_eq, `Dsa.Ml.Wrapper.Signing.canonical,
+      `Dsa.Ml.Wrapper.Signing.boundaries, `Dsa.Ml.Wrapper.Signing.accumulated,
+      `Dsa.Ml.Wrapper.Signing.tests, `Dsa.Ml.Wrapper.Signing.writer,
+      `Dsa.Ml.Wrapper.Signing.first, `Dsa.Ml.Wrapper.Signing.loop_eq, `Dsa.Ml.Wrapper.Signing.exhaustion,
+      `Dsa.Ml.Wrapper.Signing.last, `Dsa.Ml.Wrapper.Signing.last_profiles,
+      `Dsa.Ml.Wrapper.Signing.refinement, `Dsa.Ml.Wrapper.Signing.contract,
       `Dsa.Ml.prepared_import, `Dsa.Ml.import_exact, `Dsa.Ml.key_wrong_length,
       `Dsa.Ml.malformed, `Dsa.Ml.decode_failure, `Dsa.Ml.wrong_length, `Dsa.Ml.context_limit,
       `Dsa.Ml.sign_failure, `Dsa.Ml.rng_failure, `Dsa.Ml.randomized_failure,
@@ -47,7 +54,7 @@ private def audit (variants : List String) : CoreM Unit := do
 def main (variants : List String) : IO Unit := do
   if variants.isEmpty then throw (IO.userError "no DSA variants")
   initSearchPath (← findSysroot)
-  let wrapper := if variants.any (·.startsWith "Ml") then [`Dsa.MlWrapper] else []
+  let wrapper := if variants.any (·.startsWith "Ml") then [`Dsa.MlSigning] else []
   let modules := `LeanCrypto.Audit :: wrapper ++ variants.map (Name.str `Dsa)
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Audit.lean", fileMap := default } { env }

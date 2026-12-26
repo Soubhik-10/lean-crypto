@@ -524,6 +524,90 @@ def native(mir):
         raise ValueError("Changed ML signing nonce iterator or exhaustion path")
 
 
+def signing_loop(mir):
+    """Project the normal signing path. Release MIR checks the full enclosing CFG separately."""
+    heading = "fn " + ALGORITHM + "sign"
+    sign = normal(mir, heading + r"\(_1: &Secret<K, L, PK>")
+    callbacks = [normal(mir, heading + rf"::\{{closure#{i}\}}\(") for i in range(1, 4)]
+
+    def require(code, *parts):
+        for part in parts:
+            if code.count(part) != 1:
+                raise ValueError("Changed ML signing operation: " + part)
+
+    # tr, message, context, len. Seed K || rnd || mu. Build A*y by columns.
+    require(sign, "_15 = &((*_3).2: [u8; 64]); _14 = message_hash(copy _15, copy _4, copy _5, copy _13)",
+            "_26 = &((*_27).0: [u8; 32]); _25 = copy _26", "_29 = copy _6 as &[u8]",
+            "_31 = &_14; _30 = copy _31", "_24 = [move _25, move _29, move _30]",
+            "_18 = xof(copy _19, move _22)", "_67 = copy ((_64 as Some).0: usize); _71 = &_16; "
+            "_72 = &_67; _73 = &(_2.3: i32);", "{ mask_seed: move _71, nonce: move _72, params: move _73 }",
+            "Poly::ntt(copy _98)", "_106 = &((*_3).0:", "_114 = &(*_112)[_88]",
+            "Poly::add_pointwise(copy _111, copy _114, copy _116)", "Poly::intt(copy _125)")
+    require(callbacks[0], "_7 = AddWithOverflow(copy _6, copy _2)", "_4 = move _5 as u16 (IntToInt)",
+            "_0 = Poly::sample_mask(copy _3, move _4, move _8)")
+
+    # mu || packed high parts, then c*s1, c*s2 and c*t0 with inverse transforms.
+    require(sign, "_131 = &_14; _130 = copy _131", "Update>::update(move _129, move _130)",
+            "(copy _134, copy _54, move _153)", "_156 = &(*_134)", "Update>::update(move _155, move _156)",
+            "_163 = copy (_2.5: usize)", "XofReader>::read(move _165, copy _159)",
+            "_170 = &(*_159); _171 = copy (_2.1: usize); _169 = Poly::challenge(move _170, move _171)",
+            "Poly::ntt(copy _173)", "_182 = &((*_183).1:", "_222 = &((*_223).2:", "_269 = &((*_270).3:",
+            "Poly::pointwise(copy _193, copy _190)", "Poly::intt(copy _196)", "Poly::add(copy _189, copy _199)",
+            "Poly::pointwise(copy _233, copy _230)", "Poly::intt(copy _236)", "Poly::sub(copy _229, copy _239)",
+            "Poly::pointwise(copy _281, copy _278)", "Poly::intt(copy _284)")
+    require(callbacks[1], "_4 = decompose::<GAMMA2>(move _5)", "_3 = copy (_4.0: i32)")
+
+    require(sign, "_175 = const 0_u32", "_211 = center(copy _207)", "_210 = core::num::<impl i32>::abs(move _211)",
+            "_213 = copy (_2.3: i32); _214 = copy (_2.2: i32); _215 = SubWithOverflow(copy _213, copy _214)",
+            "_212 = move (_215.0: i32); _209 = Ge(move _210, move _212)",
+            "_252 = decompose::<GAMMA2>(copy _247)", "_251 = copy (_252.1: i32); _250 = core::num::<impl i32>::abs(move _251)",
+            "_254 = copy (_2.2: i32); _255 = SubWithOverflow(const GAMMA2, copy _254)",
+            "_253 = move (_255.0: i32); _249 = Ge(move _250, move _253)",
+            "_309 = center(copy _305)", "_308 = core::num::<impl i32>::abs(move _309)",
+            "_307 = Ge(move _308, const GAMMA2)", "_317 = AddWithOverflow(copy _304, copy _305)",
+            "_318 = SubWithOverflow(copy _316, const native::polynomial::Q)", "_314 = canonical(move _315)",
+            "_311 = decompose::<GAMMA2>(copy _304)", "_310 = copy (_311.0: i32)",
+            "_313 = decompose::<GAMMA2>(move _314)", "_312 = copy (_313.0: i32); _320 = Ne(copy _310, copy _312)",
+            "_319 = <u8 as From<bool>>::from(move _320)", "(*_303) = move _319; _322 = copy (*_303)",
+            "_261 = const 0_usize", "_323 = AddWithOverflow(copy _261, copy _321)",
+            "_261 = move (_323.0: usize)", "_327 = copy _261; _328 = copy (_2.4: usize); _326 = Gt(move _327, move _328)",
+            "_257 = copy _175; _256 = Ne(move _257, const 0_u32); switchInt(move _256) -> [0: bb139, otherwise: bb212]",
+            "_325 = copy _175; _324 = Ne(move _325, const 0_u32); switchInt(move _324) -> [0: bb178, otherwise: bb211]",
+            "switchInt(move _326) -> [0: bb179, otherwise: bb211]", "drop(_68) -> [return: bb28]")
+    for flag in (208, 248, 306):
+        require(sign, f"_{flag} = <u32 as From<bool>>::from(move _{flag + 1})",
+                f"_175 = BitOr(copy _175, move _{flag})")
+
+    # Only the three splits and tuple projections may mention the output on
+    # a path avoiding the success edge of the weight check.
+    aliases = {7}
+    for pair, parent, left, right in [(34, 7, 32, 33), (47, 33, 45, 46), (52, 46, 50, 51)]:
+        aliases.update((pair, left, right))
+        for part in (f"_{pair} = slice::<impl [u8]>::split_at_mut(copy _{parent},",
+                     f"_{left} = move (_{pair}.0: &mut [u8]);", f"_{right} = move (_{pair}.1: &mut [u8]);"):
+            require(sign, part)
+            sign = sign.replace(part, "")
+    blocks = {int(i): text for i, text in re.findall(r"bb(\d+): \{ (.*?) \}(?= bb\d+: \{|$)", sign)}
+    todo, visited = [0], set()
+    while todo:
+        i = todo.pop()
+        if i in visited:
+            continue
+        visited.add(i)
+        block = blocks[i]
+        todo.extend(j for j in map(int, re.findall(r"\bbb(\d+)\b", block)) if (i, j) != (178, 179))
+        if aliases.intersection(map(int, re.findall(r"\b_(\d+)\b", block))):
+            raise ValueError("ML signing can touch output before acceptance")
+
+    require(sign, "chunks_exact_mut(copy _45, copy _41)", "(copy _341, copy _36, move _343)",
+            "copy_from_slice(copy _32, move _346)", "_346 = &(*_159)", "_347 = const 0_usize",
+            "_371 = Ne(move _372, const 0_u8)", "(*_50)[_373] = copy _369 as u8 (IntToInt)",
+            "_377 = AddWithOverflow(copy _347, const 1_usize)", "_378 = copy _347; (*_360) = move _378 as u8",
+            "fill(copy _380, const 0_u8)", "_0 = Result::<(), signature::Error>::Ok(const ())")
+    require(callbacks[2], "_5 = center(move _6)", "_8 = SubWithOverflow(copy _4, copy _5)",
+            "_0 = move _3 as u32 (IntToInt)")
+
+
 def packing(mir):
     """Match every normal block of both width switches and their u128 group loops."""
     widths = [4, 6, 10, 18, 20]
@@ -620,6 +704,7 @@ def bindings(mir, src):
     keys(mir)
     signing(mir)
     native(mir)
+    signing_loop(mir)
     expansion(mir)
     return """module
 public import Dsa.Ml
@@ -718,6 +803,24 @@ def attempts (ell : Nat) := (65535 + 1 - ell) / ell + 1
 def preimage (tr : Field 64) (msg ctx : Bytes) (len : UInt8) :=
   tr.toList ++ [0, len] ++ ctx ++ msg
 
+def maskInput (key random : Field 32) (mu : Field 64) := key.toList ++ random.toList ++ mu.toList
+
+def rejectNorm (x bound : Nat) := decide (x ≥ bound)
+def rejectWeight (x bound : Nat) := decide (x > bound)
+
+def accumulate (bad : Bool) (xs : List Int) (limit : Nat) :=
+  xs.foldl (fun flag x => flag || rejectNorm x.natAbs limit) bad
+
+def rejectTrial (q : MlParams) (z low delta : List Int) (weight : Nat) :=
+  let invalid := accumulate false z (2^q.gammaBits - q.beta)
+  let invalid := accumulate invalid low (q.gamma2 - q.beta)
+  if invalid then true else accumulate invalid delta q.gamma2 || rejectWeight weight q.omega
+
+def signLoop (reject : Nat → Bool) (emit : Nat → Bytes) (out : Bytes) :
+    List Nat → Except Unit Unit × Bytes
+  | [] => (.error (), out)
+  | i :: rest => if reject i then signLoop reject emit out rest else (.ok (), emit i)
+
 variable {pk sig : Nat} (p : Params pk sig)
 abbrev Public := Field pk × p.Key
 abbrev Prepared := p.Secret × Public p
@@ -787,6 +890,14 @@ def checked_wrapper(mir, src):
         (native, "_0 = Lt(move _3, move _7)", "_0 = Le(move _3, move _7)"),
         (native, "_88 = Ge(move _89, move _90)", "_88 = Gt(move _89, move _90)"),
         (native, "step_by(move _57, const L)", "step_by(move _57, const 1_usize)"),
+        (signing_loop, "_209 = Ge(move _210, move _212)", "_209 = Gt(move _210, move _212)"),
+        (signing_loop, "_249 = Ge(move _250, move _253)", "_249 = Gt(move _250, move _253)"),
+        (signing_loop, "_307 = Ge(move _308, const GAMMA2)", "_307 = Gt(move _308, const GAMMA2)"),
+        (signing_loop, "_326 = Gt(move _327, move _328)", "_326 = Ge(move _327, move _328)"),
+        (signing_loop, "_175 = const 0_u32;", "(*_32)[0 of 1] = const 0_u8; _175 = const 0_u32;"),
+        (signing_loop, "_24 = [move _25, move _29, move _30]", "_24 = [move _25, move _30, move _29]"),
+        (signing_loop, "Poly::sample_mask(copy _3, move _4,", "Poly::sample_mask(copy _3, const 0_u16,"),
+        (signing_loop, "(*_360) = move _378 as u8", "(*_360) = const 0_u8"),
     ):
         if before not in mir:
             raise ValueError("Missing ML negative control: " + before)

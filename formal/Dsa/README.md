@@ -63,8 +63,10 @@ iterator, dereference and random-fill operations. The [grouped codec
 proofs](MlPacking.lean) connect the native word operations to fixed-width
 digits. `prepared_public` proves reimport consistency for canonical public
 rows. The family round trip still requires agreement with the abstract
-expansion and backend. `SignContract` supplies the backend
-result and unchanged output on signing failure. `VerifyContract` relates
+expansion and backend. [The signing loop](MlSigning.lean) derives
+`SignContract` for an encoded-signature backend that selects the first
+admissible candidate. It covers both randomizer modes, canonical output
+and unchanged bytes on exhaustion. `VerifyContract` relates
 the abstract decoder to the signature specification and supplies the remaining
 verification result. Lean proves that the native guards implement the
 specification for exact-width signatures. See [the per-variant native scope](Native/ML-DSA.md).

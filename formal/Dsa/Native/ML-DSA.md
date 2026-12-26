@@ -51,12 +51,35 @@ checks with ordered, zero-padded hint rows and pointwise bounds on the
 mathematical response digits. This claim is independent of the digest and
 final comparison.
 
-The attempt bound counts complete nonce vectors, without proving the retry
-decisions. MIR mutations exercise group sizes, byte order, mask and
-callback operations, key fields, argument order, guard conditions,
-randomizer, RNG failure and nonce stride independently of pins.
+## Signing loop
 
-Sampling, full polynomial multiplication and NTT equivalence, SHAKE, the
-signing body and the verification tail remain trusted for both variants.
-The generated-key round trip is conditional on backend correctness. No
-runtime vector or timing result is inferred from these proofs.
+[The signing model](../MlSigning.lean) uses the prepared public-key digest,
+framed message and 32-byte randomizer to derive the mask seed. Each attempt
+uses `i * L + j` for column `j`. The last complete vectors end at nonce 65,535
+and 65,534 respectively. The model accumulates the matrix product in column
+order, packs the high parts, hashes them after the message representative
+and uses the sampled challenge to compute the response, low parts and hints.
+
+The trusted dev MIR matcher checks the relevant operations, closure calls,
+comparisons, retry edges and output uses. It follows normal edges from entry
+with the final acceptance edge removed. Only the output splits and their
+projections may access the caller buffer on these paths. The release MIR
+trace proof still checks all normal paths through a returned error. Mutation
+controls independently change each rejection comparison, an early write,
+mask input order, the sampling nonce and a cumulative hint count.
+
+`tests` proves that the accumulated flags reject each norm at or above its
+bound and allow a weight equal to the capacity. `first`, `last` and
+`exhaustion` relate the loop to the least admissible index, including the
+final attempt and the unchanged caller buffer on failure. `writer` proves
+the response packing, total length and canonical hint parsing. `contract`
+derives `SignContract` for both modes with a backend defined by that
+independent search and mathematical digit encoding.
+
+The proof assumes deterministic SHAKE, sampling and polynomial operations,
+including NTT arithmetic, centering, decomposition with width-bounded high
+parts, and the absence of signed overflow for canonical inputs. It assumes
+the prepared key supplies the corresponding matrix and public-key digest.
+The byte codec here models signing output only. Verification, equivalence
+to a separate backend and the generated-key round trip retain their own
+hypotheses. No timing or machine-code claim follows.
