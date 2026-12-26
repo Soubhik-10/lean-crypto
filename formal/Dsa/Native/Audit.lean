@@ -29,7 +29,13 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlSampling.address, `Dsa.Native.MlSampling.matrix,
       `Dsa.Native.MlSampling.sampling44, `Dsa.Native.MlSampling.sampling65,
       `Dsa.Native.MlHints.increasing_iff, `Dsa.Native.MlHints.parse_iff,
-      `Dsa.Native.MlHints.canonical_payload]
+      `Dsa.Native.MlHints.canonical_payload,
+      `Dsa.Native.MlVerdict.decompose, `Dsa.Native.MlVerdict.correction, `Dsa.Native.MlVerdict.hint,
+      `Dsa.Native.MlVerdict.packed, `Dsa.Native.MlVerdict.product_eq, `Dsa.Native.MlVerdict.row_product,
+      `Dsa.Native.MlVerdict.reconstruction, `Dsa.Native.MlVerdict.compared, `Dsa.Native.MlVerdict.contract,
+      `Dsa.Native.MlVerdict.verdict, `Dsa.Native.MlVerdict.verdict44, `Dsa.Native.MlVerdict.verdict65,
+      `Dsa.Native.MlVerdict.stable, `Dsa.Native.MlVerdict.corrected_high, `Dsa.Native.MlVerdict.linearity,
+      `Dsa.Native.MlVerdict.recovery, `Dsa.Native.MlVerdict.roundtrip]
   if variants.any (·.startsWith "Slh") then
     for v in variants.filter (·.startsWith "Slh") do
       required := Name.str (Name.str `Dsa.Native v) "verifier" :: required
@@ -83,7 +89,8 @@ private def audit (variants : List String) : CoreM Unit := do
 
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
+  let verifier := if variants.any (·.startsWith "Ml") then [`Dsa.Native.MlVerdict] else []
+  let modules := `LeanCrypto.Audit :: verifier ++ variants.map (Name.str `Dsa.Native)
   let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlSampling :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }
