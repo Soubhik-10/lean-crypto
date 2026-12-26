@@ -1,0 +1,25 @@
+arch,features,backend,operation,min_us,median_us,max_us
+arm64,v160,scalar,key generation,326297,326384,326937
+arm64,v160,scalar,one-shot signing,369584,371699,372686
+arm64,v160,scalar,cached signing,42385,44185,45491
+arm64,v160,scalar,verification,473,473,473
+arm64,v160+asm-keccak,scalar,key generation,466013,466060,466191
+arm64,v160+asm-keccak,scalar,one-shot signing,525748,528290,529978
+arm64,v160+asm-keccak,scalar,cached signing,59671,62173,64014
+arm64,v160+asm-keccak,scalar,verification,683,683,683
+x86_64,v160,SSE2,key generation,128654,128811,129228
+x86_64,v160,SSE2,one-shot signing,145552,146406,148603
+x86_64,v160,SSE2,cached signing,17340,18013,18484
+x86_64,v160,SSE2,verification,199,200,201
+x86_64,v160+fast-keccak,AVX-512VL,key generation,43283,43345,43955
+x86_64,v160+fast-keccak,AVX-512VL,one-shot signing,50539,50799,51067
+x86_64,v160+fast-keccak,AVX-512VL,cached signing,7304,7575,7810
+x86_64,v160+fast-keccak,AVX-512VL,verification,85,87,88
+x86_64,v160+asm-keccak,SSE2,key generation,128149,128193,128531
+x86_64,v160+asm-keccak,SSE2,one-shot signing,144854,145696,147477
+x86_64,v160+asm-keccak,SSE2,cached signing,17196,17870,18370
+x86_64,v160+asm-keccak,SSE2,verification,192,193,193
+x86_64,v160+asm-keccak+fast-keccak,AVX-512VL,key generation,42556,42639,42739
+x86_64,v160+asm-keccak+fast-keccak,AVX-512VL,one-shot signing,49549,49821,50150
+x86_64,v160+asm-keccak+fast-keccak,AVX-512VL,cached signing,7062,7372,7568
+x86_64,v160+asm-keccak+fast-keccak,AVX-512VL,verification,78,79,81

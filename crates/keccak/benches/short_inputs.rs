@@ -16,6 +16,9 @@ fn time<T: PartialEq + Debug>(
     mut hash: impl FnMut() -> T,
 ) {
     assert_eq!(hash(), expected, "{name} for {bytes}-byte input");
+    if std::env::var_os("KECCAK_STACK_ONLY").is_some() {
+        return;
+    }
     let mut samples = [0u128; 7];
     for sample in &mut samples {
         let start = Instant::now();
@@ -72,6 +75,8 @@ fn check<const N: usize>() {
 }
 
 fn main() {
+    #[cfg(feature = "asm")]
+    println!("Assembly implementation: {}", sha3_asm::IMPL);
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     {
         let simd = if cfg!(target_feature = "avx2") {
@@ -94,7 +99,7 @@ fn main() {
     check::<82>();
     check::<112>();
     check::<120>();
-    println!("Other short inputs");
+    println!("Additional inputs including 144-bit workloads");
     check::<58>();
     check::<76>();
     check::<128>();

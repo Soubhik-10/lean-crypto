@@ -12,6 +12,7 @@ use std::{hint::black_box, time::Instant};
 mod dispatch;
 
 fn main() {
+    let stack_only = std::env::var_os("KECCAK_STACK_ONLY").is_some();
     let backend = if !cfg!(all(target_arch = "x86_64", target_feature = "sse2")) {
         "scalar"
     } else if cfg!(target_feature = "avx2") {
@@ -59,6 +60,10 @@ fn main() {
         assert_eq!(cached.unwrap(), signature);
 
         let start = Instant::now();
+        if stack_only {
+            // The fixture check already called verification. Skip repeated timing.
+            return;
+        }
         for _ in 0..100 {
             black_box(v160::verify(
                 black_box(&key),

@@ -11,11 +11,28 @@ AVX2, AVX-512F and AVX-512VL support, 160-v1 uses the accelerated kernel. Other
 hosts use the existing SIMD fallback. The 144-bit profile retains its existing
 backend. Scalar and direct assembly candidates remain here for comparison.
 
+See the [hosted Linux results](benchmarks/linux.md) for the ARM64 assembly
+regression, x86-64 dispatch comparison and process-stack measurements.
+
 Run the primitive comparison with the following command.
 
 ```sh
 cargo bench -p lean-keccak --bench short_inputs --features asm
 ```
+
+For the complete Linux comparison run `bash crates/keccak/benchmarks/compare.sh`
+with Rust 1.97.1, jq, binutils and Valgrind. The [comparison job](../../.github/workflows/keccak-comparison.yml)
+runs this script on x86-64 and ARM64 on manual dispatch or changes to the
+comparison driver itself. It uses the portable target settings on each host.
+ARM64 has no x86 batch or `fast-keccak` dispatch. The single-message assembly
+comparison uses the implementation reported by `sha3-asm`.
+
+Run the timing binaries directly first. Executable sizes include the benchmark
+driver and the linked runtime. The second pass uses Massif with stack tracking
+and heap tracking disabled. It exercises one set of fixtures without collecting
+timings. Peaks include the harness, process startup and library calls. They are
+observations under instrumentation, not production bounds. Check the reported
+backend for each pass because Valgrind can expose different CPU features.
 
 The `x1` rows measure single-message latency. The `x4` rows report time per
 message across four distinct inputs, including two pairs on SSE2. Compare
@@ -47,8 +64,8 @@ CPU affinity was unrestricted. Both portable builds enabled `asm-keccak`.
 | Verification | 309 µs | 127 µs | 2.43× |
 
 The [raw results](benchmarks/portable.csv) include the minimum and maximum.
-These measurements apply to this host and build. ARM64 performance was not
-measured. The tested scalar, direct assembly and eight-lane candidates did not
+These measurements apply to this host and build. This historical run
+covered x86-64 only. The scalar, direct assembly and eight-lane candidates did not
 improve on the strongest existing paths, so they were not selected for 160-v1.
 
 Tests compare known answers, every input length through 4,096 bytes, independent
