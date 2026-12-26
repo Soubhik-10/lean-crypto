@@ -75,6 +75,8 @@ its first sixteen words and satisfies the recurrence at every later index.
 Each round reads an in-bounds word and constant. Feed-forward adds the final
 working words modulo 2^64. Use `digest compressBlock` for either variant.
 The streaming proof holds for any supplied compression function.
+The [native SHA-2 check](../NativeSha2/README.md) connects the opt-in ECDSA
+backend to this reference for P-384 and P-521.
 
 The P-384 and P-521 input lemma covers the digest or an exact-width prehash
 before scalar reduction. Both fit without truncation or shifting. Rust correspondence,
