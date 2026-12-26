@@ -17,12 +17,18 @@ private def audit : CoreM Unit := do
     `Ecdsa.mont_product, `Ecdsa.mont_table, `Ecdsa.mont_squares, `Ecdsa.mont_power,
     `Ecdsa.mont_inverse, `Ecdsa.P384.inverse, `Ecdsa.P384.montgomery,
     `Ecdsa.P384.widths, `Ecdsa.P384.parameters, `Ecdsa.P384.source,
-    `Ecdsa.P384.inputs, `Ecdsa.P384.digest, `Ecdsa.P384.projective]
+    `Ecdsa.P384.inputs, `Ecdsa.P384.digest, `Ecdsa.P384.projective,
+    `Ecdsa.Window.step, `Ecdsa.Window.run_correct, `Ecdsa.Window.mul_add_public,
+    `Ecdsa.P521.public_multiplication, `Ecdsa.P521.widths, `Ecdsa.P521.parameters, `Ecdsa.P521.source, `Ecdsa.P521.inputs,
+    `Ecdsa.P521.digest, `Ecdsa.P521.projective, `Ecdsa.P521.montgomery, `Ecdsa.P521.high_bits,
+    `Ecdsa.P521.mask, `Ecdsa.P521.fold, `Ecdsa.P521.product, `Ecdsa.P521.square_field,
+    `Ecdsa.P521.split_product, `Ecdsa.P521.inverse, `Ecdsa.P521.repeated_square,
+    `Ecdsa.P521.sqrt_candidate, `Ecdsa.P521.sqrt_exponent, `Ecdsa.P521.parity]
   let count ← LeanCrypto.audit [`Ecdsa] required
   IO.println s!"{required.length} ECDSA theorems required, {count} declarations audited"
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.P384, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.P384, `Ecdsa.P521, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }
