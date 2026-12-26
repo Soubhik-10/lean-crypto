@@ -149,7 +149,7 @@ class SelectionTests(unittest.TestCase):
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
                  ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
                  "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/contracts.txt",
-                 "scripts/check_shake.py")
+                 "scripts/check_shake.py", "scripts/check_keccak_stream.py")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
         self.assertEqual(self.plan(*paths, "scripts/seed_fuzz.sh").gates, {"security"})

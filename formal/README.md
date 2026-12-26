@@ -7,6 +7,7 @@
 | [Dsa](Dsa/README.md) | ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f models, compiler-derived signing-trait delegation and [native contracts](Dsa/Native/README.md) |
 | [Ecdsa](Ecdsa/README.md) and [Facade](Facade/Contracts.lean) | P-384 and P-521 arithmetic and wrapper contracts, dispatch and RNG forwarding |
 | [NativeSha2](NativeSha2/README.md), [SharedShake](LeanCrypto/README.md#shake-streams) and [FastKeccak](FastKeccak/README.md) | Separate checks for SHA-384/512, SHAKE streams and four-lane Keccak |
+| [KeccakStream](KeccakStream/README.md) | Arbitrary-length Keccak-256 and the assembly wrapper under a complete-block contract |
 | [V160](V160/README.md) | Translated scalar key generation, signing and verification, plus models of parallel signing and x86 search |
 | [Runtime](Runtime/README.md) | Explicit standard-library interface models used by source proofs |
 | [Verifier](Verifier) | Separately pinned aggregate VM proof audit |
