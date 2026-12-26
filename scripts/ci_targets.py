@@ -39,6 +39,8 @@ FORMAL_ONLY = {
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
     "scripts/check_shake.py",
+    "scripts/check_cleanup.py", "scripts/cleanup_mir.py",
+    "scripts/cleanup_dsa.py", "scripts/cleanup_buffers.py",
 }
 SCRIPTS = {
     "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},
