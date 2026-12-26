@@ -28,6 +28,17 @@ private def audit : CoreM Unit := do
     `Ecdsa.mont_buffer, `Ecdsa.mont_strip, `Ecdsa.mont_to, `Ecdsa.mont_from,
     `Ecdsa.mont_product, `Ecdsa.mont_table, `Ecdsa.mont_squares, `Ecdsa.mont_power,
     `Ecdsa.mont_inverse, `Ecdsa.P384.inverse, `Ecdsa.P384.montgomery,
+    `Ecdsa.Indexed.indices, `Ecdsa.Indexed.pair_bounds, `Ecdsa.Indexed.add_words,
+    `Ecdsa.Indexed.borrow_words, `Ecdsa.Indexed.sub_words,
+    `Ecdsa.Indexed.write_fits, `Ecdsa.Indexed.write_carry, `Ecdsa.Indexed.scan_eq,
+    `Ecdsa.Indexed.scan_bounds, `Ecdsa.Indexed.row_eq, `Ecdsa.Indexed.partial_product,
+    `Ecdsa.Indexed.product, `Ecdsa.Indexed.cross_terms, `Ecdsa.Indexed.twice_eq,
+    `Ecdsa.Indexed.squares_eq, `Ecdsa.Indexed.square_buffer, `Ecdsa.Indexed.propagation,
+    `Ecdsa.Indexed.reduce_eq, `Ecdsa.Indexed.mul_eq, `Ecdsa.Indexed.square_eq,
+    `Ecdsa.Indexed.add_eq, `Ecdsa.Indexed.sub_eq, `Ecdsa.Indexed.shift_eq, `Ecdsa.Indexed.conversions,
+    `Ecdsa.Indexed.fermat, `Ecdsa.Indexed.window_eq, `Ecdsa.Indexed.digits_eq,
+    `Ecdsa.Indexed.schedule, `Ecdsa.Indexed.pow_eq, `Ecdsa.P384.moduli,
+    `Ecdsa.P384.arithmetic, `Ecdsa.P384.convert, `Ecdsa.P384.inversion_digits, `Ecdsa.P384.invert,
     `Ecdsa.P384.widths, `Ecdsa.P384.parameters, `Ecdsa.P384.source,
     `Ecdsa.P384.inputs, `Ecdsa.P384.digest, `Ecdsa.P384.projective,
     `Ecdsa.Window.step, `Ecdsa.Window.run_correct, `Ecdsa.Window.mul_add_public,
@@ -41,6 +52,6 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P521, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P384Arithmetic, `Ecdsa.P521, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }

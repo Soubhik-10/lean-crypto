@@ -10,6 +10,7 @@ import subprocess
 import time
 import tomllib
 
+from ecdsa_limbs import arithmetic_bindings
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 
 PINS = {
@@ -320,7 +321,7 @@ def translate(src):
     api, arith, point = (src[name + ".rs"] for name in ("api", "arithmetic", "point"))
     generator = nonce_bindings(api)
     routes = calls(api)
-    carry = one(r"take\(2 \* N \+ (\d+)\).skip\(i \+ N\)", arith)
+    carry = one(r"take\(2 \* N \+ (\d+)\)", arith)
     top = one(r"Choice::from\(\(product\[2 \* N\] \| \(borrow \^ (\d+)\)\)", arith)
     for source, operations in (
         (api, ["SigningKey::from_scalar(api::random_scalar(&CURVE, rng))",
@@ -342,6 +343,7 @@ def translate(src):
            f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
     out.append(generator)
+    out.append(arithmetic_bindings(arith, carry))
     # Check the complete public schedule, leaving the scalar order to Lean.
     schedule = one(r"fn mul_add_public\([^{]+\{(.*?)\n    \}", point)
     schedule = " ".join(re.sub(r"//[^\n]*", "", schedule).split())
@@ -401,9 +403,12 @@ def main():
     audit = FORMAL / "Ecdsa/Audit.lean"
     rust = folder / "Rust.lean"
     shared = [FORMAL / "Ecdsa/Montgomery.lean", FORMAL / "Ecdsa/Common.lean", FORMAL / "Ecdsa/Point.lean"]
-    shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean"])
+    shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean",
+                   FORMAL / "Ecdsa/Indexed.lean", FORMAL / "Ecdsa/Reduction.lean",
+                   FORMAL / "Ecdsa/Power.lean"])
     curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
               FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean"]
+    curves.append(FORMAL / "Ecdsa/P384Arithmetic.lean")
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
     sec1 = FORMAL / "Ecdsa/Sec1.lean"
@@ -430,6 +435,8 @@ def main():
         ("mask", "arithmetic.rs", "low.0[N - 1] &= 0x1ff", "low.0[N - 1] &= 0xff", "P521"),
         ("fold", "arithmetic.rs", "product[i + N] << 55", "product[i + N] << 54", "P521"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
+        ("destination", "arithmetic.rs", "skip(i + N)", "skip(i + N + 1)", None),
+        ("digit", "arithmetic.rs", "two[0] = 2;", "two[0] = 3;", "P384Arithmetic"),
         ("finish", "api.rs", "reader.finish()?;", "", None),
         ("parity", "point.rs", "canonical_y.bit(0) != parity {\n            canonical_y =",
          "canonical_y.bit(0) == parity {\n            canonical_y =", "Sec1"),
@@ -448,6 +455,8 @@ def main():
             try:
                 translate(changed)
             except ValueError as err:
+                if name == "destination" and str(err) != "unexpected arithmetic loop: reduce_product":
+                    raise
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
                 expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
@@ -481,7 +490,7 @@ def main():
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))
-                    for p in [Path(__file__), rust, *modules, *references, audit]},
+                    for p in [Path(__file__), ROOT / "scripts/ecdsa_limbs.py", rust, *modules, *references, audit]},
         "nonce_dependencies": NONCE_DEPS,
         "rejected": [name for name, *_ in controls] + ["missing theorem", "injected assumption"],
     }

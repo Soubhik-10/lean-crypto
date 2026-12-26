@@ -145,18 +145,4 @@ theorem mont_power (m inv limbs a k : Nat) (ds : List Nat)
     · next hd => simp [hd]
     · rfl
 
-/-- Inversion for a nonzero input assumes its Fermat identity. The public
-exponent is supplied as the high digit and the remaining high-to-low nibbles. -/
-theorem mont_inverse (m inv limbs a top : Nat) (digits : List Nat)
-    (hm : 1 < m) (h : (inv * m + 1) % 2^64 = 0)
-    (exponent : digits.foldl (fun z d => z*16+d) top = m-2)
-    (fermat : a^(m-1) % m = 1) :
-    montMul m inv limbs (montEncode m limbs a)
-      (digits.foldl (montWindow m inv limbs a) (montTable m inv limbs a top)) =
-        montEncode m limbs 1 := by
-  rw [mont_table _ _ _ _ _ hm h, mont_power _ _ _ _ _ _ hm h, exponent,
-    mont_product _ _ _ _ _ hm h, Nat.mul_comm a, ← Nat.pow_succ,
-    show (m-2).succ = m-1 by omega, montEncode, ← Nat.mod_mul_mod, fermat]
-  rfl
-
 end Ecdsa
