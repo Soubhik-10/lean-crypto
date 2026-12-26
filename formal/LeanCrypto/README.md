@@ -47,15 +47,24 @@ at a rate boundary. Instantiating the permutation with the pinned EthLib
 Keccak-f[1600] model uses the [independent-lane proof](../Batching/Keccak.lean).
 The fused model requires componentwise operations in the original lane order.
 
-The runner matches the optimized update, read and permutation loops against
-reviewed hashes of their complete basic blocks. It trusts their bytewise
-loop summaries, the scalar implementation of Keccak-f, the narrow Python
-MIR translation, compiler, dependencies and hardware. The kernel checks
-the translated parameters and contracts. The axiom audit permits only
-`propext`, `Classical.choice` and `Quot.sound`. Changing the rate or suffix
-in MIR must fail in Lean. Changing lane order or the reader offset must
-fail the loop check. The audit also rejects a missing theorem or an
-injected assumption.
+[Optimized](../SharedShake/Optimized.lean) checks the in-place scalar
+round on arbitrary words, including the scatter map and the tables from
+MIR. The 24-round proof uses the same reference schedule as the other
+Keccak kernels. For both rates the proof compares the aligned word and
+single-byte branches to the bytewise operations. Recomputing the split
+on the unconsumed suffix gives the same remaining length inside a block.
+Induction on the remaining bytes proves the complete state, cursor and
+output, including a cloned prefix, pending final block and split reads.
+
+The source recognizer checks the scalar loop bodies. The MIR checker
+matches the slice offsets, empty exits, increments, block size and
+alignment guards separately from the whole control-flow hashes.
+Shifting either aligned copy or advancing on an empty read fails even
+when those hashes are refreshed. Lean rejects changes to a rate, rotation
+or padding suffix. The audit permits only `propext`, `Classical.choice`
+and `Quot.sound` and rejects a missing theorem or injected assumption.
+The narrow translation to the word and byte operations, Rust slice and
+integer semantics, compiler, dependencies and hardware remain trusted.
 
 The runner also builds the three consumers with `shared-shake` enabled
 and checks the local Cargo dependencies. It accepts only the reviewed
