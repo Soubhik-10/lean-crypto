@@ -20,5 +20,5 @@ requiresModuleSystem = true
 
 [[lean_lib]]
 name = "Batching"
-roots = ["Batching.Keccak", "Batching.Constants"]
+roots = ["Batching.Keccak", "Batching.Constants", "Batching.Bytes"]
 moreLeanArgs = ["-DwarningAsError=true"]
