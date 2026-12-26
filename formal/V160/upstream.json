@@ -13,7 +13,7 @@
   },
   "model": {
     "repository": "leanEthereum/leanVM",
-    "revision": "9e2be15fa108cebd2b374f20e7e5955af6cacdbf",
+    "revision": "5693a0f899bf77f02e59c567e88c8ac22302555a",
     "files": {
       "Spec/Keccak.lean": "0f7e0acfcebef0fe94e147588ca8f1e2d0515a1fa3fc40371052d0cd8fad97cc",
       "Spec/Schemes/HashSignatures.lean": "bb4fa14d7e151377be445142be4b855d0317f3983c0fb2db342d8f38befaa30b",
@@ -22,7 +22,7 @@
     }
   },
   "rust": {
-    "revision": "d7822c1a1d799278a6312917889628570f6209c2",
+    "revision": "5c1e7f6574f2e1d35584e74d0c747ebfc79330a4",
     "sources": {
       "crates/sphincs/src/fors.rs": "9f38bb06a8b6c064ba973f4cf3f50bc867e6ab17e12b96324491369a1199301a",
       "crates/sphincs/src/hash/avx512.rs": "eec1f83e931ef9b36668f65c051f5ae70f9f9ecd48601531ea560ab7a24143bc",
@@ -30,17 +30,17 @@
       "crates/sphincs/src/hash/dispatch.rs": "373927a37f821205a5164fc0d1c7f99398adee13c12ddd5b55336c6c748af8b5",
       "crates/sphincs/src/hash/fast_batch.rs": "bc3184a05a5e632bcad7b56504e4c9ae2e70da6e5ff33c2d10f38dd23c572a82",
       "crates/sphincs/src/hash.rs": "27045c45e3a91e52ad9ec127422a9c2a4a76fa69fdb9f7f8b1dda7ba6b773227",
-      "crates/sphincs/src/lib.rs": "de24e6582ab4f1468ce9f82c89b2b6b4e4b1f74d9f86c599abe06b87a702b47b",
+      "crates/sphincs/src/lib.rs": "59f0e16530d75fe68c4941c0509167da08a277d55f8300c73cc712cea8b32a07",
       "crates/sphincs/src/params.rs": "bca0b26d97d6e75e6a7e5ce181e93b473a2b5cc3dcaed54517499ea735996037",
       "crates/sphincs/src/signature.rs": "e0165e8b6fdd3e188918db29bf2e14f1d138c71b3b7acb02e87c08cc9c2afcc1",
       "crates/sphincs/src/signing.rs": "bae9fc7c9a95999fe58bef86ab8f7ffcf1b9b46b78373902a10a1f9a4b7cdea8",
       "crates/sphincs/src/tree.rs": "95f82d0c8fa133561134474dd803a8e4a8d5efba74099da9fc8913eb6ba8d2f9",
-      "crates/sphincs/src/v160/mod.rs": "b38875ca117d52ab7929e71872c39110e47cc74f0daa58bb38335de52ae83248",
+      "crates/sphincs/src/v160/mod.rs": "e0466045e237ee03368b7d61bcb857ec47d1673ca1d5824be3c4b73492b88178",
       "crates/sphincs/src/v160/params.rs": "b144aa49ab9f4d26c2a6249828fb6364cd98b30ab80cfb83d5e5e72144b21e61",
       "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
       "crates/sphincs/src/wots/core.rs": "2d2f367184bca0ca5fc2b471113b2665cfe8b5cc84ff8a80db58515177b2df8e",
-      "Cargo.toml": "18abeaafa7626ca75e16c03eb7621de4dc25d90d573b037e5baff6979005a1ff",
-      "Cargo.lock": "477267554d48d3d41c2af81e4669d3c6cad426e52583e33e8402ee2641331cb3",
+      "Cargo.toml": "6f7cb81b5b93db74f076c3439dbda3b6f4df5e8f2e95631f06cf7af69a6ee3d9",
+      "Cargo.lock": "60a7aaa0ae65991ba2cb7998a2ff61f5e032bea02f266309d9554771d5d348fe",
       "crates/sphincs/Cargo.toml": "35f7f70492c0cee5ab729100678a15621bb4e8f3252611a6bae52c9ce6a7ecea"
     }
   },
