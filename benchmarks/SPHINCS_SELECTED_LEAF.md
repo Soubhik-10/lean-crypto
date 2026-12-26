@@ -2,12 +2,51 @@
 
 Refs #115.
 
-The production signing path is retained. The tested candidate removes repeated
-chain prefixes, but these measurements do not establish a reliable improvement
-across the measured backends. The candidate is preserved as an unapplied
-[patch](data/sphincs-selected-leaf.patch), including its differential test.
+The production signer still builds the complete lower trees. Two approaches
+to reusing the selected leaf saved repeated chain prefixes without showing a
+consistent signing speedup. The original [patch](data/sphincs-selected-leaf.patch)
+is archived with its differential test.
 
-## Candidate
+## 160-v1 follow-up at `c00620b`
+
+The second candidate recovered the signed leaf with `recover_wots` and built
+only its five sibling subtrees, covering the other 31 leaves. It kept the
+counter search and top tree intact and added no secret buffer. The test
+`selected_wots_leaf_matches_both_lower_trees` checks the recovered leaf, root,
+path and final hash address at positions 0, 16 and 31 in both lower layers.
+The candidate also matched the full pinned 6,772-byte signature on SSE2.
+
+The two leaf columns give the range of mean time per leaf in µs over
+those six cases, with 200 iterations per case. The other columns give the
+unchanged `keccak_backend` benchmark's seven-input medians in µs. Each pair
+shows baseline → candidate. SIMD runs used baseline, candidate, candidate,
+baseline order. Scalar ran once per binary.
+
+| Path | Derive leaf | Recover leaf | Cached signing | One-shot signing |
+| --- | ---: | ---: | --- | --- |
+| Scalar | 564–684 | 199–255 | 80537 → 75136 | 665932 → 644391 |
+| SSE2 | 296–331 | 115–128 | 44525 → 43996, 41195 → 40524 | 348896 → 353462, 344797 → 355267 |
+| AVX2 | 123–139 | 55–73 | 22836 → 22030, 21047 → 24611 | 156762 → 159503, 153259 → 157143 |
+
+| Path | Benchmark `.text` (bytes) | `sign_prepared` frame allocation (bytes) |
+| --- | ---: | ---: |
+| Scalar | 128682 → 129242 | 8632 → 8648 |
+| SSE2 | 151978 → 152458 | 10696 → 10728 |
+| AVX2 | 152122 → 152570 | 12600 → 12600 |
+
+These runs used Rust `6c709eb42` on x86-64 MSVC with default crate features,
+`-C link-arg=/INCREMENTAL:NO` and `-C target-feature=+avx2` for AVX2 only.
+Scalar used the same host ABI with the scalar randomizer search, WOTS and
+FORS branches selected locally. The stack figures use unwind metadata and
+exclude register pushes and callees. Peak stack usage remains unmeasured.
+
+Recovery saved time in isolation. Both SIMD builds took longer for one-shot
+signing in both pairs, and cached AVX2 times moved in opposite directions.
+The scalar key generation control moved more than one-shot signing
+(582393 → 551196 µs). These short runs do not establish an
+end-to-end benefit, so only the differential test is retained.
+
+## Original candidate
 
 The baseline is `7d9b80581a46d3d6410dc742fe3beae623de4022`. Both baseline source
 files were restored exactly before compiling the baseline binaries.

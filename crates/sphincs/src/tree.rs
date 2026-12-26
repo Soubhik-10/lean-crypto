@@ -259,3 +259,59 @@ impl TopTree {
         })
     }
 }
+
+#[cfg(test)]
+#[test]
+fn selected_wots_leaf_matches_both_lower_trees() {
+    use super::{PublicKey, params::WOTS_BYTES};
+
+    let seed = B256::repeat_byte(0x42);
+    let key = PublicKey::repeat_byte(0x55);
+    let message = Node::repeat_byte(0x73);
+    for (layer, &height) in LAYER_HEIGHTS[..LAYER_HEIGHTS.len() - 1].iter().enumerate() {
+        for target in [0, 1 << (height - 1), (1 << height) - 1] {
+            let mut address = HashContext::new(&key);
+            address.set_tree(layer as u32, 0x123);
+            let mut reference = address.clone();
+            let mut sig = [0; WOTS_BYTES];
+            wots::sign(&mut address, &seed, target, &message, &mut sig, 100_000).unwrap();
+            let mut root =
+                wots::recover_wots(&mut address, &mut Reader::new(&sig), target, message).unwrap();
+            assert_eq!(root, wots::public_leaf(&mut reference, &seed, target));
+            let mut expected_path = [Node::ZERO; MAX_TREE_HEIGHT];
+            let (expected, _) = build_tree(
+                &mut reference,
+                &seed,
+                TreeKind::Xmss,
+                height,
+                target,
+                &mut expected_path[..height as usize],
+            );
+
+            // The sibling subtrees partition all leaves except the signed one.
+            let mut path = [Node::ZERO; MAX_TREE_HEIGHT];
+            let mut position = target;
+            for level in 0..height {
+                let (sibling, _) = build_subtree(
+                    &mut address,
+                    &seed,
+                    &mut TreeKind::Xmss,
+                    (level, position ^ 1),
+                    0,
+                    &mut [],
+                );
+                path[level as usize] = sibling;
+                address.set_domain(HYPERTREE, 0);
+                address.set_position(level + 1, position >> 1);
+                root = address.hash_parent(&root, &sibling.0, position & 1 != 0);
+                position >>= 1;
+            }
+            assert_eq!(root, expected);
+            assert_eq!(path, expected_path);
+            assert_eq!(
+                address.hash_node(&message.0),
+                reference.hash_node(&message.0)
+            );
+        }
+    }
+}
