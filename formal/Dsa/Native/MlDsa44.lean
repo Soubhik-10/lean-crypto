@@ -1,6 +1,6 @@
 module
 
-public import Dsa.Native.MlLink
+public import Dsa.Native.MlEmbedded
 public import Dsa.Native.MlWire
 public import Dsa.Native.MlHints
 
@@ -8,6 +8,12 @@ public import Dsa.Native.MlHints
 namespace Dsa.Native.MlDsa44
 
 abbrev params := RustMl.MlDsa44
+
+theorem embedded (soft : Bool) (v : Nat) (h : v < Dsa.Ml.Arithmetic.q) :
+    let x := v + params.gamma2 - 1
+    let parts := MlEmbedded.divide soft (2 * params.gamma2) (BitVec.ofNat 32 x)
+    parts.1.toNat = x / (2 * params.gamma2) ∧ parts.2.toNat = x % (2 * params.gamma2) :=
+  MlEmbedded.decompose soft params (by decide) v h
 
 theorem parameters : params = ⟨17, 2, 39, 78, 80, 32, 4, 4, 1312, 95232⟩ := by decide
 

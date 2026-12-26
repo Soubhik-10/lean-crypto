@@ -1,5 +1,16 @@
 # Native DSA proofs
 
+The daily DSA check also requires Rust 1.97.1 targets `thumbv7em-none-eabi`
+and `riscv32i-unknown-none-elf`. The evidence records both target configurations
+and optimized MIR alongside the 64-bit host. `MlEmbedded` proves the masked
+RV32I loop and direct Thumb multiplication agree for every short call, including
+the two division operands. It assembles the polynomial product, reuses the
+three-fold reduction, and proves agreement with the host residue and both
+decomposition divisions. The twiddle result applies to canonical inputs.
+The MIR matcher and compiler, including inlining, casts and target selection,
+remain trusted. These are arithmetic results at the polynomial and decomposition
+calls. They do not establish transform order, machine timing or code generation.
+
 Run `python3 scripts/check_dsa.py` with the pinned Rust and Lean toolchains.
 Files under [required/](required/) register the parameter sets whose
 native theorems must be audited. The family source manifests pin the reviewed
