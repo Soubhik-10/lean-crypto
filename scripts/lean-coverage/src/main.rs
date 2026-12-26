@@ -9,7 +9,11 @@ const CONTRACTS: &str = concat!(
     "\n",
     include_str!("../v160.txt"),
     "\n",
-    include_str!("../dsa.txt")
+    include_str!("../dsa.txt"),
+    "\n",
+    include_str!("../ecdsa.txt"),
+    "\n",
+    include_str!("../hashes.txt")
 );
 // A review pins the gate definitions. It is not proof of execution.
 const REVIEWED: &str = "79003880920df7021ce2f2d6ec6bee70e04fc140";
@@ -23,15 +27,31 @@ enum Group {
     Beta,
     V160,
     Dsa,
+    Ecdsa,
+    Facade,
+    NativeSha2,
+    KeccakStream,
+    FastKeccak,
+    SharedShake,
 }
 
-const GROUPS: [Group; 3] = [Group::Beta, Group::V160, Group::Dsa];
+const GROUPS: [Group; 9] = [
+    Group::Beta,
+    Group::V160,
+    Group::Dsa,
+    Group::Ecdsa,
+    Group::Facade,
+    Group::NativeSha2,
+    Group::KeccakStream,
+    Group::FastKeccak,
+    Group::SharedShake,
+];
 
 impl Group {
     fn reviewed(self) -> &'static str {
         match self {
             Self::Beta => ARCHIVED,
-            Self::V160 | Self::Dsa => REVIEWED,
+            _ => REVIEWED,
         }
     }
 
@@ -44,17 +64,27 @@ impl Group {
                 "formal/V160/X86Audit.lean",
             ],
             Self::Dsa => &["formal/Dsa/Audit.lean", "formal/Dsa/Native/Audit.lean"],
+            Self::Ecdsa => &["formal/Ecdsa/Audit.lean"],
+            Self::Facade => &["formal/Facade/Audit.lean"],
+            Self::NativeSha2 => &["formal/NativeSha2/Audit.lean"],
+            Self::KeccakStream => &["formal/KeccakStream/Audit.lean"],
+            Self::FastKeccak => &["formal/FastKeccak/Audit.lean"],
+            Self::SharedShake => &["formal/SharedShake/Audit.lean"],
         }
     }
 
     fn of(theorem: &str) -> Self {
-        if theorem.starts_with("Rust") {
-            Self::Beta
-        } else if theorem.starts_with("V160.") {
-            Self::V160
-        } else {
-            assert!(theorem.starts_with("Dsa."), "unknown contract {theorem}");
-            Self::Dsa
+        match theorem.split_once('.').unwrap().0 {
+            "RustCrypto" | "RustIndex" | "RustParser" => Self::Beta,
+            "V160" => Self::V160,
+            "Dsa" => Self::Dsa,
+            "Ecdsa" => Self::Ecdsa,
+            "Facade" => Self::Facade,
+            "NativeSha2" => Self::NativeSha2,
+            "KeccakStream" => Self::KeccakStream,
+            "FastKeccak" => Self::FastKeccak,
+            "SharedShake" => Self::SharedShake,
+            _ => panic!("unknown contract {theorem}"),
         }
     }
 }
@@ -70,6 +100,12 @@ fn gate(group: Group, path: &str) -> bool {
             "scripts/check_dsa.py" | "scripts/dsa_mir.py" | "scripts/dsa_native_mir.py" => {
                 group == Group::Dsa
             }
+            "scripts/check_ecdsa.py" => group == Group::Ecdsa,
+            "scripts/check_ecdsa_facade.py" => group == Group::Facade,
+            "scripts/check_native_sha2.py" => group == Group::NativeSha2,
+            "scripts/check_keccak_stream.py" => group == Group::KeccakStream,
+            "scripts/check_fast_keccak.py" => group == Group::FastKeccak,
+            "scripts/check_shake.py" => group == Group::SharedShake,
             _ => group == Group::Dsa && path.starts_with("formal/Dsa/Native/required"),
         }
 }
@@ -266,18 +302,105 @@ fn affected(group: Group, path: &str) -> bool {
             .and_then(|p| p.strip_prefix(name))
             .is_some_and(|p| p.starts_with("/src/") || matches!(p, "/Cargo.toml" | "/build.rs"))
     };
+    if path == "scripts/check_lean_library.py" {
+        return !matches!(group, Group::Beta | Group::V160);
+    }
+    let bytes = path == "formal/LeanCrypto/Bytes.lean";
+    let codecs = bytes || path == "formal/LeanCrypto/BigEndian.lean";
+    let permutation = matches!(
+        path,
+        "formal/ethlib.json" | "scripts/prepare_batching.py" | "formal/Batching/Keccak.lean"
+    );
+    let batching = permutation
+        || matches!(
+            path,
+            "formal/Batching/Bytes.lean" | "formal/Batching/Constants.lean"
+        );
     match group {
+        Group::Ecdsa => {
+            codecs
+                || path.starts_with("formal/Ecdsa/")
+                || (crate_input("ecdsa") && path != "crates/ecdsa/src/sha2.rs")
+        }
+        Group::Facade => {
+            bytes
+                || path.starts_with("formal/Facade/")
+                || crate_input("ecdsa")
+                || matches!(
+                    path,
+                    "crates/crypto/Cargo.toml"
+                        | "crates/crypto/src/lib.rs"
+                        | "crates/crypto/src/traits.rs"
+                        | "crates/crypto/src/ecdsa.rs"
+                )
+        }
+        Group::NativeSha2 => {
+            codecs
+                || path.starts_with("formal/NativeSha2/")
+                || matches!(
+                    path,
+                    "formal/Adapters/Sha2.lean"
+                        | "formal/Adapters/Sha2Compression.lean"
+                        | "crates/ecdsa/Cargo.toml"
+                        | "crates/ecdsa/src/sha2.rs"
+                        | "crates/ecdsa/src/api.rs"
+                        | "crates/ecdsa/src/lib.rs"
+                        | "crates/ecdsa/src/p384.rs"
+                        | "crates/ecdsa/src/p521.rs"
+                )
+        }
+        Group::KeccakStream => {
+            batching
+                || path.starts_with("formal/KeccakStream/")
+                || matches!(
+                    path,
+                    "crates/keccak/Cargo.toml"
+                        | "crates/keccak/src/lib.rs"
+                        | "crates/keccak/src/asm.rs"
+                        | "crates/keccak/src/scalar.rs"
+                )
+        }
+        Group::FastKeccak => {
+            batching
+                || path.starts_with("formal/FastKeccak/")
+                || crate_input("keccak-lanes")
+                || path.starts_with("crates/sphincs/src/hash/")
+                || matches!(
+                    path,
+                    "crates/keccak/Cargo.toml"
+                        | "crates/keccak/src/lib.rs"
+                        | "crates/keccak/src/batch.rs"
+                        | "crates/sphincs/Cargo.toml"
+                        | "crates/sphincs/src/hash.rs"
+                        | "crates/sphincs/src/v160/params.rs"
+                )
+        }
+        Group::SharedShake => {
+            bytes
+                || permutation
+                || path.starts_with("formal/SharedShake/")
+                || ["shake", "ml-dsa", "slh-dsa", "sphincs"]
+                    .into_iter()
+                    .any(crate_input)
+                || matches!(
+                    path,
+                    "formal/LeanCrypto/Hash.lean"
+                        | "formal/LeanCrypto/Shake.lean"
+                        | "scripts/dsa_native_mir.py"
+                )
+        }
         Group::Dsa => {
             ["crypto", "ml-dsa", "slh-dsa", "keccak-lanes"]
                 .into_iter()
                 .any(crate_input)
                 || path.starts_with("formal/Dsa/")
                 || path.starts_with("formal/LeanCrypto/")
-                || path == "scripts/check_lean_library.py"
                 || (path.starts_with("scripts/dsa_") && path.ends_with(".py"))
         }
         Group::V160 => {
             crate_input("sphincs")
+                || codecs
+                || permutation
                 || path.starts_with("crates/sphincs/tests/vectors/v160/")
                 || path.starts_with("formal/V160/")
                 || path.starts_with("formal/RustCrypto/")
@@ -289,17 +412,12 @@ fn affected(group: Group, path: &str) -> bool {
                         | "crates/crypto/src/traits.rs"
                         | "crates/crypto/src/sphincs.rs"
                         | "formal/Adapters/V160.lean"
-                        | "formal/LeanCrypto/Bytes.lean"
-                        | "formal/LeanCrypto/BigEndian.lean"
                         | "formal/LeanCrypto/Merkle.lean"
                         | "formal/LeanCrypto/Signature.lean"
-                        | "formal/Batching/Keccak.lean"
-                        | "formal/ethlib.json"
                         | "formal/extractor.json"
                         | "scripts/extract_sphincs.py"
                         | "scripts/translate_sphincs.py"
                         | "scripts/sphincs_parallel.py"
-                        | "scripts/prepare_batching.py"
                         | "scripts/prepare_rust_runtime.py"
                         | "scripts/test_translation.py"
                 )
@@ -367,6 +485,7 @@ struct Report {
     all: Coverage,
     crates: BTreeMap<String, Coverage>,
     groups: BTreeMap<Group, Status>,
+    unmapped: BTreeMap<String, Vec<String>>,
 }
 
 fn report(names: &Names, beta: bool, mut check: impl FnMut(Group) -> Status) -> Report {
@@ -391,6 +510,14 @@ fn report(names: &Names, beta: bool, mut check: impl FnMut(Group) -> Status) -> 
     for id in names {
         let krate = id.split_once('/').unwrap().0;
         let state = claims.get(id).copied();
+        if state.is_none() {
+            let (file, name) = id.rsplit_once(':').unwrap();
+            report
+                .unmapped
+                .entry(file.into())
+                .or_default()
+                .push(name.into());
+        }
         report.all.count(state);
         report.crates.entry(krate.into()).or_default().count(state);
     }
@@ -411,6 +538,22 @@ fn compare(rev: &str, evidence: &BTreeMap<Group, &str>, cache: &mut Cache) -> Re
             state => state,
         }
     })
+}
+
+fn unmapped_files(report: &Report) -> String {
+    let mut files = String::new();
+    for (path, names) in &report.unmapped {
+        // PR filenames are untrusted. Keep them in a single code span and
+        // leave space for the summary within the GitHub comment limit.
+        let file = path.escape_default().to_string().replace('`', "%60");
+        let line = format!("- `crates/{file}` — `{}`\n", names.join("`, `"));
+        if files.len() + line.len() > 40_000 {
+            files.push_str("Additional files omitted to fit the comment limit.\n");
+            break;
+        }
+        files.push_str(&line);
+    }
+    files
 }
 
 fn main() {
@@ -462,6 +605,12 @@ fn main() {
             Group::Beta => "leanSPHINCS beta.3",
             Group::V160 => "leanSPHINCS 160-v1",
             Group::Dsa => "DSA",
+            Group::Ecdsa => "ECDSA P-384 / P-521",
+            Group::Facade => "ECDSA facade",
+            Group::NativeSha2 => "Native SHA-384 / SHA-512",
+            Group::KeccakStream => "Keccak stream and assembly wrapper",
+            Group::FastKeccak => "Batched Keccak and dispatch",
+            Group::SharedShake => "Shared SHAKE128 / SHAKE256",
         };
         let label = match state {
             Status::Covered => "Current",
@@ -480,8 +629,14 @@ fn main() {
     println!(
         "One source-linked property on one target suffices. Shared definitions count once. \
         The 160-v1 map distinguishes scalar AArch64, conditional parallel and x86 search results. \
-        DSA includes selected MIR and source checks. Models and tests alone are excluded."
+        DSA includes selected MIR and source checks. ECDSA facade contracts cover delegation. \
+        Native SHA-2 and shared SHAKE require their respective features. Keccak wrapper results \
+        assume the assembly contract or CPU probe where applicable. Models and tests alone are excluded."
     );
+    if !head.unmapped.is_empty() {
+        println!("\n<details>\n<summary>Unmapped definitions by source file</summary>\n");
+        println!("{}\n</details>", unmapped_files(&head));
+    }
 }
 
 #[cfg(test)]
@@ -537,17 +692,69 @@ mod tests {
         assert_eq!(after.all.covered, before.all.pending);
         assert_eq!((after.all.review, after.all.pending), (0, 0));
         for (krate, count) in [
-            ("crypto", 12),
-            ("ml-dsa", 29),
-            ("slh-dsa", 46),
-            ("sphincs", 60),
+            ("crypto", 17),
+            ("ecdsa", 45),
+            ("keccak", 9),
+            ("keccak-lanes", 1),
+            ("ml-dsa", 32),
+            ("shake", 5),
+            ("slh-dsa", 51),
+            ("sphincs", 67),
         ] {
             assert_eq!(after.crates[krate].covered, count, "{krate}");
         }
+        assert_eq!(before.unmapped, after.unmapped);
+        assert_eq!(after.unmapped.values().map(Vec::len).sum::<usize>(), 115);
         // The older tree still has different workflow gates.
         let legacy = compare(old_run, &current, &mut cache);
         assert_eq!(legacy.groups[&Group::V160], Status::Review);
         assert_eq!(legacy.groups[&Group::Dsa], Status::Review);
+    }
+
+    #[test]
+    fn independent_audits_and_shared_inputs() {
+        use Group::*;
+        let names = Names::from([
+            "ecdsa/src/api.rs:verify#2".into(), // ECDSA and native SHA-2
+            "ecdsa/src/api.rs:verify_digest".into(),
+            "crypto/src/ecdsa.rs:verify".into(),
+            "keccak-lanes/src/lib.rs:round".into(),
+            "keccak/src/asm.rs:hash".into(),
+            "shake/src/lib.rs:read".into(),
+            "sphincs/src/signing.rs:expand_key".into(), // 160-v1 and SHAKE
+            "ml-dsa/src/native/polynomial.rs:center".into(),
+            "keccak-lanes/src/lib.rs:rotate".into(),
+        ]);
+        let check = |changed| report(&names, false, |g| status(g, changed));
+        let live = check("");
+        assert_eq!((live.all.covered, live.all.total), (8, 9));
+        assert_eq!(
+            unmapped_files(&live),
+            "- `crates/keccak-lanes/src/lib.rs` — `rotate`\n"
+        );
+        let lanes = check("crates/keccak-lanes/src/lib.rs");
+        assert_eq!(lanes.groups[&FastKeccak], Status::Pending);
+        assert_eq!(lanes.groups[&Dsa], Status::Pending);
+        assert_eq!(lanes.all.pending, 2);
+        let curve = check("crates/ecdsa/src/point.rs");
+        assert_eq!(curve.groups[&Ecdsa], Status::Pending);
+        assert_eq!(curve.groups[&SharedShake], Status::Covered);
+        assert_eq!(curve.groups[&NativeSha2], Status::Covered);
+        assert_eq!(curve.crates["ecdsa"].covered, 1);
+        let shared = check("formal/Batching/Keccak.lean");
+        for group in [FastKeccak, KeccakStream, SharedShake, V160] {
+            assert_eq!(shared.groups[&group], Status::Pending);
+        }
+        for &group in live.groups.keys() {
+            let changed = check(group.audits()[0]);
+            let mut expected = live.groups.clone();
+            expected.insert(group, Status::Review);
+            assert_eq!(changed.groups, expected);
+        }
+        assert_eq!(check("scripts/check_shake.py").all.review, 1);
+        assert!(!REQUIRED[&Ecdsa].contains("Ecdsa.P256.source"));
+        assert!(!REQUIRED[&FastKeccak].contains("FastKeccak.missing"));
+        assert!(!REQUIRED[&KeccakStream].contains("FastKeccak.fused"));
     }
 
     #[test]
