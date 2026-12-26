@@ -19,7 +19,7 @@ and [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
 
 ## SHAKE SLH-DSA
 
-The scheduled DSA job imports each variant's `source` and `prepared`
+The scheduled DSA job imports each variant's `source`, `prepared` and `buffers`
 theorems alongside `parameters` and `core`. Each row uses its own dispatch,
 key sizes, signature layout and digest split. All widths are bytes except
 the tree index.
@@ -34,12 +34,12 @@ The [trusted checker](../../../scripts/dsa_slh_wrapper.py) matches the
 wrapper method bodies and argument order in the pinned Rust sources.
 It checks the expanded release MIR calls and promoted parameter tables,
 extracts the RNG context guard, widths and address domains and emits
-`RustSlhApi`. It matches the cache-size expression, the whole top-tree
-builder and the final-layer lookup branch before emitting the row and
-byte-slice operations. Five controls bypass the hashes and require rejection
-of a swapped message and context, a shifted address field, reversed children
-in each of the two tree builders and a lookup of the current node in place
-of its sibling.
+`RustSlhApi`. It matches the complete native signing and top-tree builder
+bodies and the slice sizes before emitting the row and byte operations.
+Eight controls bypass the hashes. They check that the matcher rejects
+premature signature and cache writes, an early RNG draw, swapped message
+and context, a shifted address field, reversed children in each of the
+two tree builders and reading the current node instead of its sibling.
 
 * [SlhWrapper](../SlhWrapper.lean) relates those normal-return operations
   to the family model. It covers the three key-generation draws, byte
@@ -64,6 +64,16 @@ of its sibling.
   prepared key, `prepared` proves equality of deterministic and randomized
   results for every message, context and destination length, including
   requested draw width, RNG errors and signature bytes for the same draw.
+* [SlhEffects](SlhEffects.lean) tracks the initial and final slices for
+  ordinary and prepared signing. A missing write (`none`) leaves the whole
+  destination intact. Invalid lengths prevent both writes and draws. A
+  failed draw can change the private temporary but leaves the destination
+  untouched. The proof compares the randomizer, FORS and XMSS writes to
+  the owned signature for the same draw, for arbitrary initial bytes.
+  Preparation rejects a wrong cache length before any write. With the
+  right length it fills every public row before comparing roots. A root
+  mismatch therefore leaves the computed rows in place and returns no
+  prepared key.
 
 The proof treats SHAKE as a deterministic function on concatenated byte
 slices with the requested output width. Rust slice and array operations,
@@ -71,5 +81,7 @@ standard Result and formatting behavior, RNG calls and the translation
 rules are trusted. Native source checks cover selected data flow, including
 digest, address, WOTS, FORS and path order. The Lean proofs model tree
 construction with fixed-width nodes and cache reads with byte slices.
-They do not cover SIMD scheduling, mutable buffer effects on errors,
-the underlying SHAKE implementation or general Rust semantics.
+The buffer proofs assume exclusive access, normal returns and that the
+native hash and path routines fill the specified slices. They do not cover
+SIMD scheduling, unwinding, the underlying SHAKE implementation or general
+Rust semantics.

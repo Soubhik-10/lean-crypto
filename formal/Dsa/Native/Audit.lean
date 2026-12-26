@@ -23,6 +23,7 @@ private def audit (variants : List String) : CoreM Unit := do
     for v in variants.filter (·.startsWith "Slh") do
       required := Name.str (Name.str `Dsa.Native v) "source" :: required
       required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
+      required := Name.str (Name.str `Dsa.Native v) "buffers" :: required
     if variants.contains "SlhDsaShake256f" then
       required := `Dsa.Native.SlhDsaShake256f.all_tree_bits :: required
     required := required ++ [
@@ -39,6 +40,9 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.Engine.prepare_iff, `Dsa.Native.Slh.Engine.generated_ready,
       `Dsa.Native.Slh.Engine.cached_parts, `Dsa.Native.Slh.Engine.prepared_sign,
       `Dsa.Native.SlhWrapper.prepared,
+      `Dsa.Native.Slh.Effects.copied, `Dsa.Native.Slh.Effects.cache_state,
+      `Dsa.Native.Slh.Effects.root_mismatch, `Dsa.Native.Slh.Effects.sign_bytes,
+      `Dsa.Native.Slh.Effects.rejected, `Dsa.Native.Slh.Effects.failed_draw,
       `Dsa.Native.SlhLink.step_append, `Dsa.Native.SlhLink.index_word, `Dsa.Native.SlhLink.mask_mod,
       `Dsa.Native.Slh.Address.size, `Dsa.Native.Slh.Address.injective,
       `Dsa.Native.Slh.fors_read_bound, `Dsa.Native.Slh.fors_block,
