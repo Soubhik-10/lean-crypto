@@ -14,47 +14,43 @@ separate native comparisons.
 
 The advisory [report](workflows/lean-coverage.yml) updates one PR comment.
 It measures the share of Rust function definitions with at least one
-[reviewed Lean contract](../scripts/lean-coverage/contracts.txt). A property
-can apply to just one target or one execution path. The percentage measures
-function coverage, with no weighting by lines of code or proof strength.
+source-linked Lean contract. A property can apply to just one target or one
+execution path. The percentage gives each definition equal weight.
 
 The reporter parses Git blobs under `crates/*/src` without running PR code.
 It excludes `lean-aggregation` and `lean-verifier` from the table and totals.
 It includes private functions, methods with bodies and alternative feature
-implementations. It skips test-only code. A literal function in a macro
-template counts once, as does a definition shared between profiles.
-The map distinguishes repeated names by their order in the file.
+implementations. It skips test-only code. Each map row gives the file relative
+to `crates/`, the function name in source order (`sign`, `sign#2`, …) and a
+required Lean theorem. A macro template counts once, as does a definition
+shared between groups. The comments next to each row delimit its claim.
 
-* The [leanSPHINCS 160-v1](../formal/V160/README.md) entries count selected
-  scalar AArch64 contracts. Historical beta.3 entries apply only to revisions
-  that define the old root verifier and include its source audit. After the
-  switch, a shared Rust definition requires a 160-v1 entry even to count as
-  pending. The frozen beta.3 checks cannot certify current Rust code.
-* [DSA](../formal/Dsa/README.md) counts only the trait delegation and
-  [native operations](../formal/Dsa/Native/README.md) linked through compiler MIR.
-  Tests, input hashes and standalone models do not establish Rust coverage.
+* [160-v1](../scripts/lean-coverage/v160.txt) covers scalar AArch64 key
+  generation, signing, recovery, verification and facade methods. Parallel
+  signing and x86 search have narrower, conditional claims.
+* [DSA](../scripts/lean-coverage/dsa.txt) covers trait delegation, selected
+  compiler MIR and matched source operations. The ML-DSA packing and guard
+  proofs and SLH-DSA wrapper and buffer proofs retain backend assumptions.
+* [Archived beta.3](../scripts/lean-coverage/beta.txt) applies only to old trees
+  with the root verifier and its source audit. Its historical evidence at
+  `9a020e6` cannot certify live code.
 
-The initial map uses the sources at `9a020e6`, checked against the
-[beta.3 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51723301549),
-the [160-v1 run](https://github.com/Soubhik-10/lean-crypto/actions/runs/51746241293)
-and a local `scripts/check_dsa.py` run on that revision. Each proof group
-uses the latest successful scheduled run on `main` if its audit and workflow
-gates still match the reviewed map. Otherwise it uses the reviewed revision.
-The PR report lists the evidence revision for each applicable group.
+A reviewed revision pins each group's required names, selectors and workflow
+gates. The reporter considers only the latest successful scheduled run on
+`main` supplied by the workflow. A live group needs a run at or after its
+review with unchanged gates. Until then its evidence column is empty.
+A changed gate on the PR requires map review even after another successful run.
+Changes to other proof inputs await the next matching nightly. The formal
+workflow and shared Lean audit gate all groups. The SPHINCS workflow gates
+both SPHINCS profiles. For shared definitions a current contract takes
+priority, followed by a pending contract, then one requiring review.
 
-Changes to proof inputs await a successful nightly. A shared input such as
-`Cargo.lock` affects every group. Changes to an audit require review of that
-group's theorem map. The formal workflow gates all groups, while the SPHINCS
-source workflow gates both SPHINCS profiles. A shared definition counts once.
-Any current contract covers it. Otherwise it awaits a nightly if one can
-refresh a contract, or needs map review if all its contracts have changed gates.
-
-Reproduce with `bash scripts/lean-coverage.sh BASE HEAD`. Set `PROOF_SHA` to
-the successful nightly revision to reproduce a later report. When adding
-contracts or changing audit gates, review the theorem statements and Rust
-bindings, update the map and reviewed revision, then run
+Reproduce with `PROOF_SHA=<successful-scheduled-sha> bash scripts/lean-coverage.sh BASE HEAD`.
+When changing a map or gate, review the theorem statements, target and Rust
+bindings, update the group's reviewed revision and run
 `cargo test --locked --manifest-path scripts/lean-coverage/Cargo.toml`.
-Only scheduled and manually dispatched proof workflows run Lean.
+Use a checkout with full history. Only scheduled and manually dispatched
+proof workflows run Lean.
 
 ## Pushes to main
 

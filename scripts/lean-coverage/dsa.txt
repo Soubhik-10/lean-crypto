@@ -1,0 +1,122 @@
+# scripts/check_dsa.py uses Rust 1.97.1 and both Dsa audits. Normal returns only.
+# Facade dev MIR, no default features, ml-dsa and slh-dsa enabled. Each of the
+# five variants requires traits. Count each template once for empty-context delegation.
+crypto/src/dsa.rs scheme Dsa.MlDsa44.traits
+crypto/src/dsa.rs verifying_key Dsa.MlDsa44.traits
+crypto/src/dsa.rs sign Dsa.MlDsa44.traits
+crypto/src/dsa.rs scheme#2 Dsa.MlDsa44.traits
+crypto/src/dsa.rs verify Dsa.MlDsa44.traits
+
+# ML-DSA-44/65, default features. Release MIR for bounded 32-bit operands
+# on a 64-bit target. Only the first mul_mod body is extracted. Both gamma2
+# values have division proofs. Exclusive output is unchanged on signing errors.
+ml-dsa/src/native/polynomial.rs canonical Dsa.Native.MlLink.canonical_reduces
+ml-dsa/src/native/polynomial.rs center Dsa.Native.MlLink.center_correct
+ml-dsa/src/native/polynomial.rs add_mod Dsa.Native.MlLink.add_correct
+ml-dsa/src/native/polynomial.rs mul_mod Dsa.Native.MlLink.mul_correct
+ml-dsa/src/native/polynomial.rs div_rem Dsa.Native.MlLink.divide44
+ml-dsa/src/native/algorithm.rs sign Dsa.Native.MlLink.error_preserves_output
+
+# ML dev MIR matches both width switches and their nested group loops.
+# Exactly 256 coefficients at 4, 6, 10, 18 or 20 bits. Packing assumes
+# bounded callback results. Unpacking accepts any exact-width byte string.
+ml-dsa/src/native/algorithm.rs pack Dsa.Ml.Wrapper.pack_refines
+ml-dsa/src/native/algorithm.rs group Dsa.Ml.Wrapper.pack_refines
+ml-dsa/src/native/algorithm.rs unpack Dsa.Ml.Wrapper.unpack_refines
+ml-dsa/src/native/algorithm.rs group#2 Dsa.Ml.Wrapper.unpack_refines
+
+# ML dev MIR matches framing, canonical hints and response norms. Public
+# reimport assumes canonical rows and deterministic matrix, NTT and XOF calls.
+ml-dsa/src/native/algorithm.rs message_hash Dsa.Ml.Wrapper.message_frame
+ml-dsa/src/native/algorithm.rs from_bytes Dsa.Ml.Wrapper.prepared_public
+ml-dsa/src/native/algorithm.rs from_seed Dsa.Ml.Wrapper.prepared_public
+ml-dsa/src/native/algorithm.rs verify Dsa.Ml.Wrapper.admissible_iff
+
+# ML dev MIR checks both native_params expansions and wrapper argument order.
+# Key expansion, successful signing and the verification tail rely on backend
+# contracts. Invalid lengths skip the RNG. A failed draw preserves the output.
+ml-dsa/src/native/mod.rs expand Dsa.Ml.Wrapper.prepared
+ml-dsa/src/native/mod.rs decode Dsa.Ml.Wrapper.exact_import
+ml-dsa/src/native/mod.rs sign Dsa.Ml.Wrapper.forwarded
+ml-dsa/src/native/mod.rs verify Dsa.Ml.Wrapper.verify_rejects
+ml-dsa/src/native/mod.rs from_seed Dsa.Ml.Wrapper.prepared
+ml-dsa/src/native/mod.rs verifying_key_ref Dsa.Ml.Wrapper.prepared
+ml-dsa/src/native/mod.rs verifying_key Dsa.Ml.Wrapper.prepared
+ml-dsa/src/native/mod.rs sign_with_context Dsa.Ml.Wrapper.owned_refines
+ml-dsa/src/native/mod.rs sign_randomized Dsa.Ml.Wrapper.owned_refines
+ml-dsa/src/native/mod.rs sign_with_context_into Dsa.Ml.Wrapper.deterministic_into
+ml-dsa/src/native/mod.rs sign_randomized_into Dsa.Ml.Wrapper.randomized_into
+ml-dsa/src/native/mod.rs sign_into_inner Dsa.Ml.Wrapper.forwarded
+ml-dsa/src/native/mod.rs try_from Dsa.Ml.Wrapper.exact_import
+ml-dsa/src/native/mod.rs as_ref Dsa.Ml.Wrapper.exact_import
+ml-dsa/src/native/mod.rs verify_with_context Dsa.Ml.Wrapper.verify_refines
+
+# SLH-DSA SHAKE-128s/256s/256f, default features. Release MIR checks dispatch
+# to each promoted table. The native audit requires source, prepared and buffers
+# per variant. The shared parameter_set template counts once per method.
+slh-dsa/src/params.rs public_root Dsa.Native.SlhWrapper.key_generation
+slh-dsa/src/params.rs prepare_top_tree Dsa.Native.Slh.Engine.prepare_iff
+slh-dsa/src/params.rs sign Dsa.Native.SlhDsaShake128s.buffers
+slh-dsa/src/params.rs verify Dsa.Native.SlhDsaShake128s.source
+
+# dsa_slh_wrapper.py matches entire wrapper bodies. Raw imports check length
+# only. Checked import also compares the root. Signature export is the second
+# as_ref. The audited debug result concerns only the unprepared signing key.
+slh-dsa/src/lib.rs fmt Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs new Dsa.Native.SlhWrapper.key_generation
+slh-dsa/src/lib.rs from_bytes_checked Dsa.Native.SlhWrapper.checked_import
+slh-dsa/src/lib.rs to_bytes Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs verifying_key Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs try_from Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs try_from#2 Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs as_ref Dsa.Native.SlhWrapper.raw_keys
+slh-dsa/src/lib.rs as_ref#2 Dsa.Native.SlhWrapper.refines
+slh-dsa/src/lib.rs verify_with_context Dsa.Native.SlhWrapper.verification
+
+# SLH owned and caller-buffer signing. Exclusive slices and complete hash
+# and path writes are assumed. Prepared calls use a successful cache and
+# the same random draw. A root mismatch leaves the computed cache rows.
+slh-dsa/src/lib.rs prepare Dsa.Native.Slh.Effects.cache_state
+slh-dsa/src/lib.rs sign_with_context Dsa.Native.SlhWrapper.deterministic
+slh-dsa/src/lib.rs sign_randomized Dsa.Native.SlhWrapper.randomized
+slh-dsa/src/lib.rs sign_randomized_inner Dsa.Native.SlhWrapper.randomized
+slh-dsa/src/lib.rs sign Dsa.Native.SlhWrapper.deterministic
+slh-dsa/src/lib.rs sign_with_context_into Dsa.Native.Slh.Effects.sign_bytes
+slh-dsa/src/lib.rs sign_randomized_into Dsa.Native.Slh.Effects.failed_draw
+slh-dsa/src/lib.rs randomized_into Dsa.Native.Slh.Effects.rejected
+slh-dsa/src/lib.rs sign_into Dsa.Native.SlhWrapper.outcomes
+slh-dsa/src/lib.rs sign_with_context#2 Dsa.Native.SlhWrapper.prepared
+slh-dsa/src/lib.rs sign_randomized#2 Dsa.Native.SlhWrapper.prepared
+slh-dsa/src/lib.rs sign_with_context_into#2 Dsa.Native.SlhDsaShake128s.buffers
+slh-dsa/src/lib.rs sign_randomized_into#2 Dsa.Native.SlhDsaShake128s.buffers
+
+# SLH release MIR checks the big-endian index fold and total width. The
+# source matcher checks the exact component widths and digest partition.
+slh-dsa/src/algorithm.rs index Dsa.Native.SlhLink.index_word
+slh-dsa/src/algorithm.rs fors_bytes Dsa.Native.Slh.Wire.consume
+slh-dsa/src/algorithm.rs xmss_bytes Dsa.Native.Slh.Wire.consume
+slh-dsa/src/algorithm.rs signature_len Dsa.Native.SlhDsaShake128s.core
+slh-dsa/src/algorithm.rs indices Dsa.Native.Slh.Engine.digest_split
+slh-dsa/src/algorithm/hash.rs message Dsa.Native.SlhWrapper.framing
+
+# SLH matched top-tree construction, signing writes and selected verification
+# data flow. Verification of generated signatures assumes a consistent public
+# root and deterministic SHAKE over the specified slices.
+slh-dsa/src/algorithm.rs public_root Dsa.Native.Slh.Cache.prepared
+slh-dsa/src/algorithm.rs top_tree_cache_len Dsa.Native.SlhDsaShake128s.prepared
+slh-dsa/src/algorithm.rs prepare_top_tree Dsa.Native.Slh.Effects.root_mismatch
+slh-dsa/src/algorithm.rs sign Dsa.Native.Slh.Effects.sign_bytes
+slh-dsa/src/algorithm.rs verify Dsa.Native.Slh.Engine.consistent
+
+# Selected SLH source operations only. Address injectivity applies to the
+# composed fixed-width fields after casts. Tree construction checks the merge
+# and sibling writes. Scalar WOTS callers split the chain at the selected digit.
+# The walk loop, SIMD scheduling and SHAKE are outside these claims.
+slh-dsa/src/algorithm/hash.rs new Dsa.Native.Slh.Address.injective
+slh-dsa/src/algorithm/hash.rs domain Dsa.Native.Slh.Address.injective
+slh-dsa/src/algorithm/hash.rs position Dsa.Native.Slh.Address.injective
+slh-dsa/src/algorithm/tree.rs build Dsa.Native.Slh.Tree.build
+slh-dsa/src/algorithm/tree.rs climb Dsa.Native.Slh.Tree.build_climb
+slh-dsa/src/algorithm/wots.rs digits Dsa.Native.Slh.digits_spec
+slh-dsa/src/algorithm/wots.rs wots_leaf Dsa.Native.Slh.Wots.recover_sign
+slh-dsa/src/algorithm/wots.rs wots_recover Dsa.Native.Slh.Wots.recover_sign
