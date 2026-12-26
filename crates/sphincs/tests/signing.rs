@@ -24,7 +24,11 @@ fn signing_matches_pinned_bytes_and_binds_seed_and_message() {
 }
 
 #[test]
-fn counter_error_identifies_the_layer() {
+fn search_errors_identify_the_exhausted_budget() {
+    assert_eq!(
+        SignError::RandomizerExhausted.to_string(),
+        "no randomizer selects a kept top-tree leaf"
+    );
     assert_eq!(
         SignError::CounterExhausted { layer: 2 }.to_string(),
         "no admissible WOTS+C counter for layer 2"

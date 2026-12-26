@@ -48,6 +48,7 @@ fn compare<P: SlhDsaParams>(node_bytes: usize) {
     assert!(generated.prepare(&mut storage[..node_bytes - 1]).is_err());
     for key in [&generated, &imported] {
         let prepared = key.prepare(&mut storage).unwrap();
+        assert!(format!("{prepared:?}") == "PreparedSigningKey { .. }");
         for (message, context) in [
             (&b"first"[..], &[][..]),
             (&b"second message"[..], &[0x95; 255][..]),
@@ -75,6 +76,14 @@ fn compare<P: SlhDsaParams>(node_bytes: usize) {
             prepared
                 .sign_randomized_into(message, context, &mut FixedEntropy(19), &mut output)
                 .unwrap();
+            assert_eq!(output, randomized.as_ref());
+            let mut rng = FixedEntropy(19);
+            assert!(
+                prepared
+                    .sign_randomized_into(message, &[0; 256], &mut rng, &mut output)
+                    .is_err()
+            );
+            assert_eq!(rng.0, 19);
             assert_eq!(output, randomized.as_ref());
             assert!(
                 key.verifying_key()

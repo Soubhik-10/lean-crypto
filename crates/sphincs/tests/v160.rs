@@ -21,6 +21,7 @@ fn signing_matches_v25_and_reuses_the_cached_tree() {
     let (public_key, message, expected) = known_answer();
     let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
     let signer = v160::SigningKey::from_seed(&seed);
+    assert!(format!("{signer:?}") == "SigningKey { .. }");
 
     assert_eq!(v160::key_gen(&seed), public_key);
     assert_eq!(signer.public_key(), public_key);
