@@ -114,5 +114,33 @@ digest, address, WOTS, FORS and path order. The Lean proofs model tree
 construction with fixed-width nodes and cache reads with byte slices.
 The buffer proofs assume exclusive access, normal returns and that the
 native hash and path routines fill the specified slices. They do not cover
-SIMD scheduling, unwinding, the underlying SHAKE implementation or general
-Rust semantics.
+unwinding, the underlying SHAKE implementation or general Rust semantics.
+
+### Batched WOTS+ and FORS
+
+The daily DSA audit requires a `batch` result for each SHAKE variant.
+[SlhBatch](SlhBatch.lean) checks the serialized state of `short_hashes`
+against [SHAKE256](../../LeanCrypto/Shake.lean). The seed, address, value
+and optional right child occupy consecutive little-endian words. For
+32-byte children, both padding bits are in word 16. Output lane j
+retains the first n bytes of the same message's independent result.
+
+[SlhSchedule](SlhSchedule.lean) tracks chain indices through the 16-slot
+recovery windows. Every full issue advances the active chains. Completed
+jobs preserve their destinations and only unfinished jobs are refilled.
+The queue has space after at most 15 issues. Scattering by chain index
+recovers scalar order before hashing the endpoints. The proofs include
+the three checksum chains, signing at either endpoint, full and residual
+FORS leaf groups, selected secret copies and the sibling order and
+global index at each path level.
+
+The [source matcher](../../../scripts/dsa_slh_batch.py) checks the
+production loops and both two- and four-lane configurations. Controls
+change the output lane order, suffix position, refill destination and
+selected secret before matching, independently of the file pins.
+The trusted lowering interprets slices and loops as ordered operations
+on lists and models temporary arrays by their live entries. The named
+`Batch.Contract` assumes that little-endian word loads and stores round
+trip and that the packed permutation projects to an independent scalar
+permutation per lane. The proof is parametric in that permutation. It
+does not verify the vector library, generated instructions or hardware.

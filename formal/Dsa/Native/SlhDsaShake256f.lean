@@ -1,10 +1,14 @@
 module
+public import Dsa.Native.SlhBatch
 
 public import Dsa.Native.SlhEffects
 public import Dsa.Native.SlhVerify
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256f
+
+theorem batch : Slh.Batch.Ordered RustSlh.SlhDsaShake256f :=
+  Slh.Batch.ordered _ (by decide)
 
 theorem parameters : RustSlh.SlhDsaShake256f = ⟨32, 17, 4, 35, 9⟩ := by decide
 

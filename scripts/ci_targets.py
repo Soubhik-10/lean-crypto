@@ -35,6 +35,7 @@ FORMAL_ONLY = {
     "scripts/extract_sphincs.py", "scripts/translate_sphincs.py",
     "scripts/dsa_ml_sampling.py",
     "scripts/dsa_slh_wrapper.py",
+    "scripts/dsa_slh_batch.py",
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
     "scripts/check_shake.py",
