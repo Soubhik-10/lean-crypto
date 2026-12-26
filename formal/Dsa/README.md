@@ -3,7 +3,25 @@
 Run `python3 scripts/check_dsa.py` from the repository root with Python 3.11+,
 rustup's 1.97.1 toolchain and the Lean version in [lean-toolchain](../lean-toolchain).
 The command uses locked Cargo dependencies and builds fresh Lean modules in
-a temporary directory. It needs no Mathlib checkout.
+`formal/.cache/dsa-evidence/<run>/`. It needs no Mathlib checkout.
+
+Each run saves the three MIR inputs, generated Lean bindings, audit log and
+Cargo lockfile, including registry checksums and Git revisions. The versioned
+`evidence.json` records toolchains, selected variants, hashes of source and
+generated files, audit results and rejected controls. Only `passed: true`
+indicates a completed check. The [workflow](../../.github/workflows/formal.yml)
+uploads the diagnostics even on failure. Early setup errors can leave only
+the job log. To replay, check out the run's revision, use the recorded
+toolchains, compare the input hashes and lockfile, and rerun the command.
+MIR embeds platform-specific paths, so compare generated bindings and audit
+results across hosts.
+
+Seven controls mutate the compiled trait methods. The translator must reject
+a wrong scheme, swapped arguments, nonempty context, extra call, changed
+control flow and a missing or duplicate method. Two isolated builds then
+rename a required theorem and inject an assumption. Each must fail the
+unmodified audit with the expected diagnostic. An import or syntax error
+does not count as a successful control.
 
 [The inventory](../../scripts/dsa_mir.py) marks the parameter sets required
 in this checkout. Each required module proves five claims.

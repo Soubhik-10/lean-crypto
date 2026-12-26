@@ -5,14 +5,58 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+import re
+import shutil
+import time
 import tomllib
 
+from check_lean_library import mutate
 from dsa_mir import PARAMETERS, bindings
 from dsa_native_mir import ML, SLH, native_bindings
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
+
+
+def mir_controls(mir):
+    """Change one real method at a time and require rejection at the intended boundary."""
+    method = re.search(r"^fn dsa::[^\n]*::sign\(_1: &lean_ml_dsa::SigningKey<MlDsa44>.*?^}", mir, re.M | re.S)
+    if not method:
+        raise ValueError("missing ML-DSA-44 signing method")
+    sign = method[0]
+    cases = {
+        "scheme": (mir.replace("Scheme::MlDsa44;", "Scheme::MlDsa65;", 1), "wrong scheme"),
+        "arguments": (mutate(sign, "copy _2, move _3", "move _3, copy _2"), "unexpected sign MIR"),
+        "context": (mutate(sign, "let _4: &[u8; 0]", "let _4: &[u8; 1]"), "expected empty context"),
+        "extra call": (mutate(sign, "bb0: {", "bb0: { _0 = extra() -> [return: bb1, unwind continue];"),
+                       "unexpected sign MIR"),
+        "control flow": (sign[:-1] + "    bb2: { return; }\n}", "unexpected sign MIR"),
+        "missing method": ("", "missing MlDsa44 methods"),
+        "duplicate method": (sign + "\n" + sign, "duplicate method"),
+    }
+    rejected = []
+    for name, (changed, error) in cases.items():
+        try:
+            bindings(changed if name == "scheme" else mutate(mir, sign, changed))
+        except ValueError as exc:
+            if not str(exc).startswith(error):
+                raise
+            rejected.append(name)
+        else:
+            raise RuntimeError(f"accepted changed trait MIR: {name}")
+    return rejected
+
+
+def snapshot():
+    files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", FORMAL / "lean-toolchain",
+             ROOT / "scripts/check_dsa.py", ROOT / "scripts/check_lean_library.py",
+             *(ROOT / "scripts").glob("dsa_*.py"),
+             *(FORMAL / "Dsa").rglob("*"), *(FORMAL / "LeanCrypto").glob("*.lean")]
+    for crate in ("crypto", "ml-dsa", "slh-dsa", "keccak-lanes"):
+        base = ROOT / "crates" / crate
+        files.extend([base / "Cargo.toml", *(base / "src").rglob("*.rs")])
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(files) if p.is_file() and p.suffix != ".md"}
 
 
 def check_inputs():
@@ -54,7 +98,7 @@ def check_inputs():
     lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True)
     if f"version {version}," not in lean:
         raise SystemExit(f"Expected Lean {version}, got {lean}")
-    return native
+    return native, lean.strip()
 
 
 def check_native(build, native, compile_module, lean):
@@ -87,17 +131,31 @@ def check_native(build, native, compile_module, lean):
     lean("--run", "Dsa/Native/Audit.lean", *variants)
 
 
-def check(build, variants, native):
+def check(build, variants, native, evidence):
     mir = build / "traits.mir"
     subprocess.run(["cargo", "+1.97.1", "rustc", "--locked", "--lib", "-p", "lean-crypto",
                     "--no-default-features", "--features", "ml-dsa,slh-dsa", "--",
                     f"--emit=mir={mir}"], cwd=ROOT, check=True)
     (build / "Dsa").mkdir()
-    (build / "Dsa/Rust.lean").write_text(bindings(mir.read_text(encoding="utf-8")), encoding="utf-8")
+    source = mir.read_text(encoding="utf-8")
+    (build / "Dsa/Rust.lean").write_text(bindings(source), encoding="utf-8")
+    evidence["rejected"] = mir_controls(source)
     env = dict(os.environ, LEAN_PATH=str(build))
 
-    def lean(*args):
-        subprocess.run(["lean", "-DwarningAsError=true", *args], cwd=FORMAL, env=env, check=True)
+    def lean(*args, reject=None):
+        result = subprocess.run(["lean", "-DwarningAsError=true", *args], cwd=FORMAL, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        with (build / "lean.log").open("a", encoding="utf-8") as log:
+            print(*args, file=log)
+            log.write(result.stdout)
+        if reject:
+            if result.returncode == 0 or reject not in result.stdout:
+                raise RuntimeError(f"expected {reject}\n{result.stdout}")
+        elif result.returncode:
+            raise RuntimeError(result.stdout)
+        elif args[0] == "--run":
+            print(result.stdout.strip())
+            evidence["audits"][args[1]] = result.stdout.strip()
 
     def compile_module(module, src=FORMAL):
         out = build / (module + ".olean")
@@ -115,11 +173,49 @@ def check(build, variants, native):
     lean("--run", "Dsa/Audit.lean", *variants)
     check_native(build, native, compile_module, lean)
 
+    # Rebuild one variant in isolation. Run the unmodified audit with the full inventory.
+    variant = variants[0]
+    module = f"Dsa/{variant}"
+    original = (FORMAL / (module + ".lean")).read_text(encoding="utf-8")
+    for name, modified, expected in [
+        ("missing theorem", mutate(original, "theorem layout", "theorem removed_layout"),
+         f"required correctness theorem missing: Dsa.{variant}.layout"),
+        ("injected assumption", original + "\npublic axiom Dsa.injected : False\n",
+         "unexpected dependency Dsa.injected"),
+    ]:
+        shadow = build / name.replace(" ", "-")
+        # Lean selects the search root by namespace, so include the sibling modules.
+        shutil.copytree(build / "Dsa", shadow / "Dsa")
+        path = shadow / (module + ".lean")
+        path.write_text(modified, encoding="utf-8")
+        env["LEAN_PATH"] = os.pathsep.join([str(shadow), str(build)])
+        lean("-R", shadow, "-o", path.with_suffix(".olean"), path)
+        lean("--run", "Dsa/Audit.lean", *variants, reject=expected)
+        evidence["rejected"].append(name)
+
 
 if __name__ == "__main__":
-    native = check_inputs()
+    build = FORMAL / ".cache/dsa-evidence" / str(time.time_ns())
+    build.mkdir(parents=True)
+    print(build, flush=True)
+    (build / "Cargo.lock").write_bytes((ROOT / "Cargo.lock").read_bytes())
+    native, lean_version = check_inputs()
     variants = [v for v, required in PARAMETERS.values() if required]
     if not variants:
         raise SystemExit("No DSA variant proofs found")
-    with tempfile.TemporaryDirectory(prefix="dsa-proofs-") as tmp:
-        check(Path(tmp), variants, native)
+    evidence = {
+        "version": 1, "traits": variants, "native": native, "lean": lean_version,
+        "rustc": subprocess.check_output(["rustc", "+1.97.1", "-vV"], text=True).strip(),
+        "cargo": subprocess.check_output(["cargo", "+1.97.1", "-V"], text=True).strip(),
+        "inputs": snapshot(), "audits": {}, "passed": False,
+    }
+    try:
+        check(build, variants, native, evidence)
+        if snapshot() != evidence["inputs"]:
+            raise RuntimeError("DSA inputs changed during verification")
+        evidence["passed"] = True
+    finally:
+        evidence["generated"] = {
+            p.relative_to(build).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in [*build.glob("*.mir"), *(build / "Dsa").rglob("Rust*.lean")]}
+        (build / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
