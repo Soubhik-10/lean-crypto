@@ -1,6 +1,6 @@
 module
 
-public import Dsa.SlhWrapper
+public import Dsa.Native.SlhEffects
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256f
@@ -18,6 +18,9 @@ theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256f RustSlhApi.SlhDsaShak
 
 theorem prepared : SlhWrapper.Prepared RustSlh.SlhDsaShake256f 960 :=
   SlhWrapper.prepared (by decide)
+
+theorem buffers : Slh.Effects.Contract RustSlh.SlhDsaShake256f :=
+  Slh.Effects.contract _
 
 theorem all_tree_bits (tree : LeanCrypto.Field 8) :
     Slh.index tree.toList RustSlh.SlhDsaShake256f.treeBits =

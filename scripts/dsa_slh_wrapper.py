@@ -212,7 +212,13 @@ def algorithm(src):
         hashes.parent(tree.position(self.xmss_height,0),left,right)==root""")
     ):
         raise ValueError("Unexpected SLH top tree construction")
-    require(bodies["sign"], """
+    require(main, "const WOTS_BYTES:usize=(2*N+3)*N;",
+            "fn fors_bytes(&self)->usize { self.fors_trees*(self.fors_height+1)*N }",
+            "fn xmss_bytes(&self)->usize { Self::WOTS_BYTES+self.xmss_height*N }",
+            "fn signature_len(&self)->usize { N+self.fors_bytes()+self.layers*self.xmss_bytes() }")
+    # No skipped statements before the guard, between slice writes, or after
+    # the last layer. In particular a prepended write must not be accepted.
+    if tokens(bodies["sign"]) != tokens("""
         if ctx.len()>255 || sk.len()!=4*N || signature.len()!=self.signature_len() { return false; }
         let (private,pk)=sk.split_at(2*N);
         let (sk_seed,prf)=private.split_at(N);
@@ -223,17 +229,39 @@ def algorithm(src):
         let (fors,hypertree)=rest.split_at_mut(self.fors_bytes());
         hash::message(prf,random,msg,ctx,r);
         let mut path=self.indices(r,pk,msg,ctx);
-        let hashes=Hashes::<N>::new(pk_seed);""",
-        """let addr=Address::new(0,path.tree);
+        let hashes=Hashes::<N>::new(pk_seed);
+        #[cfg(all(test,target_arch="x86_64",target_feature="sse2"))]
+        let fors_start=fors::begin();
+        let addr=Address::new(0,path.tree);
         let tree=addr.domain(FORS_TREE,path.leaf);
         let secret=addr.domain(FORS_PRF,path.leaf);
-        let mut roots=hashes.start(addr.domain(FORS_ROOTS,path.leaf));""",
-        """for (&target,part) in path.fors.iter().zip(fors.chunks_exact_mut((1+self.fors_height)*N)){
-            let (selected,auth)=part.split_at_mut(N);""",
-        "roots.update(&leaves.build(self.fors_height,target,selected,auth));",
-        "hashes.node(secret.position(0,i),sk_seed)", "selected.copy_from_slice(&value);",
-        "hashes.node(tree.position(0,i),&value)", "roots.update(&root);", "finish(roots)",
-        """for (layer,part) in hypertree.chunks_exact_mut(self.xmss_bytes()).enumerate() {
+        let mut roots=hashes.start(addr.domain(FORS_ROOTS,path.leaf));
+        #[cfg(all(target_arch="x86_64",target_feature="sse2"))]
+        let leaves={
+            #[cfg(test)] let enabled=fors::batched();
+            #[cfg(not(test))] let enabled=true;
+            enabled.then(|| fors::Leaves::new(&hashes,sk_seed,tree,secret))
+        };
+        for (&target,part) in path.fors.iter().zip(fors.chunks_exact_mut((1+self.fors_height)*N)){
+            let (selected,auth)=part.split_at_mut(N);
+            #[cfg(all(target_arch="x86_64",target_feature="sse2"))]
+            if let Some(leaves)=&leaves {
+                roots.update(&leaves.build(self.fors_height,target,selected,auth));
+                continue;
+            }
+            let root=hashes.build(tree,self.fors_height,target,auth,|i| {
+                let mut value=hashes.node(secret.position(0,i),sk_seed);
+                if i==target { selected.copy_from_slice(&value); }
+                let leaf=hashes.node(tree.position(0,i),&value);
+                value.zeroize();
+                leaf
+            });
+            roots.update(&root);
+        }
+        let mut node:[u8;N]=finish(roots);
+        #[cfg(all(test,target_arch="x86_64",target_feature="sse2"))]
+        fors::end(fors_start);
+        for (layer,part) in hypertree.chunks_exact_mut(self.xmss_bytes()).enumerate() {
             let (sig,auth)=part.split_at_mut(Self::WOTS_BYTES);
             let addr=Address::new(layer,path.tree); let digits=wots::digits(&node);
             if let Some(mut nodes)=top_nodes.filter(|_| layer==self.layers-1) {
@@ -249,10 +277,13 @@ def algorithm(src):
                 break;
             }
             node=hashes.build(addr.domain(TREE,0),self.xmss_height,path.leaf,auth,|i| {
-            let sign=(i==path.leaf).then_some((digits.as_slice(),&mut *sig));
-            hashes.wots_leaf(addr,i,sk_seed,sign)
-        },);
-        path.ascend(self.xmss_height); } true""")
+                let sign=(i==path.leaf).then_some((digits.as_slice(),&mut *sig));
+                hashes.wots_leaf(addr,i,sk_seed,sign)
+            },);
+            path.ascend(self.xmss_height);
+        }
+        true"""):
+        raise ValueError("Unexpected SLH signing flow")
     require(bodies["verify"], """
         if ctx.len()>255 || pk.len()!=2*N || signature.len()!=self.signature_len() { return false; }
         let (r,rest)=signature.split_at(N);
@@ -382,6 +413,40 @@ def cachedPath {{n : Nat}} (empty : Field n) : Nat → Nat → Nat → Bytes →
     let sibling := (nodes.drop ((i ^^^ 1) * n)).take n
     (parse n sibling).getD empty :: cachedPath empty d (count/2) (i/2) (nodes.drop (count*n))
 
+/-- Copy contiguous rows, exposing any untouched suffix to the proof. -/
+def copyRows : Bytes → List Bytes → Bytes
+  | dst, [] => dst
+  | dst, row :: rest => row ++ copyRows (dst.drop row.length) rest
+
+/-- The wrapper checks the length before calling the builder. Its final
+comparison can still fail after all the public cache rows are written. -/
+def prepareInto (p : SlhParams) (dst root : Bytes)
+    (build : Unit → List (Field p.n) × Field p.n) : Option Bytes × Bytes :=
+  if dst.length ≠ cacheLen p then (none, dst)
+  else
+    let (rows, computed) := build ()
+    let saved := copyRows dst (rows.map Vector.toList)
+    (if computed.toList = root then some saved else none, saved)
+
+/-- None records rejection without any destination writes. The secret and
+randomizer have the fixed widths supplied by the two public entry points. -/
+def writeInto (p : SlhParams) (ctx dst : Bytes)
+    (parts : Unit → Field p.n × List Bytes × List Bytes) : Option Bytes :=
+  if 255 < ctx.length ∨ dst.length ≠ RustSlh.signatureLen p then none
+  else
+    let (r, fs, xs) := parts ()
+    let rest := dst.drop p.n
+    let k := p.forsTrees * (p.forsHeight + 1) * p.n
+    some (r.toList ++ (copyRows (rest.take k) fs ++ copyRows (rest.drop k) xs))
+
+def randomizedWrite {{E : Type}} (p : SlhParams) (ctx dst : Bytes)
+    (rng : (size : Nat) → Except E (Field size)) (sign : Field p.n → Option Bytes) :
+    Option Nat × Option Bytes :=
+  if {guard[1]} < ctx.length ∨ dst.length ≠ RustSlh.signatureLen p then (none, none)
+  else (some p.n, match rng p.n with
+    | .error _ => none
+    | .ok r => sign r)
+
 open Dsa.Slh
 variable {{n w : Nat}} {{Sig E : Type}} (b : Engine n w Sig Unit)
 
@@ -427,6 +492,11 @@ def bindings(crate, mir):
     result = translate(src, mir)
     # Bypass the input hashes here so these controls test the translation itself.
     for path, before, after in (
+        ("lib", "if nodes.len() != Self::TOP_TREE_CACHE_LEN",
+         "nodes.fill(0); if nodes.len() != Self::TOP_TREE_CACHE_LEN"),
+        ("lib", "if context.len() > 255 || output.len()",
+         "rng.try_fill_bytes(&mut [0; 1]).map_err(|_| Error::new())?; if context.len() > 255 || output.len()"),
+        ("algorithm", "if ctx.len() > 255 || sk.len()", "signature.fill(0); if ctx.len() > 255 || sk.len()"),
         ("lib", "P::verify(&self.0, message, context", "P::verify(&self.0, context, message"),
         ("hash", "bytes[8..16]", "bytes[4..12]"),
         ("tree", "level + 1, index), left, right", "level + 1, index), right, left"),

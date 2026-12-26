@@ -1,6 +1,6 @@
 module
 
-public import Dsa.SlhWrapper
+public import Dsa.Native.SlhEffects
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256s
@@ -18,5 +18,8 @@ theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256s RustSlhApi.SlhDsaShak
 
 theorem prepared : SlhWrapper.Prepared RustSlh.SlhDsaShake256s 16320 :=
   SlhWrapper.prepared (by decide)
+
+theorem buffers : Slh.Effects.Contract RustSlh.SlhDsaShake256s :=
+  Slh.Effects.contract _
 
 end Dsa.Native.SlhDsaShake256s
