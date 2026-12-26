@@ -135,6 +135,11 @@ def check_native(build, native, compile_module, lean):
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
         variants.extend(checked)
+        if family == "ml-dsa":
+            from dsa_ml_sampling import sampling
+
+            sampling(ROOT)
+            compile_module("Dsa/Native/MlSampling")
     lean("--run", "Dsa/Native/Audit.lean", *variants)
 
 

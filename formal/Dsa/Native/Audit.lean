@@ -17,6 +17,11 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlWire.pack_aligned, `Dsa.Native.MlWire.unpack_loop,
       `Dsa.Native.MlWire.polynomial_roundtrip, `Dsa.Native.MlWire.norm_check,
       `Dsa.Native.MlWire.response_decode,
+      `Dsa.Native.MlSampling.refills, `Dsa.Native.MlSampling.uniform, `Dsa.Native.MlSampling.nonce,
+      `Dsa.Native.MlSampling.eta_stream, `Dsa.Native.MlSampling.mask_stream,
+      `Dsa.Native.MlSampling.challenge_stream, `Dsa.Native.MlSampling.challenge_bytes,
+      `Dsa.Native.MlSampling.address, `Dsa.Native.MlSampling.matrix,
+      `Dsa.Native.MlSampling.sampling44, `Dsa.Native.MlSampling.sampling65,
       `Dsa.Native.MlHints.increasing_iff, `Dsa.Native.MlHints.parse_iff,
       `Dsa.Native.MlHints.canonical_payload]
   if variants.any (·.startsWith "Slh") then
@@ -57,5 +62,6 @@ private def audit (variants : List String) : CoreM Unit := do
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
+  let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlSampling :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }
