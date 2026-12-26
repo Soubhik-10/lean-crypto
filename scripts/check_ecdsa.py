@@ -343,7 +343,6 @@ def translate(src):
            f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
     out.append(generator)
-    out.append(arithmetic_bindings(arith, carry))
     # Check the complete public schedule, leaving the scalar order to Lean.
     schedule = one(r"fn mul_add_public\([^{]+\{(.*?)\n    \}", point)
     schedule = " ".join(re.sub(r"//[^\n]*", "", schedule).split())
@@ -361,6 +360,7 @@ def translate(src):
     out.append(f"def publicOrder : Bool := {str((first, second) == ('a', 'b')).lower()}")
     mask = one(r"low\.0\[N - 1\] &= (0x[0-9a-f]+);", arith)
     right, left = one(r"\(product\[i \+ N - 1\] >> (\d+)\) \| \(product\[i \+ N\] << (\d+)\)", arith)
+    out.append(arithmetic_bindings(arith, carry, mask, right, left))
     out += [f"def fieldMask : Nat := {mask}", f"def foldRight : Nat := {right}",
             f"def foldLeft : Nat := {left}"]
     for family in ("p384", "p521"):
@@ -369,6 +369,8 @@ def translate(src):
                 "params::FIELD_PRIME", "field: FIELD", "order: Modulus::new(params::SCALAR_ORDER)",
                 "b: params::CURVE_B", "bytes: SECRET_KEY_BYTES")):
             raise ValueError("unexpected wire parameters for " + family)
+        if family == "p521" and "Modulus::p521_field(params::FIELD_PRIME)" not in curve:
+            raise ValueError("unexpected P-521 field constructor")
         out.append("namespace " + family.upper())
         limbs, nonce_bits, nonce_width = one(
             r"curve_api!\((\d+), CurveHash, rfc6979::bigint::U(\d+), (\d+)\)", curve)
@@ -408,7 +410,7 @@ def main():
                    FORMAL / "Ecdsa/Power.lean"])
     curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
               FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean"]
-    curves.append(FORMAL / "Ecdsa/P384Arithmetic.lean")
+    curves.extend([FORMAL / "Ecdsa/P384Arithmetic.lean", FORMAL / "Ecdsa/P521Arithmetic.lean"])
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
     sec1 = FORMAL / "Ecdsa/Sec1.lean"
@@ -434,6 +436,8 @@ def main():
         ("order", "point.rs", "[&a, &b].into_iter()", "[&b, &a].into_iter()", "P521"),
         ("mask", "arithmetic.rs", "low.0[N - 1] &= 0x1ff", "low.0[N - 1] &= 0xff", "P521"),
         ("fold", "arithmetic.rs", "product[i + N] << 55", "product[i + N] << 54", "P521"),
+        ("route", "arithmetic.rs", "if self.mersenne {\n            return self.reduce_mersenne",
+         "if !self.mersenne {\n            return self.reduce_mersenne", "P521"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
         ("destination", "arithmetic.rs", "skip(i + N)", "skip(i + N + 1)", None),
         ("digit", "arithmetic.rs", "two[0] = 2;", "two[0] = 3;", "P384Arithmetic"),

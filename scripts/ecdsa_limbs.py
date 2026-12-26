@@ -3,7 +3,7 @@
 import re
 
 
-def arithmetic_bindings(source, carry):
+def arithmetic_bindings(source, carry, mask, right, left):
     def require(method, expected):
         body, = re.findall(r"^    (?:pub\(crate\) )?(?:const )?fn " + method
                            + r"\b[^{]+\{(.*?)^    \}", source, re.S | re.M)
@@ -59,8 +59,9 @@ def arithmetic_bindings(source, carry):
         product.zeroize();
         result
     """)
+    route, = re.findall(r"if (!?)self\.mersenne \{\s+return self\.reduce_mersenne\(product\);", source)
     require("reduce_product", """
-        if self.mersenne {
+        if FLAGself.mersenne {
             return self.reduce_mersenne(product);
         }
         for i in 0..N {
@@ -83,7 +84,7 @@ def arithmetic_bindings(source, carry):
         let (reduced, borrow) = candidate.sub_with_borrow(self.modulus);
         let subtract = Choice::from((product[2 * N] | (borrow ^ 1)) as u8);
         Uint::conditional_select(&candidate, &reduced, subtract)
-    """.replace("CARRY", carry))
+    """.replace("CARRY", carry).replace("FLAG", route))
     require("new", """
         assert!(N > 0 && N <= 9);
         assert!(modulus.0[0] & 1 == 1);
@@ -221,4 +222,24 @@ def arithmetic_bindings(source, carry):
         let exponent = self.modulus.sub_with_borrow(Uint(two)).0;
         self.pow_public(a, exponent)
     """.replace("DIGIT", digit))
-    return f"def inverseSub : Nat := {digit}"
+    require("reduce_mersenne", """
+        let mut low = Uint::ZERO;
+        low.0.copy_from_slice(&product[..N]);
+        low.0[N - 1] &= MASK;
+        let high = Uint(core::array::from_fn(|i| {
+            (product[i + N - 1] >> RIGHT) | (product[i + N] << LEFT)
+        }));
+        self.add(low, high)
+    """.replace("MASK", mask).replace("RIGHT", right).replace("LEFT", left))
+    require("p521_field", """
+        let mut limb = 0;
+        while limb < 8 {
+            assert!(modulus.0[limb] == u64::MAX);
+            limb += 1;
+        }
+        assert!(modulus.0[8] == 0x1ff);
+        Self {
+            modulus, low_inverse: 0, radix_squared: Uint::ONE, mersenne: true,
+        }
+    """)
+    return f"def inverseSub : Nat := {digit}\ndef foldWhen : Bool := {str(not route).lower()}"

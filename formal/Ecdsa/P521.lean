@@ -2,6 +2,7 @@ import Ecdsa.Der
 import Ecdsa.Point
 import Ecdsa.Rust
 import Ecdsa.Window
+import Ecdsa.Power
 
 namespace Ecdsa.P521
 
@@ -21,7 +22,7 @@ theorem parameters :
     (GENERATOR_Y^2 + 3*GENERATOR_X) % FIELD_PRIME =
     (GENERATOR_X^3 + CURVE_B) % FIELD_PRIME := by decide
 
-theorem source : publicOrder = true ∧ fieldMask = 511 ∧ foldRight = 9 ∧ foldLeft = 55 ∧
+theorem source : publicOrder = true ∧ foldWhen = true ∧ fieldMask = 511 ∧ foldRight = 9 ∧ foldLeft = 55 ∧
     hashCounts routes true = (1,0,1,0) ∧ hashCounts routes false = (1,0,0,0) := by decide
 
 theorem inputs (len r s : Nat) :
@@ -97,10 +98,10 @@ theorem square_field (xs : List Nat) (h : xs.sum < FIELD_PRIME) :
     foldProduct (square xs) = xs.sum * xs.sum % FIELD_PRIME := by
   rw [square_correct, product _ _ h h]
 
-theorem inverse (a : Nat) (fermat : a^(FIELD_PRIME-1) % FIELD_PRIME = 1) :
+theorem inverse (a : Nat) (prime : Indexed.Prime FIELD_PRIME) (ha : valid FIELD_PRIME a) :
     (a * (a^(FIELD_PRIME-2) % FIELD_PRIME)) % FIELD_PRIME = 1 := by
   rw [Nat.mul_mod_mod, Nat.mul_comm, ← Nat.pow_succ, show (FIELD_PRIME-2).succ =
-    FIELD_PRIME - 1 by decide, fermat]
+    FIELD_PRIME - 1 by decide, Indexed.fermat prime ha]
 
 theorem sqrt_exponent : (FIELD_PRIME + 1) / 4 = 2^519 := by decide
 
