@@ -438,11 +438,12 @@ fn main() {
         .or_else(|_| std::env::var("PROCESSOR_IDENTIFIER"))
         .unwrap_or_else(|_| std::env::consts::ARCH.into());
     eprintln!(
-        "revision={revision} rust={rust} cpu={cpu} target={}-{} features=ml-dsa,slh-dsa,sphincs:{},asm-keccak:{} rustflags={:?}",
+        "revision={revision} rust={rust} cpu={cpu} target={}-{} features=ml-dsa,slh-dsa,sphincs:{},asm-keccak:{},shared-shake:{} rustflags={:?}",
         std::env::consts::ARCH,
         std::env::consts::OS,
         cfg!(feature = "sphincs"),
         cfg!(feature = "asm-keccak"),
+        cfg!(feature = "shared-shake"),
         std::env::var_os("RUSTFLAGS").unwrap_or_default()
     );
     if samples > 0 {

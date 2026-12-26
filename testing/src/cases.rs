@@ -63,9 +63,15 @@ fn signature_mutations(index: u64) -> [(usize, u8); 12] {
 #[test]
 fn mutation_cycle_reaches_every_bit() {
     let mut seen = [0; lean_sphincs::SIGNATURE_BYTES];
+    // Check each field within its own cycle. Extra sweeps of shorter fields
+    // during the FORS cycle must not mask a repeated bit.
+    let widths = [20, 340, 3400, 4, 800, 100, 4, 800, 100, 4, 800, 400];
     for index in 0..17 * 10 * 20 * 8 {
-        for (offset, bit) in signature_mutations(index) {
-            seen[offset] |= bit;
+        for ((offset, bit), width) in signature_mutations(index).into_iter().zip(widths) {
+            if index < width * 8 {
+                assert_eq!(seen[offset] & bit, 0, "repeated bit at byte {offset}");
+                seen[offset] |= bit;
+            }
         }
     }
     assert!(seen.iter().all(|&bits| bits == u8::MAX));
