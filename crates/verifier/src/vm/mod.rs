@@ -23,7 +23,6 @@ mod whir;
 
 use bus::{ColumnClaim, n_xi_powers, table_sumcheck, verify_bus_balance, xi_form_base};
 pub(crate) use bytecode::Bytecode;
-use core::ops::Range;
 pub(crate) use field::E;
 use field::{K, powers};
 use hash::Digest;
@@ -34,7 +33,7 @@ use layout::{
 };
 use multilinear::{dot, eq_eval, eq_kernel, multilinear_eval};
 use ring_switch::ring_switch;
-use transcript::{Read, Transcript};
+use transcript::Transcript;
 use whir::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE, verify_whir};
 
 /// Why a proof was rejected.
@@ -160,21 +159,6 @@ fn read_ood(
     Ok((Box::new(move |x| eq_eval(&z, x)), value))
 }
 
-/// What a walk of the proof leaves behind, for a prover that proves this verification in turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Summary {
-    /// The announced sizes: the memory's log size and each table's row count.
-    pub log_memory: usize,
-    pub table_rows: Vec<u64>,
-    pub log_inv_rate: usize,
-    /// Where the bus's bytecode sumcheck leaves the stacked bytecode, `(zeta_low, r)`. Its value there is the claim an aggregate defers.
-    pub bytecode_point: Vec<E>,
-    /// The positions of the scalars the Keccak reduction reads, in [`Read::scalars`].
-    pub keccak_scalars: Range<usize>,
-    /// What the walk read of the proof.
-    pub read: Read,
-}
-
 /// Exposed for the Keccak reduction's benchmark and tests: a batch of `2^log_steps` permutations proved alone, a state
 /// committed every `depth` rounds, the committed states the stack's first words and zero past their last lane.
 ///
@@ -241,7 +225,7 @@ fn verify_keccak_batch(
         log_inv_rate,
         &claims,
     )?;
-    transcript.finish().map(drop)
+    transcript.finish()
 }
 
 /// Variables of the word index the KECCAK table's claims are batched by: the output words at 0, the input words from
@@ -272,7 +256,7 @@ pub fn verify_execution(
     bytecode: &Bytecode,
     public_input: &[u8; 32],
     proof: &[u8],
-) -> Result<Summary, VerifierError> {
+) -> Result<(), VerifierError> {
     let public_input = Digest(*public_input);
     let mut transcript = Transcript::new(proof, bytecode.fiat_shamir_iv, public_input, true);
 
@@ -368,7 +352,6 @@ pub fn verify_execution(
     // input words at the table's point (`keccak_claims`), which the reduction takes: they leave the batch, their columns
     // having no placement.
     let (point, values) = &evaluations[OP_KECCAK];
-    let keccak_start = transcript.scalars_read();
     let [output, inputs] = keccak_claims(
         &mut transcript,
         &values[KECCAK_OUT..KECCAK_OUT + OUTPUT_WORDS],
@@ -381,7 +364,6 @@ pub fn verify_execution(
         (&output.0, output.1),
         (&inputs.0, inputs.1),
     )?;
-    let keccak_scalars = keccak_start..transcript.scalars_read();
 
     // 7] Ring-switching: the opening's slices. Its claim is supported on q_keccak's region of the stack, so its weight
     // carries the placement's selector, and it leads the batch, taking the first power.
@@ -409,15 +391,7 @@ pub fn verify_execution(
             VerifierError::BytecodeValue,
         )?;
     }
-    let read = transcript.finish()?;
-    Ok(Summary {
-        log_memory: layout.log_memory,
-        table_rows,
-        log_inv_rate: log_inverse_rate as usize,
-        bytecode_point: bus.bytecode_point,
-        keccak_scalars,
-        read,
-    })
+    transcript.finish()
 }
 
 #[cfg(test)]

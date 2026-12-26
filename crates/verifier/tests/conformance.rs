@@ -227,6 +227,11 @@ fn malformed_proofs_and_wrong_claims_match_reference_rejection() {
     let expected = claims(&expected);
     let bytes = proof.to_bytes();
     assert!(compare(&expected, &bytes));
+    let value_start = DEFERRED_BYTES - FIELD_BYTES;
+    assert!(bytes[..value_start].iter().all(|&byte| byte == 0));
+    let mut wrong_value = bytes.clone();
+    wrong_value[value_start] ^= 1;
+    assert!(!compare(&expected, &wrong_value));
     for length in [
         0,
         1,

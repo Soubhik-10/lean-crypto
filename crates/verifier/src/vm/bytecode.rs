@@ -13,6 +13,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 #[derive(Clone, Debug)]
 pub struct Bytecode {
     len: usize,
+    first_word: K,
     pub(crate) fiat_shamir_iv: Digest,
     /// The values cut into blocks of `2^BLOCK_LOG` consecutive ones: a block's index is the high coordinates, a
     /// position within it the low ones. For each block, every distinct nonzero value, with the positions where it
@@ -74,6 +75,7 @@ impl Bytecode {
             .collect();
         Ok(Self {
             len: stacked_bytecode.len(),
+            first_word: K(stacked_bytecode[0]),
             fiat_shamir_iv,
             blocks,
         })
@@ -81,6 +83,17 @@ impl Bytecode {
 
     pub const fn len(&self) -> usize {
         self.len
+    }
+
+    /// At the all-zero point used by leaf proofs only the first word has nonzero weight.
+    pub fn check_deferred(&self, point: &[E], value: E) -> Result<(), VerifierError> {
+        let variables = self.len.ilog2() as usize;
+        let expected = if point.len() == variables && point.iter().all(|&x| x == E::ZERO) {
+            E::from(self.first_word)
+        } else {
+            self.evaluate(point)?
+        };
+        require(expected == value, VerifierError::BytecodeValue)
     }
 
     /// The multilinear at an LSB-first `point`, equal to `multilinear_eval` of its values.
@@ -174,7 +187,21 @@ mod tests {
                 .collect();
             let words: Vec<K> = stacked_bytecode.iter().map(|&word| K(word)).collect();
             let bytecode = Bytecode::new(&stacked_bytecode, None).expect("a program");
-            assert_eq!(bytecode.evaluate(&point), multilinear_eval(&words, &point));
+            let value = multilinear_eval(&words, &point).unwrap();
+            assert_eq!(bytecode.evaluate(&point), Ok(value));
+            assert_eq!(bytecode.check_deferred(&point, value), Ok(()));
+
+            let zero = vec![E::ZERO; variables];
+            let value = bytecode.evaluate(&zero).unwrap();
+            assert_eq!(bytecode.check_deferred(&zero, value), Ok(()));
+            assert_eq!(
+                bytecode.check_deferred(&zero, value + E::ONE),
+                Err(VerifierError::BytecodeValue)
+            );
+            assert_eq!(
+                bytecode.check_deferred(&zero[1..], value),
+                Err(VerifierError::MultilinearSize)
+            );
         }
     }
 }

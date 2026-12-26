@@ -71,13 +71,8 @@ impl Verifier {
         let public_input = statement.finalize();
         vm::verify_execution(&self.bytecode, &public_input.0, &proof.execution)
             .map_err(|_| VerifyError::Proof)?;
-        let value = self
-            .bytecode
-            .evaluate(&proof.point)
-            .map_err(|_| VerifyError::Proof)?;
-        if value != proof.value {
-            return Err(VerifyError::Proof);
-        }
-        Ok(())
+        self.bytecode
+            .check_deferred(&proof.point, proof.value)
+            .map_err(|_| VerifyError::Proof)
     }
 }
