@@ -186,10 +186,8 @@ fn affected(group: Group, path: &str) -> bool {
             .into_iter()
             .any(crate_input)
             || path.starts_with("formal/Dsa/")
-            || matches!(
-                path,
-                "scripts/check_dsa.py" | "scripts/dsa_mir.py" | "scripts/dsa_native_mir.py"
-            );
+            || matches!(path, "scripts/check_dsa.py" | "scripts/check_lean_library.py")
+            || (path.starts_with("scripts/dsa_") && path.ends_with(".py"));
     }
     if path.starts_with("formal/Adapters/") {
         return group == Group::V160 && path == "formal/Adapters/V160.lean";
@@ -471,6 +469,15 @@ mod tests {
         );
         let signature = check(&names, "formal/LeanCrypto/Signature.lean\0", true);
         assert_eq!((signature.all.covered, signature.all.pending), (1, 2));
+        for path in [
+            "scripts/dsa_ml_wrapper.py",
+            "scripts/dsa_slh_wrapper.py",
+            "scripts/check_lean_library.py",
+        ] {
+            let dsa = check(&names, path, true);
+            assert_eq!((dsa.all.covered, dsa.all.pending), (2, 1));
+            assert_eq!(dsa.groups[&Group::Dsa], Status::Pending);
+        }
         for path in ["Cargo.lock", "formal/LeanCrypto/Bytes.lean"] {
             let all = check(&names, path, true);
             assert_eq!((all.all.covered, all.all.pending, all.all.review), (0, 3, 0));
