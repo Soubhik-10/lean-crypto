@@ -46,6 +46,7 @@ ok 'Invalid targets, groups, corpus weighting and duplicate selections rejected'
     physical_cpu_ids(){ printf '%s\n' 0 1; }
     prover_plan "$capabilities" >"$TEST_DIR/small-host.json"
     jq -e '([.jobs[].threads]|unique)==[1,2]' "$TEST_DIR/small-host.json" >/dev/null
+    threads=1,1.0 expect_failure prover_plan "$capabilities"
     fixture_counts <"$TEST_DIR/prover-plan.json" >"$TEST_DIR/counts.json"
     jq -e '.sphincs==32 and .xmss==128' "$TEST_DIR/counts.json" >/dev/null
 )

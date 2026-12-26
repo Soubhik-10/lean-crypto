@@ -48,7 +48,8 @@ sixteen allowed physical cores, and these workloads:
 | Recursive: 2 × 16 leanSPHINCS | `recursion --n 2 --xmss-per-leaf 0 --sphincs-per-leaf 16` |
 
 On a machine with sixteen available cores this is 24 jobs. Smaller hosts adapt
-the default worker counts. Explicit `--threads` values must fit the allocation.
+the default worker counts. Explicit `--threads` values must be distinct and fit
+the allocation.
 The full preset adds larger/mixed inputs, deeper recursion and more worker counts.
 
 Use `--target native`, `avx2`, `avx2-gfni` or `avx512`. Unsupported instruction

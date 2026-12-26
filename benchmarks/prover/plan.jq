@@ -9,6 +9,7 @@ known(csv($workloads;$preset.workloads);($c.workloads|keys);"workload") as $work
 (if $repeat=="" then $preset.repeat else $repeat|tonumber end) as $repeat |
 (if $rate=="" then $c.log_inverse_rate else $rate|tonumber end) as $rate |
 if $repeat<2 or $repeat>128 or ($repeat|floor)!=$repeat or ($threads|length)==0 or
+ ($threads|length)!=($threads|unique|length) or
  any($threads[];. < 1 or .>($cpus|length) or floor!=.) or ($rate|floor)!=$rate or $rate<1 or $rate>4
 then error("Invalid repeat, worker count or inverse rate") else . end |
 (if $target=="native" then [] elif $target=="avx2" then ["avx2"]
