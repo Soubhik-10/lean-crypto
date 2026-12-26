@@ -70,7 +70,8 @@ jq -n '{schema_version:2,sampling:{passes:2,samples_per_case:5,outliers_removed:
     {pass:1,iterations:2,work_items_per_iteration:4,elapsed_ns:[8,16,24,32,808]},
     {pass:2,iterations:1,work_items_per_iteration:2,elapsed_ns:[8,10,12,14,16]}]}]}' >"$TEST_DIR/published.json"
 jq -r -f "$HERE/suite/normalize.jq" "$TEST_DIR/published.json" | awk -v resamples=100 -f "$HERE/suite/stats.awk" | \
-    jq -e '.median_ns==4.5 and .samples==10 and .pass_medians_ns==[3,6]' >/dev/null
+    jq -e '.median_ns==4.5 and .samples==10 and .pass_medians_ns==[3,6] and
+      has("median_ci95_ns") and .median_ci95_ns==null and .bootstrap_resamples==0' >/dev/null
 jq '.measurements[0].passes[1].elapsed_ns|=.[1:]' "$TEST_DIR/published.json" >"$TEST_DIR/partial.json"
 expect_failure jq -r -f "$HERE/suite/normalize.jq" "$TEST_DIR/partial.json"
 jq '.measurements[0].passes[1].pass=1' "$TEST_DIR/published.json" >"$TEST_DIR/duplicate-pass.json"
