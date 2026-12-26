@@ -119,7 +119,7 @@ fn run(options: Options) -> Result<(), Error> {
     let mut record = json!({
         "schema_version": 1, "status": "running", "master_seed": hex::encode(options.seed),
         "start": options.start, "requested_cases": options.cases, "jobs": options.jobs,
-        "generator": format!("ChaCha20; 32-byte master seed; stream = case index; first 32 bytes secret seed, next {} message", lean_sphincs::MESSAGE_BYTES),
+        "generator": format!("ChaCha20; 32-byte master seed; stream = case index; first 32 bytes secret seed, next {} bytes message", lean_sphincs::MESSAGE_BYTES),
         "backend": backend(), "reference_revision": REFERENCE_REVISION,
         "architecture": env::consts::ARCH, "os": env::consts::OS,
         "compiled_avx2": cfg!(target_feature = "avx2"), "compiled_avx512f": cfg!(target_feature = "avx512f"),

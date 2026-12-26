@@ -82,6 +82,13 @@ fn parallel_replay_at_end_of_u64_range_runs_exactly_one_case() {
     assert_eq!(summary["status"], "complete");
     assert_eq!(summary["requested_cases"], 1);
     assert_eq!(summary["completed_cases"], 1);
+    let case = lean_sphincs_testing::generated_case([0x42; 32], u64::MAX - 1);
+    let layout = format!(
+        "first {} bytes secret seed, next {} bytes message",
+        case.secret_seed.len(),
+        case.message.len()
+    );
+    assert!(summary["generator"].as_str().unwrap().ends_with(&layout));
     assert_eq!(summary["checks"]["key_comparisons"], 1);
     assert_eq!(summary["checks"]["signature_comparisons"], 1);
     assert_eq!(summary["checks"]["verification_checks"], 56);
