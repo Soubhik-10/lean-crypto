@@ -106,3 +106,28 @@ No 32-bit speed or stack improvement is claimed.
 Validation includes independent bit-by-bit encoding fixtures for all five widths,
 seeded exact public-key/signature comparisons for both parameter sets, canonical
 hint rejection cases, and a no-default-features build for `thumbv7em-none-eabi`.
+
+## Sparse hint correction
+
+An experiment on `c00620b` replaced each hinted coefficient in the temporary
+verification row with its corrected high part times 2γ₂. This lets verification
+pack the high bits directly from the row as signing does, without checking a
+hint cursor for every coefficient. It still decomposes hinted positions twice.
+
+The same release example ran twice in grouped, sparse, sparse, grouped order.
+Each cell lists all four run medians in microseconds in execution order for that
+variant. These runs had substantial timing drift, including in unchanged import
+and signing code, so compare only within this experiment.
+
+| Parameter | Operation | Grouped | Sparse |
+| --- | --- | --- | --- |
+| 44 | Import | 76.843, 67.782, 63.556, 68.444 | 72.203, 63.358, 63.734, 63.862 |
+| 44 | Sign | 2116.056, 1557.139, 1509.889, 1516.970 | 1653.370, 1521.626, 1527.497, 1523.007 |
+| 44 | Prepared verify | 92.193, 52.695, 52.540, 53.349 | 57.166, 60.140, 53.750, 52.544 |
+| 65 | Import | 130.400, 110.910, 112.409, 117.718 | 125.694, 118.695, 114.001, 110.436 |
+| 65 | Sign | 1474.453, 865.263, 857.500, 866.616 | 916.866, 978.955, 872.170, 851.475 |
+| 65 | Prepared verify | 102.167, 84.761, 76.785, 80.764 | 76.951, 80.388, 75.930, 78.396 |
+
+Both executables have 225,462 bytes of `.text` and the same six local stack
+allocations as the grouped column above. The sparse variant did not consistently
+improve prepared verification for both parameter sets, so it was discarded.

@@ -473,6 +473,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn signed_low_bits_at_hint_boundaries() {
+        fn check<const GAMMA2: i32>() {
+            let width = 2 * GAMMA2;
+            for high in 0..(Q - 1) / width {
+                for low in [1 - GAMMA2, -1, 0, 1, GAMMA2] {
+                    let coefficient = (high * width + low).rem_euclid(Q);
+                    assert_eq!(decompose::<GAMMA2>(coefficient), (high, low));
+                }
+            }
+            // Only the interval that wraps to zero contains this extra residue.
+            assert_eq!(decompose::<GAMMA2>(Q - GAMMA2), (0, -GAMMA2));
+        }
+        check::<95_232>();
+        check::<261_888>();
+    }
+
+    #[test]
     fn fixed_groups_match_scalar_bit_order() {
         for bits in [4, 6, 10, 18, 20] {
             let mask = (1u32 << bits) - 1;
