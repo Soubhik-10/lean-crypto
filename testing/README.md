@@ -1,8 +1,7 @@
 # Randomized differential testing
 
-This isolated test package compares this crate with the Rust leanSPHINCS
-implementation in leanVM at `5693a0f899bf77f02e59c567e88c8ac22302555a`.
-The Git revision and lockfile are fixed; no neighboring checkout is required.
+This isolated test package compares `lean-sphincs` with the 160-v1 reference
+implementation pinned in [Cargo.toml](Cargo.toml). No neighboring checkout is required.
 The production library gains no reference, RNG or JSON dependency.
 
 Every generated case checks public-key equality, all 6,772 signature bytes,

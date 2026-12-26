@@ -1,8 +1,7 @@
 # lean-aggregation
 
-leanSPHINCS 160-v1 aggregation uses leanVM `bindings-v0.26.0` at
-`5693a0f899bf77f02e59c567e88c8ac22302555a` (protocol 13). The adapter
-accepts the standalone signer's 40-byte public keys, exact 40-byte messages
+This crate aggregates leanSPHINCS 160-v1 signatures under protocol 13.
+It accepts the standalone signer's 40-byte public keys, exact 40-byte messages
 and 6,772-byte signatures. Store the protocol version alongside the proof
 and claims. Archived beta.3 proofs need their original verifier and claims.
 

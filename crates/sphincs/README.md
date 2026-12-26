@@ -1,8 +1,8 @@
 # lean-sphincs
 
 Allocation-free, `no_std` key generation, deterministic signing and verification
-for leanSPHINCS 160-v1. The root API matches leanVM bindings v0.26.0 at
-`5693a0f899bf77f02e59c567e88c8ac22302555a`.
+for leanSPHINCS 160-v1. The [aggregator](../aggregation) accepts the same
+public keys, messages and signatures.
 
 ```rust
 use lean_sphincs::{B256, Message, SignError, SigningKey, verify};
@@ -78,6 +78,5 @@ the optional hash backends. See the [four-lane Keccak checks](../../formal/FastK
 for their separate scope. This crate implements an experimental SLH-DSA variant.
 Use the SLH-DSA crate for standardized parameter sets.
 
-[Aggregation](../aggregation) accepts signatures from this API. The
-[native verifier](../verifier) checks protocol 13 proofs with the same
-40-byte public keys and messages.
+The [native verifier](../verifier) checks protocol 13 proofs against
+the expected public keys and messages.

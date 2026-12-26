@@ -1,6 +1,6 @@
 # Differential fuzzing
 
-The signature targets compare `lean-sphincs` against the pinned leanVM implementation.
+The signature targets compare `lean-sphincs` against the pinned 160-v1 reference.
 
 | Target | Input and checks |
 | --- | --- |

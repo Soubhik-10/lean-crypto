@@ -1,9 +1,8 @@
 # lean-verifier
 
-Independent native verification of leanVM aggregate protocol 13 from
-`bindings-v0.26.0`, pinned to `5693a0f899bf77f02e59c567e88c8ac22302555a`. The crate uses
-`no_std` with `alloc`; its sole runtime dependency is Alloy primitives. The
-reference compiler and prover are development dependencies.
+This crate verifies protocol 13 aggregate proofs with `no_std` and `alloc`.
+Alloy primitives is its only runtime dependency. The compiler and prover
+are development dependencies.
 
 The first 576 bytes encode a 23-coordinate deferred point and its claimed
 value as 24 field elements of 24 bytes each. The rest is the VM proof.
