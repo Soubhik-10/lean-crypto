@@ -59,14 +59,38 @@ injected assumption.
 
 The runner also builds the three consumers with `shared-shake` enabled
 and checks the local Cargo dependencies. It accepts only the reviewed
-MIR methods and basic blocks, leaving matrix argument order to Lean.
-Swapping the row and column in MIR must fail `matrix_order`.
+MIR methods and basic blocks. For generic call sites it matches the
+reviewed Rust updates, arguments and slice lengths. Lean checks the
+generated profiles, domain values and input order. Changing the matrix
+order in MIR or swapping context and message in Rust must fail in Lean.
+Recreating a FORS reader for each leaf must fail source recognition.
 
 | Scalar calls | Checked stream contracts |
 | --- | --- |
 | [ML-DSA](../../crates/ml-dsa/src/native/polynomial.rs) `uniform`, `seeded_xof`, `sample_eta` | After any number of refills on one reader, the next 168 or 136 bytes match SHAKE128 on rho, column, row or SHAKE256 on the seed and little-endian nonce, respectively. |
 | [SLH-DSA](../../crates/slh-dsa/src/algorithm/hash.rs) `Hashes::new`, `node`, `parent` | A copy of the seeded state absorbs the 32-byte address followed by the value or both children in order. The first N bytes match one-shot SHAKE256. |
 | [160-v1](../../crates/sphincs/src/signing.rs) `expand_key` and [HashContext](../../crates/sphincs/src/hash.rs) | The tag, kept height and domain form the exact 42-byte prefix before the 32-byte seed. Two reads on the same reader produce the first 20 bytes and the next 32 bytes. |
+
+The [consumer theorems](../SharedShake/Contracts.lean) also cover these
+production uses of `shared-shake`.
+
+* ML-DSA-44 and ML-DSA-65 split the 128-byte expansion after bytes 32
+  and 96. Both hash the encoded key and the pure-mode message, then bind
+  the signing key bytes, randomness and representative in that order.
+  Each mask reads 576 or 640 bytes after a little-endian nonce. Ordered
+  packed rows produce a 32- or 48-byte challenge. The next trial byte
+  after eight sign bytes and k prior trials is at offset 8 + k.
+* Both SLH-DSA pure-mode calls append the zero domain byte, context
+  length, context and message after their respective prefixes. Digest
+  sizes for the three profiles are 30, 47 and 49. The WOTS+ and FORS
+  compression proofs start from a cloned public seed and absorb the
+  addressed chain ends or roots in order, including grouped slices and
+  scalar tails. The values supplied by those groups are inputs.
+* The 160-v1 address base contains the public seed, layer and tree.
+  WOTS+ domain 5 starts at position zero. FORS domain 6 starts at the
+  tree index times 1,024. The kth 20-byte read uses offset 20k even
+  across a rate boundary. Reading one FORS tree preserves every other
+  reader position.
 
 The x86-64 SSE2 matrix and short-node kernels bypass the shared scalar
 backend. A separate release build with `cfg(test)` exposes `Poly::uniform`
