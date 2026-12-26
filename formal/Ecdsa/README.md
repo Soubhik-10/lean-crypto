@@ -1,10 +1,61 @@
 # ECDSA source contracts
 
-Run `python3 scripts/check_ecdsa.py` with the toolchain named in
+Run `python3 scripts/check_ecdsa.py` with Python 3.11+ and the toolchain named in
 [lean-toolchain](../lean-toolchain). The scheduled formal job retains the
 generated Lean input, evidence manifest and rejection logs from
 `formal/.cache/library-evidence/ecdsa-*/`. The [audit](Audit.lean) requires
 each listed theorem and checks transitive assumptions.
+
+## Prehashes and hedged signing
+
+[Prehash](Prehash.lean) connects both digest routes to the
+[SHA-2 reference](../Adapters/Sha2.lean) and the big-endian codec. A
+message is hashed once. A supplied digest reaches signing and verification
+unchanged. The 48- and 64-byte fixed inputs need no shift. For arbitrary
+lengths, discarding whole trailing octets and then excess bits agrees
+with the Rust prefix and limb loop. P-521 shifts by seven exactly when
+at least 66 bytes were supplied. One conditional subtraction gives the
+residue modulo the curve order.
+
+[Nonce](Nonce.lean) proves the following for each curve.
+
+- An empty prehash fails before any RNG call. An RNG error stops signing
+  after one attempted fill. On success the generator receives the fixed-width
+  private scalar, original digest, one 48- or 66-byte entropy draw and
+  the order decoded from its 48- or 72-byte container.
+- HMAC key normalization and pad reuse agree with the inner and outer
+  SHA-2 hashes. The generator applies both tagged initialization rounds
+  to the private bytes, fixed-width reduced digest and entropy, in order.
+  P-384 uses one output block. P-521 takes 64 bytes and two more from the
+  next block. The full last chaining value participates in the update.
+- An out-of-range candidate advances the generator without a signing
+  attempt. Zero `r` or `s` retries with the advanced state. Failed
+  `affine_x` conversion returns an error. The finite trace counts DRBG
+  fills. A return persists for every extension of that trace. Termination
+  requires a finite prefix that returns.
+
+**Edge case.** The locked `rfc6979` implementation checks the bit count
+in a `u32`. For the variable-length signing trait, a prehash of at least
+2²⁹ bytes after a successful RNG call reaches its overflow panic. The model
+records that outcome separately. This follows from source inspection.
+The fixed-width and message routes fit the bound. Verification does not
+call the generator.
+
+The checker matches the Rust wrappers, digest loop and signing closure,
+translates the generator arguments and checks the locked versions.
+Rehashing a prehash, shifting the wrong number of bits or moving generator
+creation into the closure fails recognition. Omitting entropy changes the
+generated input and fails the Lean seed equation. Each mutation bypasses
+the file hashes.
+
+The external equations model `rfc6979` 0.6.0, `hmac` 0.13.0 and
+`crypto-bigint` 0.7.12. Their Rust implementations, trait dispatch,
+fixed-width conversions and RNG fill semantics are trusted. The digest
+calls use the same incremental SHA-2 contract as the
+[native proofs](../NativeSha2/README.md), with fewer than 2¹²⁸ input bits.
+The external `sha2` 0.11.3 backend is assumed to implement that contract.
+The signing equations assume correct affine coordinates, Montgomery
+arithmetic and inverses. No randomness quality or security claim follows.
 
 ## P-384
 
@@ -79,7 +130,7 @@ check. Both controls run independently of the outer file hashes.
 | Layer | Checked | Remaining assumptions |
 | --- | --- | --- |
 | Source | The [checker](../../scripts/check_ecdsa.py) pins the Rust API, point and arithmetic files, curve definition and constants. It reads the macro call, hash selections, widths, domain parameters, wrapper routes and high carry boundary. | The specialized recognizer, macro expansion, integer operations, loop lowering and library calls are trusted. Unrecognized file changes stop the run. |
-| Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | Hash and RFC 6979 behavior, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
+| Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | External library correspondence, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
 | Wire | Both curves have byte-level acceptance and round-trip contracts for public keys and signatures. | The checker trusts Rust slice, integer and field operations, including Montgomery representation, exponentiation and the low-bit operation. The external ASN.1 and field assumptions are above. |
 | Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | The accumulator models whole integers. Array indexing, exact correspondence of each limb loop and the public inversion digits remain obligations. The inverse theorem requires the nonzero input's Fermat identity. |
 | Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, field arithmetic and scalar inverses remain assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
