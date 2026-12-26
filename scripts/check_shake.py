@@ -20,17 +20,26 @@ def digest(text):
 
 def check_transfers(update, read):
     """Check the split, unaligned prefix/tail and complete word slices beyond the CFG pins."""
+    cursor = "((*_1).1: usize)"
     for code, length, off, pair, mut in ((update, 44, 11, 10, ""), (read, 46, 15, 14, "mut ")):
         # Empty slices exit before computing a cursor or doing a permutation.
-        fragments = (
+        data = "&(*_2)" if mut else "copy _2"
+        entry = (
+            f"bb0: {{\ngoto -> bb1;\n}}\nbb1: {{\n_3 = {data};\n"
             f"_{length} = PtrMetadata(copy _3);\nswitchInt(copy _{length}) -> [0: bb2, otherwise: bb3];"
-            "\n}\nbb2: {\nreturn;\n}\nbb3: {",
+            "\n}\nbb2: {\nreturn;\n}\nbb3: {"
+        )
+        # Exactly one reset and two increments for each cursor. Forbid
+        # extra writes between the guard and the indexed access.
+        fragments = (
+            f"{cursor} = const 0_usize;",
             f"_{pair-1} = copy (_{pair}.0: &{mut}[u8]);\n_2 = copy (_{pair}.1: &{mut}[u8]);"
             f"\n_{off} = const 0_usize;",
-            f"_{off} = Add(copy _{off}, const 8_usize);",
-            f"_{off} = Add(copy _{off}, const 1_usize);",
+            *(f"{cursor} = Add(copy {cursor}, const {n}_usize);\n"
+              f"_{off} = Add(copy _{off}, const {n}_usize);" for n in (1, 8)),
         )
-        if any(code.count(f) != 1 for f in fragments):
+        if (not code.startswith(entry) or code.count(f"{cursor} = ") != 3 or
+                code.count(f"_{off} = ") != 3 or any(code.count(f) != 1 for f in fragments)):
             raise ValueError("unexpected SHAKE cursor or empty exit")
     # Both methods split at min(len, RATE-pos), take the word path only
     # on an aligned cursor with eight bytes left, and reset after permute.
@@ -41,14 +50,28 @@ def check_transfers(update, read):
             f"_{pos} = copy ((*_1).1: usize);\n_{rem} = Rem(copy _{pos}, const 8_usize);"
             f"\n_{pos-1} = Eq(move _{rem}, const 0_usize);",
             f"Ge(move _{available}, const 8_usize);",
-            "((*_1).1: usize) = const 0_usize;",
         )
         if any(code.count(f) != 1 for f in fragments):
             raise ValueError("unexpected SHAKE block or alignment guard")
-    for code, first, offset, ptr, length in ((update, 23, 11, 52, 14), (read, 26, 15, 54, 18)):
-        if (f"_{first} = copy _{offset};\n_{first+2} = copy _{offset};\n"
+    # The word and byte paths both address state[pos / 8]. An update
+    # reads and writes the same lane. A read loads it once.
+    for code, word, byte, copies in ((update, 26, 37, 2), (read, 33, 38, 1)):
+        for lane in (word, byte):
+            index = (f"_{lane+1} = copy {cursor};\n"
+                     f"_{lane} = Div(move _{lane+1}, const 8_usize);")
+            if (index not in code or code.count(f"_{lane} = ") != 1 or
+                    code.count(f"_{lane+1} = ") != 1):
+                raise ValueError("unexpected SHAKE lane index")
+        accesses = re.findall(r"\(\(\*_1\)\.0: \[u64; 25\]\)\[([^]]+)\]", code)
+        if accesses != [f"_{word}"] * copies + [f"_{byte}"] * copies:
+            raise ValueError("unexpected SHAKE state access")
+    for code, first, offset, ptr, length, byte in ((update, 23, 11, 52, 14, 32), (read, 26, 15, 54, 18, 44)):
+        if code.count(f"_{byte} = ") != 1 or f"_{byte} = copy _{offset};" not in code:
+            raise ValueError("unexpected SHAKE byte offset")
+        if (any(code.count(f"_{i} = ") != 1 for i in (first, first+1, first+2, ptr, ptr+1)) or
+                f"_{first} = copy _{offset};\n_{first+2} = copy _{offset};\n"
                 f"_{first+1} = Add(move _{first+2}, const 8_usize);" not in code or
-                f"Offset(copy _{ptr}, copy _{first});" not in code or
+                f"_{ptr+1} = Offset(copy _{ptr}, copy _{first});" not in code or
                 f"Le(copy _{first+1}, copy _{length});" not in code):
             raise ValueError("unexpected aligned SHAKE slice")
 
@@ -395,6 +418,10 @@ def main():
          "_53 = Offset(copy _52, copy _24);"),
         ("aligned output", "unexpected aligned SHAKE slice", "_55 = Offset(copy _54, copy _26);",
          "_55 = Offset(copy _54, copy _27);"),
+        ("shifted lane", "unexpected SHAKE lane index", "_33 = Div(move _34, const 8_usize);",
+         "_33 = Div(move _34, const 8_usize);\n_33 = Add(copy _33, const 1_usize);"),
+        ("early advance", "unexpected SHAKE cursor", "_46 = PtrMetadata(copy _3);",
+         "((*_1).1: usize) = Add(const 1_usize, copy ((*_1).1: usize));\n_46 = PtrMetadata(copy _3);"),
         ("empty read", "unexpected SHAKE cursor", "switchInt(copy _46) -> [0: bb2, otherwise: bb3];",
          "switchInt(copy _46) -> [0: bb3, otherwise: bb3];"),
     ]
