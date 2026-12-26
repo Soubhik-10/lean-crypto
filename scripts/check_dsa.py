@@ -134,11 +134,10 @@ def check_native(build, native, compile_module, lean):
             for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
                            "Dsa/Native/SlhEngine", "Dsa/SlhWrapper", "Dsa/Native/SlhEffects"):
                 compile_module(module)
+            compile_module("Dsa/Native/SlhBatch")
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink"):
                 compile_module(module)
-        if family == "slh-dsa":
-            compile_module("Dsa/Native/SlhBatch")
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
         variants.extend(checked)

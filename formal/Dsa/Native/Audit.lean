@@ -66,6 +66,5 @@ private def audit (variants : List String) : CoreM Unit := do
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
-  let modules := if variants.any (·.startsWith "Slh") then `Dsa.Native.SlhBatch :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }

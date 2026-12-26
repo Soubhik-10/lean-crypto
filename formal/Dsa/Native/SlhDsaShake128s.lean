@@ -1,9 +1,13 @@
 module
+public import Dsa.Native.SlhBatch
 
 public import Dsa.Native.SlhEffects
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake128s
+
+theorem batch : Slh.Batch.Ordered RustSlh.SlhDsaShake128s :=
+  Slh.Batch.ordered _ (by decide)
 
 theorem parameters : RustSlh.SlhDsaShake128s = ⟨16, 7, 9, 14, 12⟩ := by decide
 

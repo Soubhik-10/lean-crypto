@@ -175,12 +175,3 @@ theorem ordered (p : SlhParams) (size : p.n = 16 ∨ p.n = 32) : Ordered p := by
   exact ⟨Schedule.recover_eq w width (by omega) _ small _,signing⟩
 
 end Dsa.Native.Slh.Batch
-
-namespace Dsa.Native
-theorem SlhDsaShake128s.batch : Slh.Batch.Ordered RustSlh.SlhDsaShake128s :=
-  Slh.Batch.ordered _ (by decide)
-theorem SlhDsaShake256s.batch : Slh.Batch.Ordered RustSlh.SlhDsaShake256s :=
-  Slh.Batch.ordered _ (by decide)
-theorem SlhDsaShake256f.batch : Slh.Batch.Ordered RustSlh.SlhDsaShake256f :=
-  Slh.Batch.ordered _ (by decide)
-end Dsa.Native
