@@ -102,7 +102,7 @@ def check_inputs():
     return native, lean.strip()
 
 
-def check_native(build, native, compile_module, lean):
+def check_native(build, native, compile_module, lean, evidence):
     if not any(native.values()):
         return
     variants = []
@@ -116,6 +116,10 @@ def check_native(build, native, compile_module, lean):
         target = build / f"Dsa/Native/Rust{suffix}.lean"
         source = mir.read_text(encoding="utf-8")
         target.write_text(native_bindings(source, family, checked), encoding="utf-8")
+        if family == "ml-dsa":
+            from dsa_ml_embedded import embedded
+
+            embedded(ROOT, build, source, evidence)
         compile_module(f"Dsa/Native/Rust{suffix}", build)
         if family == "slh-dsa":
             from dsa_slh_wrapper import bindings as slh_bindings
@@ -130,7 +134,7 @@ def check_native(build, native, compile_module, lean):
                            "Dsa/Native/SlhEngine", "Dsa/SlhWrapper", "Dsa/Native/SlhEffects"):
                 compile_module(module)
         else:
-            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink"):
+            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink", "Dsa/Native/MlEmbedded"):
                 compile_module(module)
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
@@ -191,7 +195,7 @@ def check(build, variants, native, evidence):
     for variant in variants:
         compile_module("Dsa/" + variant)
     lean("--run", "Dsa/Audit.lean", *variants)
-    check_native(build, native, compile_module, lean)
+    check_native(build, native, compile_module, lean, evidence)
 
     # Rebuild one variant in isolation. Run the unmodified audit with the full inventory.
     variant = variants[0]

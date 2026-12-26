@@ -27,7 +27,7 @@ FORMAL_ONLY = {
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
     "scripts/check_ecdsa_facade.py",
     ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
-    "scripts/dsa_ml_wrapper.py",
+    "scripts/dsa_ml_wrapper.py", "scripts/dsa_ml_embedded.py",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_native_sha2.py",
     "scripts/check_sphincs_v160.py", "scripts/sphincs_parallel.py",

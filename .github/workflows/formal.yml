@@ -107,6 +107,7 @@ jobs:
       - name: Check required DSA theorems and their transitive assumptions
         run: |
           rustup toolchain install 1.97.1 --profile minimal
+          rustup target add --toolchain 1.97.1 thumbv7em-none-eabi riscv32i-unknown-none-elf
           mkdir -p formal/.cache/dsa-evidence
           set -o pipefail
           python3 scripts/check_dsa.py 2>&1 | tee formal/.cache/dsa-evidence/check.log
