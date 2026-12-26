@@ -6,7 +6,7 @@ private def audit : CoreM Unit := do
   let required : List Name := [
     `Ecdsa.Signing.projection, `Ecdsa.Signing.coordinates, `Ecdsa.Signing.constructed,
     `Ecdsa.Signing.import_iff, `Ecdsa.Signing.high_mask, `Ecdsa.Signing.generated,
-    `Ecdsa.Signing.key_codec, `Ecdsa.Signing.witness, `Ecdsa.Signing.raw_codec,
+    `Ecdsa.Signing.key_codec, `Ecdsa.Signing.projected, `Ecdsa.Signing.witness, `Ecdsa.Signing.raw_codec,
     `Ecdsa.Signing.draws, `Ecdsa.Signing.serialized,
     `Ecdsa.Signing.accepted, `Ecdsa.Signing.p384, `Ecdsa.Signing.p521,
     `Ecdsa.raw_accept, `Ecdsa.Wire.sign_padding, `Ecdsa.Wire.writer_bound, `Ecdsa.Wire.der_iff,

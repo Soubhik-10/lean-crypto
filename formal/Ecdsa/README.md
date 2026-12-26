@@ -68,17 +68,19 @@ checks give the corresponding uncompressed public key.
 
 A successful nonce trace gives a pair of nonzero in-range components.
 The proof decodes both fixed-width fields in order, applies the
-double-scalar law and recovers the original x residue. The result covers
+double-scalar law and uses `signature_x` to check both scaled candidates
+under cancellation by nonzero Z squared. The result covers
 a message and the same digest supplied to prehash signing with identical
 entropy. The [facade proof](../Facade/Signing.lean) instantiates the
 backend premise for both curves. A failed borrow leaves the RNG alone.
-A successful borrow forwards the state returned by the draw to the next
-call, including after an entropy error. A prefix without a signature
-makes no claim of termination.
+After a successful signature the next call receives the updated RNG state.
+The facade uses an infallible RNG. Entropy errors belong to the separate
+fallible signing trait. A prefix without a signature makes no claim of
+termination.
 
 The point and scalar operations are interpreted after Montgomery
 decoding. `Signing.Ops` requires the generator order, curve membership,
-double-scalar group law, scalar inversion and field facts for SEC1.
+double-scalar group law, cancellation, scalar inversion and field facts for SEC1.
 These are explicit dependencies. The Rust method matcher, compiler,
 byte conversions and external nonce and hash contracts remain trusted.
 The source controls vary the scalar mask, inverse power, component order

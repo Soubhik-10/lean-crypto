@@ -49,11 +49,13 @@ structure Ops (v : Variant) where
   gen : Nat → Point
   invF : Nat → Nat
   invN : Nat → Nat
-  jointX : Nat × Nat → Nat → Nat → Option Nat
+  jointPoint : Nat × Nat → Nat → Nat → Point
   exactOrder : ∀ d, (gen d).z = 0 ↔ d % order v = 0
   curve : ∀ d x y, affine (prime v) invF (gen d) = some (x,y) → Wire.onCurve (prime v) (coeff v) x y
   joint : ∀ d q, affine (prime v) invF (gen d) = some q → ∀ u w,
-    jointX q u w = affineX (prime v) invF (gen ((u+w*d) % order v))
+    affineX (prime v) invF (jointPoint q u w) = affineX (prime v) invF (gen ((u+w*d) % order v))
+  cancel : ∀ q u w x, affineX (prime v) invF (jointPoint q u w) = some x →
+    ∀ y, y < prime v → ((jointPoint q u w).x = y * ((jointPoint q u w).z^2 % prime v) % prime v ↔ x = y)
   inverse : ∀ k, valid (order v) k → k * invN k % order v = 1
   field : Wire.PrimeFacts (prime v)
 
@@ -190,6 +192,39 @@ theorem witness (o : Ops v) (d e r s : Nat) (g : Generator) (n : Nat)
 
 def serialize (v : Variant) (r s : Nat) := encode r (width v) ++ encode s (width v)
 
+def radix : Variant → Nat
+  | .sha384 => (2^64)^Rust.P384.limbs
+  | .sha512 => (2^64)^Rust.P521.limbs
+
+def matchesX (v : Variant) (a : Point) (r : Nat) : Bool :=
+  if a.z = 0 then false else
+  let scaled := fun y => a.x = y * (a.z^2 % prime v) % prime v
+  decide (scaled r ∨ (r + order v < radix v ∧ r + order v < prime v ∧ scaled (r + order v)))
+
+theorem projected (o : Ops v) (q : Nat × Nat) (u w r : Nat) (hr : r < order v) :
+    matchesX v (o.jointPoint q u w) r =
+      match affineX (prime v) o.invF (o.jointPoint q u w) with
+      | none => false
+      | some a => a % order v == r := by
+  let a := o.jointPoint q u w
+  by_cases inf : a.z = 0
+  · have h := (projection (prime v) o.invF a).2.mpr inf
+    unfold a at inf h
+    rw [h, matchesX, ite_eq_left inf]
+  · have nz : (o.jointPoint q u w).z ≠ 0 := inf
+    have h : affineX (prime v) o.invF (o.jointPoint q u w) =
+        some (a.x * (o.invF a.z * o.invF a.z % prime v) % prime v) := by
+      rw [affineX, affineWith]
+      simp only [ite_eq_right nz]
+      rfl
+    have bound : 0 < prime v := by cases v <;> decide
+    have ok := signature_x (Nat.mod_lt _ bound) hr (by cases v <;> decide)
+      (show prime v < radix v by cases v <;> decide) _ (o.cancel q u w _ h) (by cases v <;> decide)
+    rw [matchesX, ite_eq_right nz, h]
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq, beq_iff_eq]
+    exact ok
+
 def checkRaw (o : Ops v) (key msg bs : Bytes) : Bool :=
   match Wire.fromSec1 (width v) (prime v) (coeff v) key, fromSlice (width v) (order v) bs with
   | some q, some raw =>
@@ -197,9 +232,7 @@ def checkRaw (o : Ops v) (key msg bs : Bytes) : Bool :=
     let r := decode (raw.take (width v))
     let s := decode (raw.drop (width v))
     let i := o.invN s
-    match o.jointX q (e*i % order v) (r*i % order v) with
-    | none => false
-    | some a => a % order v == r
+    matchesX v (o.jointPoint q (e*i % order v) (r*i % order v)) r
   | _, _ => false
 
 theorem raw_codec (o : Ops v) (k : Key v) (msg : Bytes) (r s : Nat)
@@ -217,7 +250,7 @@ theorem raw_codec (o : Ops v) (k : Key v) (msg : Bytes) (r s : Nat)
     exact ⟨⟨by rw [List.length_append, lr, ls, Nat.two_mul],rv,sv⟩,rfl⟩
   obtain ⟨a,ha,hr⟩ := ok
   rw [checkRaw, key_codec, parsed]
-  simp only [serialize, take, drop, dr, ds, o.joint _ _ (constructed o k).1]
+  simp only [serialize, take, drop, dr, ds, projected o _ _ _ r rv.2, o.joint _ _ (constructed o k).1]
   unfold xCoord at ha
   rw [ha]
   simp [hr]

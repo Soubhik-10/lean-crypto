@@ -72,6 +72,8 @@ def nonce_bindings(api, point):
         if !api::valid_scalar(&scalar.0, &CURVE) { return Err(Error::new()); }
         Self::from_scalar(scalar)
     """, api.split("impl SigningKey {", 1)[1])
+    require("as_bytes", "&self.bytes[..self.len]",
+            api.split("impl EncodedPoint {", 1)[1].split("impl AsRef", 1)[0])
     require("affine_x", "self.affine_with(curve, |x, _, _| x)", point)
     require("to_affine", """
         self.affine_with(curve, |x, inverse, inverse_squared| {
@@ -247,6 +249,15 @@ def wire_bindings(api, point):
         if re.sub(r"//[^\n]*", "", body).split() != expected.split():
             raise ValueError("unexpected wire operation: " + method)
 
+    require(point, "has_signature_x", """
+        if self.z == Uint::ZERO { return false; }
+        let f = &curve.field;
+        let z_squared = f.square(self.z);
+        if self.x == f.mul(f.to_mont(r), z_squared) { return true; }
+        let (alternate, carry) = r.add_with_carry(curve.order.modulus);
+        carry == 0 && bool::from(alternate.ct_lt(&f.modulus))
+            && self.x == f.mul(f.to_mont(alternate), z_squared)
+    """)
     require(api, "valid_scalar", "bool::from(!x.ct_eq(&Uint::ZERO) & x.ct_lt(&curve.order.modulus))")
     require(api, "decode_point", """
         match encoded.first().copied()? {
@@ -370,8 +381,7 @@ def translate(src):
     for source, operations in (
         (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
                  "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
-                 "same_x & same_y", "same_x & !same_y", "if self.z == Uint::ZERO", "r.add_with_carry(curve.order.modulus)",
-                 "carry == 0 && bool::from(alternate.ct_lt(&f.modulus))"]),
+                 "same_x & same_y", "same_x & !same_y"]),
         (arith, ["return self.reduce_mersenne(product)", "self.add(low, high)",
                  "(0..top_bit).fold(a, |value, _| self.square(value))", "carry = word >> 64", "borrow = 1 - (difference >> 64)",
                  "let factor = product[i].wrapping_mul(self.low_inverse)"]),
@@ -498,6 +508,8 @@ def main():
         ("inverse-power", "point.rs", "f.mul(self.y, inverse_squared)", "f.mul(self.y, inverse)", None),
         ("component-order", "api.rs", "r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);",
          "s.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);", None),
+        ("public-slice", "api.rs", "&self.bytes[..self.len]\n            }", "&self.bytes[1..self.len]\n            }", None),
+        ("alternate-x", "point.rs", "f.to_mont(alternate), z_squared", "f.to_mont(r), z_squared", None),
         ("public-encoding", "api.rs", "result.bytes[0] = 4;", "result.bytes[0] = 3;", None),
         ("entropy", "api.rs", "entropy.as_ref(),", "&[],", "Nonce"),
         ("restart", "api.rs", setup + closure, closure + setup, None),
