@@ -147,9 +147,9 @@ pub(crate) fn sign_digest<const N: usize>(
     loop {
         let nonce = next_nonce();
         let mut point = curve.mul_generator(nonce.0);
-        let affine = point.to_affine(curve);
+        let affine = point.affine_x(curve);
         point.zeroize();
-        let (x, _) = affine.ok_or_else(Error::new)?;
+        let x = affine.ok_or_else(Error::new)?;
         let r = reduce_once(x, order.modulus);
         let inverse = Secret(order.invert(order.to_mont(nonce.0)));
         let product = Secret(order.mul(order.to_mont(r), d.0));

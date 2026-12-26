@@ -320,18 +320,34 @@ impl<const N: usize> Point<N> {
             && self.x == f.mul(f.to_mont(alternate), z_squared)
     }
 
+    pub(crate) fn affine_x(&self, curve: &Curve<N>) -> Option<Uint<N>> {
+        self.affine_with(curve, |x, _, _| x)
+    }
+
     pub(crate) fn to_affine(self, curve: &Curve<N>) -> Option<(Uint<N>, Uint<N>)> {
+        self.affine_with(curve, |x, inverse, inverse_squared| {
+            let f = &curve.field;
+            let y = f.from_mont(f.mul(f.mul(self.y, inverse_squared), inverse));
+            (x, y)
+        })
+    }
+
+    fn affine_with<T>(
+        &self,
+        curve: &Curve<N>,
+        finish: impl FnOnce(Uint<N>, Uint<N>, Uint<N>) -> T,
+    ) -> Option<T> {
         let f = &curve.field;
         // Perform the same inversion even for infinity. The Option exposes only
         // whether the result is infinity, which callers must reject explicitly.
         let inverse = f.invert(self.z);
         let inverse_squared = f.square(inverse);
         let x = f.from_mont(f.mul(self.x, inverse_squared));
-        let y = f.from_mont(f.mul(f.mul(self.y, inverse_squared), inverse));
+        let result = finish(x, inverse, inverse_squared);
         if bool::from(self.z.ct_eq(&Uint::ZERO)) {
             None
         } else {
-            Some((x, y))
+            Some(result)
         }
     }
 }
@@ -425,6 +441,10 @@ mod tests {
         for scalar in 0..128 {
             assert_eq!(affine(TEST_CURVE.mul_generator(Uint([scalar]))), expected);
             assert_eq!(affine(projective), expected);
+            assert_eq!(
+                projective.affine_x(&TEST_CURVE),
+                expected.map(|(x, _)| Uint([x as u64]))
+            );
             projective = projective.add(&generator, &TEST_CURVE);
             expected = affine_add(expected, Some((1, 10)));
         }
