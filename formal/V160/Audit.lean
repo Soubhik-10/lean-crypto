@@ -41,6 +41,11 @@ import all LeanSphincs.RecoverFors
 import all LeanSphincs.Verifier
 import all LeanSphincs.PublicLeaf
 import all LeanSphincs.BuildTop
+import all LeanSphincs.Standalone
+import all LeanSphincs.SignWots
+import all LeanSphincs.SignLayer
+import all LeanSphincs.SignFors
+import all LeanSphincs.SignPrepared
 import all RustCrypto.Common.ByteBridge
 import all RustCrypto.Serialization.ReadBytes
 import all RustCrypto.Common.ByteRelations
@@ -77,7 +82,11 @@ run_cmd do
     `V160.Source.recover_layer, `V160.Source.climb_fors, `V160.Source.recover_fors,
     `V160.Source.take_secret, `V160.Source.public_leaf, `V160.Source.kept_leaf,
     `V160.Source.top_root, `V160.Source.standalone_key, `V160.Source.build_top_cache,
-    `V160.Source.cached_keygen,
+    `V160.Source.cached_keygen, `V160.Source.standalone_keygen,
+    `V160.Source.prepared_keygen, `V160.Source.xmss_path, `V160.Source.chain_secrets,
+    `V160.Source.sign_wots, `V160.Source.sign_layer, `V160.Source.sign_layers,
+    `V160.Source.sign_fors, `V160.Source.sign_prepared, `V160.Source.cached_sign,
+    `V160.Source.sign_reference, `V160.Source.signing_roundtrip,
     `V160.Source.verify_reference, `V160.Source.verify_signed,
     `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
   for declName in required do

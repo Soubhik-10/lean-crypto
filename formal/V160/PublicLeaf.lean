@@ -96,17 +96,17 @@ theorem take_secret (p s a : Bytes) (count i : Nat) (hlen : (p ++ a ++ s).length
   · rw [hr]
     simp [Implementation.Shake256.read, Nat.mul_succ]
 
-private def endsAt (p s : Bytes) (l t k n : Nat) :=
+private def chainsAt (p s : Bytes) (l t k : Nat) (stop : Nat → Nat) (n : Nat) :=
   (((run (Spec.wotsSecrets p s l t k)).zipIdx.take n).map fun (x,i) =>
-    run (Spec.chain p l t k i x 0 (Spec.W-1))).flatten
+    run (Spec.chain p l t k i x 0 (stop i))).flatten
 
-private theorem ends_next (p s : Bytes) (l t k i : Nat) (hi : i < 40) :
-    endsAt p s l t k (i+1) = endsAt p s l t k i ++
-      run (Spec.chain p l t k i ((run (Spec.wotsSecrets p s l t k)).getD i []) 0 (Spec.W-1)) := by
+private theorem chains_next (p s : Bytes) (l t k : Nat) (stop : Nat → Nat) (i : Nat) (hi : i < 40) :
+    chainsAt p s l t k stop (i+1) = chainsAt p s l t k stop i ++
+      run (Spec.chain p l t k i ((run (Spec.wotsSecrets p s l t k)).getD i []) 0 (stop i)) := by
   have len : (run (Spec.wotsSecrets p s l t k)).length = 40 :=
     (secrets_shape _ _ Spec.V (Spec.adrs l t Spec.WOTS_PRF k)).1
   have h : i < (run (Spec.wotsSecrets p s l t k)).zipIdx.length := by simpa [len] using hi
-  unfold endsAt
+  unfold chainsAt
   rw [List.take_succ_eq_append_getElem h, List.map_append, List.flatten_append, List.getElem_zipIdx,
     Nat.zero_add, read_at _ _ _ (by omega)]
   simp only [List.map_cons, List.map_nil, List.flatten_cons, List.flatten_nil, List.append_nil]
@@ -117,13 +117,13 @@ private theorem leaf_loop (a : hash.HashContext) (acc : State) (p s : Bytes) (l 
       Spec.be 1 Spec.CHAIN ++ Spec.be 4 k) :
     wots.public_leaf_loop a acc ⟨p ++ Spec.adrs l t Spec.WOTS_PRF k ++ s, 0⟩ 0#usize ⦃ out =>
       out.1.val.take 34 = a.val.take 34 ∧
-      native out.2 = native acc ++ endsAt p s l t k 40 ⦄ := by
+      native out.2 = native acc ++ chainsAt p s l t k (fun _ => Spec.W-1) 40 ⦄ := by
   unfold wots.public_leaf_loop
   apply loop.spec_decr_nat
     (fun st : hash.HashContext × State × hash.SecretReader × Usize => 40-st.2.2.2.val)
     (fun (addr,b,r,i) => i.val ≤ 40 ∧ addr.val.take 34 = a.val.take 34 ∧
       r = ⟨p ++ Spec.adrs l t Spec.WOTS_PRF k ++ s, 20*i.val⟩ ∧
-      native b = native acc ++ endsAt p s l t k i.val)
+      native b = native acc ++ chainsAt p s l t k (fun _ => Spec.W-1) i.val)
   · rintro ⟨addr,b,r,i⟩ ⟨hi,had,hr,hb⟩
     dsimp only at hi had hr hb ⊢
     subst r
@@ -142,12 +142,37 @@ private theorem leaf_loop (a : hash.HashContext) (acc : State) (p s : Bytes) (l 
       refine ⟨by omega,had'.trans had,by rw [hj,hr'],?_,by omega⟩
       have app (x y : List U8) : native (x ++ y) = native x ++ native y := List.map_append
       rw [app, show n.to_slice.val = n.val by simp [Aeneas.Std.Array.to_slice], hn,hc,hv,hj,
-        hb, ends_next _ _ _ _ _ _ go, List.append_assoc]
+        hb, chains_next _ _ _ _ _ _ _ go, List.append_assoc]
       with_unfolding_all rfl
     · simp only [ite_eq_right (show ¬i < 40#usize by scalar_tac), WP.spec_ok]
       rw [show i.val = 40 by omega] at hb
       exact ⟨had,hb⟩
-  · exact ⟨by decide,rfl,rfl,by simp [endsAt]⟩
+  · exact ⟨by decide,rfl,rfl,by simp [chainsAt]⟩
+
+/-- The two scalar WOTS+C loops use the same secret stream and chain address. -/
+theorem chain_secrets (a : hash.HashContext) (seed : Block 32#usize) (j : U32)
+    (p : Bytes) (l t : Nat) (ha : native (a.val.take 29) = p ++ Spec.be 1 l ++ Spec.be 8 t) :
+    wots.chain_secrets a seed j ⦃ out =>
+      out.1 = ⟨p ++ Spec.adrs l t Spec.WOTS_PRF j.val ++ native seed.val, 0⟩ ∧
+      out.2.val.take 29 = a.val.take 29 ∧
+      native (out.2.val.take 34) = p ++ Spec.be 1 l ++ Spec.be 8 t ++
+        Spec.be 1 Spec.CHAIN ++ Spec.be 4 j.val ⦄ := by
+  unfold wots.chain_secrets
+  step with domain_address a _ j p l t ha as ⟨prf,hprf,h34,_⟩
+  rw [show wots.WOTS_PRF.val = Spec.WOTS_PRF by with_unfolding_all rfl] at h34
+  step with set_position as ⟨ctx,hctx,hinput⟩
+  rw [h34] at hinput
+  have pre := congrArg (List.take 29) hctx
+  simp only [List.take_take, Nat.min_eq_left (by decide : 29 ≤ 34),hprf] at pre
+  step with hash_context_secrets_spec as ⟨r,hr⟩
+  have stream : r = (⟨p ++ Spec.adrs l t Spec.WOTS_PRF j.val ++ native seed.val, 0⟩ : hash.SecretReader) := by
+    rw [hr,List.map_append]
+    change Implementation.Shake256.finalize (native (ctx.val.take 42) ++ native seed.val) = _
+    rw [hinput]
+    simp only [Spec.adrs, List.append_assoc, Implementation.Shake256.finalize]
+  step with domain_address ctx _ j p l t (by rw [pre,ha]) as ⟨ch,hch,hchain,_⟩
+  rw [show wots.WOTS_CHAIN.val = Spec.CHAIN by with_unfolding_all rfl] at hchain
+  exact ⟨stream,hch.trans pre,hchain⟩
 
 /-- The translated WOTS+C leaf derives forty secrets, walks each chain
     to its endpoint, and compresses the endpoints in chain order. -/
@@ -157,35 +182,22 @@ theorem public_leaf (a : hash.HashContext) (seed : Block 32#usize) (j : U32)
     wots.public_leaf a seed j ⦃ out =>
       out.2.val.take 29 = a.val.take 29 ∧ native out.1.val =
         run (Spec.wotsPk p (native seed.val) l t j.val) ⦄ := by
-  unfold wots.public_leaf wots.chain_secrets
+  unfold wots.public_leaf
   step with domain_address a _ j p l t ha as ⟨pk,hpk,_,hfull⟩
   rw [show wots.WOTS_PUBLIC_KEY.val = Spec.WOTS_PK by with_unfolding_all rfl] at hfull
   step with accumulator as ⟨acc,hacc⟩
-  step with domain_address pk _ j p l t (by rw [hpk,ha]) as ⟨prf,hprf,h34,_⟩
-  rw [show wots.WOTS_PRF.val = Spec.WOTS_PRF by with_unfolding_all rfl] at h34
-  step with set_position as ⟨ctx,hctx,hinput⟩
-  rw [h34] at hinput
-  have pre := congrArg (List.take 29) hctx
-  simp only [List.take_take, Nat.min_eq_left (by decide : 29 ≤ 34),hprf,hpk] at pre
-  step with hash_context_secrets_spec as ⟨r,hr⟩
-  have stream : r = (⟨p ++ Spec.adrs l t Spec.WOTS_PRF j.val ++ native seed.val, 0⟩ : hash.SecretReader) := by
-    rw [hr,List.map_append]
-    change Implementation.Shake256.finalize (native (ctx.val.take 42) ++ native seed.val) = _
-    rw [hinput]
-    simp only [Spec.adrs, List.append_assoc, Implementation.Shake256.finalize]
-  step with domain_address ctx _ j p l t (by rw [pre,ha]) as ⟨ch,hch,hchain,_⟩
-  rw [show wots.WOTS_CHAIN.val = Spec.CHAIN by with_unfolding_all rfl] at hchain
+  step with chain_secrets pk seed j p l t (by rw [hpk,ha]) as ⟨r,ch,stream,hch,hchain⟩
   simp only [stream]
   step with leaf_loop ch acc p (native seed.val) l t j.val
     (by simp [hp,Spec.adrs,Spec.be,native]) hchain as ⟨addr,b,haddr,hb⟩
   simp only [alloy_primitives.utils.Keccak256.finalize]
   step with truncate_spec as ⟨n,hn⟩
   have hpre := congrArg (List.take 29) haddr
-  simp only [List.take_take, Nat.min_eq_left (by decide : 29 ≤ 34), hch,pre] at hpre
+  simp only [List.take_take, Nat.min_eq_left (by decide : 29 ≤ 34), hch,hpk] at hpre
   refine ⟨hpre,?_⟩
   have len : (run (Spec.wotsSecrets p (native seed.val) l t j.val)).length = 40 :=
     (secrets_shape _ _ Spec.V (Spec.adrs l t Spec.WOTS_PRF j.val)).1
-  unfold endsAt at hb
+  unfold chainsAt at hb
   rw [List.take_of_length_le (by simp [len])] at hb
   rw [hn,show ∀ ys : List U8, native (ys.take 20) = (native ys).take 20 from
     fun ys => by simp [native],keccak_input,hb,hacc,hfull,Spec.wotsPk,run_bind,run_bind,run_mapM,run_th]

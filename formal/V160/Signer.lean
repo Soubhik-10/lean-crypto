@@ -8,6 +8,23 @@ open leanSphincs HashSig
 attribute [local irreducible] run keccak th Spec.merkle Spec.wotsPk Spec.signLayer
   Spec.randomizer Spec.forsSign Spec.position Spec.secrets
 
+def Source.signedBytes (out : core.result.Result (Source.Block 6772#usize) signing.SignError) :
+    Except signing.SignError Bytes :=
+  match out with
+  | .Ok sig => .ok (Source.native sig.val)
+  | .Err e => .error e
+
+def remaining (sk : Spec.SecretKey) (index : Nat) : Nat → Nat → Bytes → Bytes →
+    Except signing.SignError Bytes
+  | _, 0, _, prior => .ok prior
+  | j, fuel + 1, node, prior =>
+    match run (Spec.signLayer sk index j node) with
+    | none => .error (.CounterExhausted ⟨BitVec.ofNat 8 j⟩)
+    | some (sig, root) => remaining sk index (j + 1) fuel root (prior ++ sig)
+
+def signLayers (sk : Spec.SecretKey) (index : Nat) (node prior : Bytes) :=
+  remaining sk index 0 3 node prior
+
 /-- The upstream signer erases the point of failure. Preserve that information
     at the four search sites for comparison with the two Rust error variants. -/
 def signDetailed (sk : Spec.SecretKey) (m : Message) : Except signing.SignError Bytes := do
@@ -17,14 +34,11 @@ def signDetailed (sk : Spec.SecretKey) (m : Message) : Except signing.SignError 
     | throw .RandomizerExhausted
   let (tree, leaf) := Spec.position index 0
   let (node, fors) := run (Spec.forsSign sk.P sk.S tree leaf indices)
-  let some (a, node) := run (Spec.signLayer sk index 0 node) | throw (.CounterExhausted 0#u8)
-  let some (b, node) := run (Spec.signLayer sk index 1 node) | throw (.CounterExhausted 1#u8)
-  let some (c, _) := run (Spec.signLayer sk index 2 node) | throw (.CounterExhausted 2#u8)
-  return r ++ fors ++ a ++ b ++ c
+  signLayers sk index node (r ++ fors)
 
 theorem sign_erasure (sk : Spec.SecretKey) (m : Message) :
     (signDetailed sk m).toOption = run (Spec.sign sk m.bytes.toList) := by
-  unfold signDetailed
+  simp only [signDetailed,signLayers,remaining]
   rw [Spec.sign, ite_eq_right (by simp [Spec.MSG_LEN]), run_bind, run_hash, run_bind]
   dsimp only
   cases run (Spec.randomizer sk _ _ _) with

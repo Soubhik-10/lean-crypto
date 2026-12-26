@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check 160-v1 reference agreement and selected translated Rust contracts."""
+"""Check 160-v1 reference agreement and translated scalar Rust signing and verification."""
 import argparse
 import hashlib
 import importlib.util
@@ -141,6 +141,11 @@ def main():
         "LeanSphincs/Verifier": PROFILE / "Verifier.lean",
         "LeanSphincs/PublicLeaf": PROFILE / "PublicLeaf.lean",
         "LeanSphincs/BuildTop": PROFILE / "BuildTop.lean",
+        "LeanSphincs/Standalone": PROFILE / "Standalone.lean",
+        "LeanSphincs/SignWots": PROFILE / "SignWots.lean",
+        "LeanSphincs/SignLayer": PROFILE / "SignLayer.lean",
+        "LeanSphincs/SignFors": PROFILE / "SignFors.lean",
+        "LeanSphincs/SignPrepared": PROFILE / "SignPrepared.lean",
         "Audit": PROFILE / "Audit.lean",
     }
     models = {module: path.read_bytes() for module, path in contracts.items()}
@@ -158,7 +163,7 @@ def main():
         (run / path).write_bytes(data)
         check(run, path.removesuffix(".lean"), env)
     evidence = {
-        "scope": "160-v1 reference round trip, verifier and partial Rust source contracts",
+        "scope": "160-v1 reference agreement and scalar Rust key generation, signing and verification",
         "complete_source_refinement": False,
         "lean": version, "pins": pin, "translation_report_sha256": sha((translated / "report.json").read_bytes()),
         "proof_inputs": {p: sha(data) for p, data in {**common, **models}.items()},
