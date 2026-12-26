@@ -176,6 +176,7 @@ jobs:
             python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tee "$RUNNER_TEMP/v160.stdout"
             evidence=$(tail -n 1 "$RUNNER_TEMP/v160.stdout")
             python3 -I formal/V160/check_search.py "$evidence"
+            python3 -I -B formal/V160/check_production.py "$evidence"
             CARGO_TARGET_DIR="$RUNNER_TEMP/extraction-targets/scalar" \
               python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
           else
@@ -199,6 +200,8 @@ jobs:
             formal/.cache/v160-runs/*/changed/LeanSphincs/Contracts.log
             formal/.cache/v160-runs/*/X86Audit.log
             formal/.cache/v160-runs/*/X86Search.json
+            formal/.cache/v160-runs/*/Production.json
+            formal/.cache/v160-runs/*/ProductionAudit.log
             formal/.cache/v160-runs/*/Facade.json
             formal/.cache/v160-runs/*/FacadeAudit.log
             formal/.cache/v160-runs/*/FacadeBindings.lean
