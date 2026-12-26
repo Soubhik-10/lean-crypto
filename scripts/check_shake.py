@@ -18,8 +18,94 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def check_transfers(update, read):
+    """Check the split, unaligned prefix/tail and complete word slices beyond the CFG pins."""
+    cursor = "((*_1).1: usize)"
+    for code, length, off, pair, mut in ((update, 44, 11, 10, ""), (read, 46, 15, 14, "mut ")):
+        # Empty slices exit before computing a cursor or doing a permutation.
+        data = "&(*_2)" if mut else "copy _2"
+        entry = (
+            f"bb0: {{\ngoto -> bb1;\n}}\nbb1: {{\n_3 = {data};\n"
+            f"_{length} = PtrMetadata(copy _3);\nswitchInt(copy _{length}) -> [0: bb2, otherwise: bb3];"
+            "\n}\nbb2: {\nreturn;\n}\nbb3: {"
+        )
+        # Exactly one reset and two increments for each cursor. Forbid
+        # extra writes between the guard and the indexed access.
+        fragments = (
+            f"{cursor} = const 0_usize;",
+            f"_{pair-1} = copy (_{pair}.0: &{mut}[u8]);\n_2 = copy (_{pair}.1: &{mut}[u8]);"
+            f"\n_{off} = const 0_usize;",
+            *(f"{cursor} = Add(copy {cursor}, const {n}_usize);\n"
+              f"_{off} = Add(copy _{off}, const {n}_usize);" for n in (1, 8)),
+        )
+        if (not code.startswith(entry) or code.count(f"{cursor} = ") != 3 or
+                code.count(f"_{off} = ") != 3 or any(code.count(f) != 1 for f in fragments)):
+            raise ValueError("unexpected SHAKE cursor or empty exit")
+    # Both methods split at min(len, RATE-pos), take the word path only
+    # on an aligned cursor with eight bytes left, and reset after permute.
+    for code, arg, rem, pos, available in ((update, 5, 45, 16, 18), (read, 9, 47, 20, 22)):
+        fragments = (
+            f"_{arg+3} = copy ((*_1).1: usize);\n_{arg+2} = Sub(const RATE, move _{arg+3});",
+            f"::min(move _{arg}, move _{arg+2})",
+            f"_{pos} = copy ((*_1).1: usize);\n_{rem} = Rem(copy _{pos}, const 8_usize);"
+            f"\n_{pos-1} = Eq(move _{rem}, const 0_usize);",
+            f"Ge(move _{available}, const 8_usize);",
+        )
+        if any(code.count(f) != 1 for f in fragments):
+            raise ValueError("unexpected SHAKE block or alignment guard")
+    # The word and byte paths both address state[pos / 8]. An update
+    # reads and writes the same lane. A read loads it once.
+    for code, word, byte, copies in ((update, 26, 37, 2), (read, 33, 38, 1)):
+        for lane in (word, byte):
+            index = (f"_{lane+1} = copy {cursor};\n"
+                     f"_{lane} = Div(move _{lane+1}, const 8_usize);")
+            if (index not in code or code.count(f"_{lane} = ") != 1 or
+                    code.count(f"_{lane+1} = ") != 1):
+                raise ValueError("unexpected SHAKE lane index")
+        accesses = re.findall(r"\(\(\*_1\)\.0: \[u64; 25\]\)\[([^]]+)\]", code)
+        if accesses != [f"_{word}"] * copies + [f"_{byte}"] * copies:
+            raise ValueError("unexpected SHAKE state access")
+    for code, first, offset, ptr, length, byte in ((update, 23, 11, 52, 14, 32), (read, 26, 15, 54, 18, 44)):
+        if code.count(f"_{byte} = ") != 1 or f"_{byte} = copy _{offset};" not in code:
+            raise ValueError("unexpected SHAKE byte offset")
+        if (any(code.count(f"_{i} = ") != 1 for i in (first, first+1, first+2, ptr, ptr+1)) or
+                f"_{first} = copy _{offset};\n_{first+2} = copy _{offset};\n"
+                f"_{first+1} = Add(move _{first+2}, const 8_usize);" not in code or
+                f"_{ptr+1} = Offset(copy _{ptr}, copy _{first});" not in code or
+                f"Le(copy _{first+1}, copy _{length});" not in code):
+            raise ValueError("unexpected aligned SHAKE slice")
+
+
+def check_permutation(source):
+    # The inverse of the scatter index is checked by lane_order. All
+    # column parities are computed before the first in-place write.
+    loops = """
+        for rc in ROUND_CONSTANTS {
+            for x in 0..5 {
+                columns[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
+            }
+            for y in 0..5 {
+                for x in 0..5 {
+                    state[x + 5 * y] ^= columns[(x + 4) % 5] ^ columns[(x + 1) % 5].rotate_left(1);
+                    work[y + 5 * ((2 * x + 3 * y) % 5)] =
+                        state[x + 5 * y].rotate_left(ROTATIONS[x + 5 * y]);
+                }
+            }
+            for y in 0..5 {
+                for x in 0..5 {
+                    state[x + 5 * y] =
+                        work[x + 5 * y] ^ (!work[(x + 1) % 5 + 5 * y] & work[(x + 2) % 5 + 5 * y]);
+                }
+            }
+            state[0] ^= rc;
+        }
+    """
+    if " ".join(source.split()).count(" ".join(loops.split())) != 1:
+        raise ValueError("unexpected scalar SHAKE permutation")
+
+
 def bindings(mir, consumers=""):
-    """Recognize just the reviewed basic blocks. The loop summaries are trusted."""
+    """Recognize just the reviewed basic blocks. Lean checks both transfer sizes."""
     def method(signature):
         # Select a unique definition, even when a trait and an inherent method
         # would otherwise have the same printed MIR signature.
@@ -98,6 +184,7 @@ resume;
         "permute": (blocks(body(mir, r"fn permute\(_1: &mut \[u64; 25\]\) -> \(\)")),
                     "a643e62a2c5e4f96bab79debc1a32256f75906bc7875aca0c772544bb6a12a9b"),
     }
+    check_transfers(loops["update"][0], loops["read"][0])
     for name, (instructions, expected) in loops.items():
         if digest(instructions) != expected:
             raise ValueError(f"Review {name} basic blocks and its Lean summary:\n{instructions}")
@@ -208,11 +295,11 @@ def consumer_bindings(matrix, ml, slh, v160):
            "466389e9edb5208889ea048bbaf78fc467eed14b8917fe291a0a84572ad05d3f", site=context)
     domain = method(v160, "set_domain(_1: &mut v160::hash::HashContext, _2: u32, _3: u32) -> ()",
                     "ffcfdee27d3780d6da9a6f7ad09aef05d89f0b2f1d2e9ae3a1ac16521f7f15b2", site=context)
-    reader = method(v160, "secrets(_1: &v160::hash::HashContext, _2: &FixedBytes<32>) -> v160::hash::SecretReader",
-                    "4be68adac6c8b436bc9ba56878af41a8d245d977d334a2c7a243a827e35b6bb0", site=context)
-    key = method(v160, "v160::signing::expand_key(_1: &FixedBytes<32>) -> (FixedBytes<20>, FixedBytes<32>)",
+    reader = method(v160, "secrets(_1: &v160::hash::HashContext, _2: &FixedBytes<32>) -> SecretReader",
+                    "b6b31882a03b896b80cdd308e84589eba8b260b8dd3d563f149d9f56fb1a874b", site=context)
+    key = method(v160, "expand_key(_1: &FixedBytes<32>) -> (FixedBytes<20>, FixedBytes<32>)",
                  "c21857d9448bbae96cf779a34c811453b4f84c3f612df3d355460bd435a02111")
-    tag, = re.findall(r'^const v160::params::SEED_TAG: &\[u8; 11\] = const b"([a-zA-Z]{11})";$', v160, re.M)
+    tag, = re.findall(r'^const SEED_TAG: &\[u8; 11\] = const b"([a-zA-Z]{11})";$', v160, re.M)
     height, = re.findall(r"\(\*_6\) = const (\d+)_u8;", key)
     end, = re.findall(r"\(\*_23\)\[(\d+) of 20\]", key)
     kind, = re.findall(r"::set_domain\(move _10, const (\d+)_u32, const 0_u32\)", key)
@@ -295,6 +382,7 @@ def main():
                         "--", *flags, f"--emit=mir={dest}"], cwd=ROOT, check=True)
         return dest.read_text(encoding="utf-8")
 
+    check_permutation((ROOT / "crates/shake/src/scalar.rs").read_text(encoding="utf-8"))
     source = emit("shake")
     shared = ["shared-shake"]
     matrix = emit("ml-dsa", shared, scalar=True)
@@ -316,6 +404,7 @@ def main():
     # unexpected loop bodies must be rejected by the translator itself.
     rate = "const Shake128::{constant#0}: usize = const 168_usize;"
     for name, site, replacement in [
+        ("Rotation", "const 62_u32", "const 61_u32"),
         ("Rate", rate, rate.replace("168", "136")),
         ("Suffix", "_2 = Shl(const 31_u64", "_2 = Shl(const 1_u64"),
     ]:
@@ -323,15 +412,25 @@ def main():
         compile_module(generated, logs)
         reject(proof, "is false", logs / f"negative{name}.log", FORMAL, env)
     controls = [
-        ("lane order", "permute", "_56 = Mul(const 2_usize", "_56 = Mul(const 3_usize"),
-        ("reader offset", "read", "_15 = Add(copy _15, const 1_usize)", "_15 = Add(copy _15, const 2_usize)"),
+        ("lane order", "Review permute basic blocks", "_56 = Mul(const 2_usize", "_56 = Mul(const 3_usize"),
+        ("reader offset", "unexpected SHAKE cursor", "_15 = Add(copy _15, const 1_usize)", "_15 = Add(copy _15, const 2_usize)"),
+        ("aligned input", "unexpected aligned SHAKE slice", "_53 = Offset(copy _52, copy _23);",
+         "_53 = Offset(copy _52, copy _24);"),
+        ("aligned output", "unexpected aligned SHAKE slice", "_55 = Offset(copy _54, copy _26);",
+         "_55 = Offset(copy _54, copy _27);"),
+        ("shifted lane", "unexpected SHAKE lane index", "_33 = Div(move _34, const 8_usize);",
+         "_33 = Div(move _34, const 8_usize);\n_33 = Add(copy _33, const 1_usize);"),
+        ("early advance", "unexpected SHAKE cursor", "_46 = PtrMetadata(copy _3);",
+         "((*_1).1: usize) = Add(const 1_usize, copy ((*_1).1: usize));\n_46 = PtrMetadata(copy _3);"),
+        ("empty read", "unexpected SHAKE cursor", "switchInt(copy _46) -> [0: bb2, otherwise: bb3];",
+         "switchInt(copy _46) -> [0: bb3, otherwise: bb3];"),
     ]
-    for name, routine, site, replacement in controls:
+    for name, diagnostic, site, replacement in controls:
         changed = mutate(source, site, replacement)
         try:
             bindings(changed)
         except ValueError as error:
-            if not str(error).startswith(f"Review {routine} basic blocks"):
+            if not str(error).startswith(diagnostic):
                 raise
         else:
             raise ValueError(f"Accepted changed {name}")
@@ -345,6 +444,7 @@ def main():
     generated.write_text(bindings(source, consumers), encoding="utf-8")
     compile_module(generated, logs)
     compile_module(proof, FORMAL)
+    compile_module(FORMAL / "SharedShake/Optimized.lean", FORMAL)
     subprocess.run([*command, "--run", audit], cwd=FORMAL, env=env, check=True)
     audit_controls(audit.read_text(encoding="utf-8"), "SharedShake", logs, FORMAL, env)
     if before != snapshot():
@@ -353,8 +453,8 @@ def main():
                 "bindings": digest(generated.read_text(encoding="utf-8")),
                 "consumers": {name: digest(mir) for name, mir in [
                     ("matrix", matrix), ("ml-dsa", ml), ("slh-dsa", slh), ("sphincs", v160)]},
-                "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, trusted loops and permutation",
-                "rejected": ["rate", "suffix", "matrix input order", "missing contract",
+                "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, optimized loops and scalar Keccak-f",
+                "rejected": ["rate", "suffix", "rotation", "matrix input order", "missing contract",
                              "injected assumption", *[c[0] for c in controls]]}
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
