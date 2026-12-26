@@ -241,8 +241,8 @@ impl Sum for E {
     }
 }
 
-impl<'a> Sum<&'a E> for E {
-    fn sum<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+impl<'a> Sum<&'a Self> for E {
+    fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.copied().sum()
     }
 }
@@ -253,8 +253,8 @@ impl Product for E {
     }
 }
 
-impl<'a> Product<&'a E> for E {
-    fn product<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+impl<'a> Product<&'a Self> for E {
+    fn product<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.copied().product()
     }
 }
