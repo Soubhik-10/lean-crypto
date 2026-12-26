@@ -22,7 +22,7 @@
     }
   },
   "rust": {
-    "revision": "1d897ee73ecbee5eac4145c06e070bda9cb6b31f",
+    "revision": "e065c752e7f1e98b37018c1c7a268d515e51f5aa",
     "sources": {
       "crates/sphincs/src/formal_tests.rs": "171e63102de25e6ac9963faec28319865d180cc390839ac3770767572c2540b6",
       "crates/sphincs/src/fors.rs": "8f7078af43889aa502e024ab2e4a301516c761820f82d34d2277e7c29747515e",
@@ -34,16 +34,16 @@
       "crates/sphincs/src/lib.rs": "c22ef473be7fe4a26ff49a3bac74c7e0566e3524419287a09e3a6ea744e79ae4",
       "crates/sphincs/src/params.rs": "3a71d8cb7f07a813a47795b4163ac9fe3b255864b62470c91909ed9073922120",
       "crates/sphincs/src/signature.rs": "e0165e8b6fdd3e188918db29bf2e14f1d138c71b3b7acb02e87c08cc9c2afcc1",
-      "crates/sphincs/src/signing.rs": "a349c2e9f7cd9f59e61faa714a96f9490188211ae4a1b84c0f9480d9774860f3",
-      "crates/sphincs/src/tree.rs": "a07dfd5a023ae27770b50297af646de04ce7e7884dc1c62ac811893c016a49bf",
-      "crates/sphincs/src/v160/mod.rs": "9994325d6864923467fbeaac16f2c9f35febd112c63b21f17c085e16cec47dfb",
+      "crates/sphincs/src/signing.rs": "4fd3667a9ab9c5e4d88289f93c4f6c199524a18da2650b0184d5c9e764bd8197",
+      "crates/sphincs/src/tree.rs": "95f82d0c8fa133561134474dd803a8e4a8d5efba74099da9fc8913eb6ba8d2f9",
+      "crates/sphincs/src/v160/mod.rs": "22e6a7f60ee0ae9a514dacd721ff7ee7693d48cf0f0e4c08a50ee5abc52701a2",
       "crates/sphincs/src/v160/params.rs": "b144aa49ab9f4d26c2a6249828fb6364cd98b30ab80cfb83d5e5e72144b21e61",
       "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
       "crates/sphincs/src/wots/core.rs": "4d37486b60bd6a345b4fae52d5c2198600dd836f495668c72d82b25c544f6f43",
       "crates/sphincs/src/wots.rs": "275f9208f8fafa95ba371780ade00a68450164f8a822ab5991139f1f028efde4",
       "Cargo.toml": "6d2efe03905a3b554f20ffcf2b9cb1d90b6e37d2e367bee0940d129a76ced878",
-      "Cargo.lock": "a645d6a0f7b107063a5de04073bad558518bc21e43f1635e6417727b864db10c",
-      "crates/sphincs/Cargo.toml": "e849df71bf1120e27b3808371b9b3035cb58bf86455615f51ef1309b11615d8e"
+      "Cargo.lock": "01919c0b5ba45c511d4f69f632c56ffbe04c64298e00fcdad3c96a12018a8089",
+      "crates/sphincs/Cargo.toml": "9aa3d8065967ee24394dd99a5db040bbbdaea1009f71f70161f538020de2e471"
     }
   },
   "vectors": {

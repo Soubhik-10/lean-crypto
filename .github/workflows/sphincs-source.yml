@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       v160:
-        description: Check the partial 160-v1 scalar contracts
+        description: Check 160-v1 scalar contracts and the parallel signing model
         type: boolean
         default: false
 
@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   source:
-    name: ${{ inputs.v160 && 'Check 160-v1 scalar source contracts (partial)' || 'Extract and kernel-check every SPHINCS configuration' }}
+    name: ${{ inputs.v160 && 'Check 160-v1 scalar contracts and parallel signing model' || 'Extract and kernel-check every SPHINCS configuration' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -187,6 +187,7 @@ jobs:
             formal/.cache/source-runs/*/evidence.json
             formal/.cache/v160-runs/*/evidence.json
             formal/.cache/v160-runs/*/Audit.log
+            formal/.cache/v160-runs/*/LeanSphincs/ForkSigner.lean
             formal/.cache/v160-runs/*/MissingTheorem.log
             formal/.cache/v160-runs/*/UnexpectedAxiom.log
             formal/.cache/v160-runs/*/changed/LeanSphincs/Contracts.log

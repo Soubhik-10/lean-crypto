@@ -13,7 +13,7 @@ use super::{
 use alloy_primitives::{B256, keccak256_uncached};
 use core::fmt;
 
-const COUNTER_LIMIT: u64 = 1 << 32;
+pub(super) const COUNTER_LIMIT: u64 = 1 << 32;
 
 /// A signing operation exhausted a bounded search.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,9 +50,9 @@ impl core::error::Error for SignError {}
 /// space for construction and signing. Check peak stack usage on the target
 /// before signing on a small stack.
 pub struct SigningKey<'a> {
-    seed: &'a B256,
-    public_key: PublicKey,
-    top: TopTree,
+    pub(super) seed: &'a B256,
+    pub(super) public_key: PublicKey,
+    pub(super) top: TopTree,
 }
 
 impl fmt::Debug for SigningKey<'_> {
@@ -94,6 +94,8 @@ impl<'a> SigningKey<'a> {
             &self.public_key,
             &self.top,
             randomizer(&sk_prf, &pk_seed, message),
+            #[cfg(feature = "v160-parallel")]
+            None,
         )
     }
 }
@@ -109,7 +111,15 @@ pub fn key_gen(secret_seed: &B256) -> PublicKey {
     let mut address = HashContext::new(&public_key);
     address.set_tree(2, 0);
     let mut path = [];
-    let root = build_xmss(&mut address, secret_seed, KEPT_HEIGHT as u32, 0, &mut path);
+    let root = build_xmss(
+        &mut address,
+        secret_seed,
+        KEPT_HEIGHT as u32,
+        0,
+        &mut path,
+        #[cfg(feature = "v160-parallel")]
+        None,
+    );
     let (root, _) = top_root(&mut address, secret_seed, root);
     public_key[NODE_BYTES..].copy_from_slice(root.as_slice());
     public_key
@@ -141,7 +151,7 @@ fn build_top(seed: &B256, pk_seed: &Node, public_key: &mut PublicKey) -> TopTree
     top
 }
 
-fn expand_key(seed: &B256) -> (Node, B256) {
+pub(super) fn expand_key(seed: &B256) -> (Node, B256) {
     let mut prefix = PublicKey::ZERO;
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     prefix[NODE_BYTES - 1] = KEPT_HEIGHT as u8;
@@ -151,7 +161,7 @@ fn expand_key(seed: &B256) -> (Node, B256) {
     (Node::new(secrets.take()), B256::new(secrets.take()))
 }
 
-fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
+pub(super) fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> Node {
     let mut input = [0; 32 + NODE_BYTES + 2 + CONTEXT.len() + super::MESSAGE_BYTES];
     input[..32].copy_from_slice(sk_prf.as_slice());
     input[32..32 + NODE_BYTES].copy_from_slice(pk_seed.as_slice());
@@ -224,16 +234,26 @@ fn sign_with_limit(
     let mut public_key = PublicKey::ZERO;
     let top = build_top(seed, &pk_seed, &mut public_key);
     let initial = randomizer(&sk_prf, &pk_seed, message);
-    sign_prepared(seed, message, counter_limit, &public_key, &top, initial)
+    sign_prepared(
+        seed,
+        message,
+        counter_limit,
+        &public_key,
+        &top,
+        initial,
+        #[cfg(feature = "v160-parallel")]
+        None,
+    )
 }
 
-fn sign_prepared(
+pub(super) fn sign_prepared(
     seed: &B256,
     message: &Message,
     counter_limit: u64,
     public_key: &PublicKey,
     top: &TopTree,
     initial: Node,
+    #[cfg(feature = "v160-parallel")] pool: Option<&rayon_core::ThreadPool>,
 ) -> Result<Signature, SignError> {
     let mut address = HashContext::new(public_key);
     let (rho, digest, mut index) = find_randomizer(public_key, message, initial, counter_limit)
@@ -277,6 +297,8 @@ fn sign_prepared(
                 height,
                 leaf,
                 &mut path[..height as usize],
+                #[cfg(feature = "v160-parallel")]
+                pool,
             );
         }
         super::signature::write_nodes(&mut output[WOTS_BYTES..], &path);

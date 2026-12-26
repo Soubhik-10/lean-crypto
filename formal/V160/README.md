@@ -9,14 +9,15 @@ bounded-search error. The verifier proof covers arbitrary signature slices.
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `1d897ee73ecbee5eac4145c06e070bda9cb6b31f` and the
+the Rust source snapshot at `e065c752e7f1e98b37018c1c7a268d515e51f5aa` and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
 The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
-The current source check covers **scalar AArch64 with only `v160` enabled**.
-It checks the extraction's Cargo arguments and CPU flags. The 144-bit checker
-requires its own complete five-configuration matrix. Neither check covers
-the optional `fast-keccak` or `shared-shake` backend.
+Charon extracts **scalar AArch64 with only `v160` enabled**. The checker
+verifies the extraction's Cargo arguments and CPU flags. The 144-bit checker
+requires its own five-configuration matrix. The 160-v1 audit also checks a
+separate model of the `v160-parallel` fork using the scalar kernels. It excludes
+the optional `fast-keccak` and `shared-shake` backends.
 
 At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
@@ -65,6 +66,35 @@ three layers start at offsets 3,760, 4,664 and 5,568 and finish at 6,772.
 `signing_roundtrip` applies the verifier theorem to successful Rust signatures
 and the standalone Rust public key. This does not assert that either bounded
 search always succeeds.
+
+## Parallel cached signing
+
+[Fork.lean](Fork.lean) models the two fork levels in each 32-leaf lower tree.
+The four eight-leaf jobs call the translated `build_subtree` at their absolute
+indices. The two children start with separate copies of the same hash address.
+Only the child containing the target has a writable path. The other receives
+an empty slice. Each join writes the opposite root at the child height and
+calls the translated `tree_parent` with the left root first.
+
+[Parallel.lean](Parallel.lean) proves `fork_eq_serial` for every target from
+0 through 31 and any initial five-node buffer. It equates the complete path,
+root and preserved address prefix. `sign_parallel_eq_cached` and
+`sign_parallel_eq_one_shot` equate the full Rust results, including the exact
+failure layer. Key construction supplies the cache invariant for every seed.
+
+The [source recognizer](../../scripts/sphincs_parallel.py) accepts the specific
+Rust split, clone, ordered calls, sibling write and pool forwarding used here.
+It rejects deliberate source changes independently of the source pin. It
+specializes the four affected scalar Aeneas functions by replacing the lower
+XMSS call with the fork model. The runner then replays the scalar exhaustion,
+layer and signer proofs against those functions in `LeanSphincs/ForkSigner.lean`.
+The named theorem audit checks this specialization and both equivalences.
+
+The recognizer and its mapping of Rust operations to Lean are trusted. This
+model assumes value-copying `Clone`, disjoint endpoint slices and a normally
+returning Rayon execution that runs each closure once and returns the pair
+in argument order. It makes no claim about Rayon internals, thread scheduling,
+worker failure, platform-specific acceleration or generated machine code.
 
 ## Reuse and trust
 
@@ -129,7 +159,7 @@ python3 -I -m unittest discover -s scripts -p 'test_*.py'
 The [source workflow](../../.github/workflows/sphincs-source.yml) runs a
 separate 160-v1 job nightly and on manual dispatch. Its `sphincs-v160-scalar-evidence`
 artifact contains the extraction manifest, translation report, standard-library
-model manifest, audit logs and proof evidence. A successful run writes
+model manifest, specialized signer, audit logs and proof evidence. A successful run writes
 `formal/.cache/v160-runs/<run>/evidence.json` with source and module hashes.
 The controls must reject a missing required theorem, an injected axiom and
 a translated WOTS+C target changed from 375 to 374 with the expected diagnostics.

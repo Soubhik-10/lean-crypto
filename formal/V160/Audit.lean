@@ -46,6 +46,9 @@ import all LeanSphincs.SignWots
 import all LeanSphincs.SignLayer
 import all LeanSphincs.SignFors
 import all LeanSphincs.SignPrepared
+import all LeanSphincs.Fork
+import all LeanSphincs.ForkSigner
+import all LeanSphincs.Parallel
 import all RustCrypto.Common.ByteBridge
 import all RustCrypto.Serialization.ReadBytes
 import all RustCrypto.Common.ByteRelations
@@ -87,6 +90,10 @@ run_cmd do
     `V160.Source.sign_wots, `V160.Source.sign_layer, `V160.Source.sign_layers,
     `V160.Source.sign_fors, `V160.Source.sign_prepared, `V160.Source.cached_sign,
     `V160.Source.sign_reference, `V160.Source.signing_roundtrip,
+    `V160.Source.fork_partition, `V160.Source.fork_xmss_path, `V160.Source.fork_eq_serial,
+    `V160.Source.Parallel.counter_exhausted, `V160.Source.Parallel.sign_layers,
+    `V160.Source.Parallel.cached_sign, `V160.Source.sign_parallel_eq_cached,
+    `V160.Source.sign_parallel_eq_one_shot,
     `V160.Source.verify_reference, `V160.Source.verify_signed,
     `V160.Source.cached_eq_one_shot, `V160.Source.wrong_length, `V160.Source.verify_api]
   for declName in required do

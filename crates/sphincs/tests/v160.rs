@@ -38,6 +38,19 @@ fn signing_matches_v25_and_reuses_the_cached_tree() {
         &second_message,
         second_signature.as_slice()
     ));
+
+    #[cfg(feature = "v160-parallel")]
+    for workers in [1, 2, 4] {
+        let pool = v160::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        assert_eq!(signer.sign_parallel(&message, &pool), Ok(signature));
+        assert_eq!(
+            signer.sign_parallel(&second_message, &pool),
+            Ok(second_signature)
+        );
+    }
 }
 
 #[test]

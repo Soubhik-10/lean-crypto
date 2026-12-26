@@ -22,6 +22,7 @@ workspace = true
 lean-shake = { path = "../shake", version = "0.1.0", optional = true }
 alloy-primitives.workspace = true
 sha3.workspace = true
+rayon-core = { version = "1.13", optional = true }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 wide.workspace = true
@@ -35,6 +36,7 @@ serde_json.workspace = true
 default = []
 shared-shake = ["dep:lean-shake"]
 v160 = []
+v160-parallel = ["v160", "dep:rayon-core"]
 fast-keccak = ["dep:cpufeatures"]
 asm-keccak = ["alloy-primitives/asm-keccak"]
 

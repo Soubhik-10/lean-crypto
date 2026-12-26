@@ -17,6 +17,9 @@ PROFILE = FORMAL / "V160"
 spec = importlib.util.spec_from_file_location("translate_sphincs", ROOT / "scripts/translate_sphincs.py")
 translation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(translation)
+spec = importlib.util.spec_from_file_location("sphincs_parallel", ROOT / "scripts/sphincs_parallel.py")
+parallel = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(parallel)
 
 
 def sha(data):
@@ -77,6 +80,7 @@ def main():
     pin = json.loads((PROFILE / "upstream.json").read_text())
     if report["sources"] != pin["rust"]["sources"]:
         raise RuntimeError("Rust sources differ from the 160-v1 pin")
+    source_controls = parallel.check_source()
     version = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
     if pin["toolchain"] != report["requested_toolchain"]["lean_toolchain"] or not version.startswith(
             "Lean (version " + pin["toolchain"].split(":v")[1] + ","):
@@ -146,9 +150,17 @@ def main():
         "LeanSphincs/SignLayer": PROFILE / "SignLayer.lean",
         "LeanSphincs/SignFors": PROFILE / "SignFors.lean",
         "LeanSphincs/SignPrepared": PROFILE / "SignPrepared.lean",
-        "Audit": PROFILE / "Audit.lean",
+        "LeanSphincs/Fork": PROFILE / "Fork.lean",
     }
     models = {module: path.read_bytes() for module, path in contracts.items()}
+    variant, = report["results"]
+    name = variant["variant"]
+    funs = (translated / name / "Funs.lean").read_bytes()
+    if sha(funs) != variant["generated_sha256"]["Funs.lean"]:
+        raise RuntimeError("changed translated signer")
+    models["LeanSphincs/ForkSigner"] = parallel.replay(funs.decode(), models)
+    models["LeanSphincs/Parallel"] = (PROFILE / "Parallel.lean").read_bytes()
+    models["Audit"] = (PROFILE / "Audit.lean").read_bytes()
     for path, data in {**common, **models}.items():
         if re.search(rb"\b(?:sorry|admit|axiom|native_decide|implemented_by|ofReduceBool|skipKernelTC)\b", data):
             raise RuntimeError(f"proof escape in {path}")
@@ -165,12 +177,17 @@ def main():
     evidence = {
         "scope": "160-v1 reference agreement and scalar Rust key generation, signing and verification",
         "complete_source_refinement": False,
+        "parallel": {
+            "scope": "Recognized lower-tree fork and cached signing using scalar kernels",
+            "assumptions": ["source recognizer", "value clone and disjoint slice semantics",
+                            "Rayon completes both closures once and returns results in argument order"],
+            "recognizer_sha256": sha(Path(parallel.__file__).read_bytes()),
+            "rejected_source_changes": source_controls,
+        },
         "lean": version, "pins": pin, "translation_report_sha256": sha((translated / "report.json").read_bytes()),
         "proof_inputs": {p: sha(data) for p, data in {**common, **models}.items()},
         "driver_sha256": sha(Path(__file__).read_bytes()), "backends": {},
     }
-    variant, = report["results"]
-    name = variant["variant"]
     for module, data in models.items():
         path = run / (module + ".lean")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -192,7 +209,7 @@ def main():
     # Compile bad audit inputs separately, with the same already-checked imports.
     audit = models["Audit"]
     controls = {
-        "MissingTheorem": (b"`V160.Source.counter_exhausted,", b"`V160.missing,",
+        "MissingTheorem": (b"`V160.Source.sign_parallel_eq_cached,", b"`V160.missing,",
                            "missing required 160-v1 theorem V160.missing"),
         "UnexpectedAxiom": (b"run_cmd do", b"public axiom V160.unsupported : False\nrun_cmd do",
                             "unexpected assumption V160.unsupported"),
