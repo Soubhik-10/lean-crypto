@@ -1,0 +1,96 @@
+# [ecdsa]
+# P-384 and P-521 share curve_api! templates. Only operations recognized
+# by check_ecdsa.py count. The models assume correct Rust lowering, byte
+# and field operations, and macro dispatch.
+
+# The raw parser checks both scalars. Only Signature::from_slice is modeled.
+# DER bounds and canonical encodings assume the external reader and writer.
+ecdsa/src/api.rs valid_scalar Ecdsa.raw_accept
+ecdsa/src/api.rs from_slice Ecdsa.raw_accept
+ecdsa/src/api.rs new Ecdsa.Wire.writer_bound
+ecdsa/src/api.rs from_der Ecdsa.Wire.der_iff
+ecdsa/src/api.rs to_der Ecdsa.Wire.signature_iff
+
+# SEC1 acceptance includes the affine equation and both parity checks.
+# PrimeFacts supplies Fermat's identity and uniqueness up to sign.
+ecdsa/src/api.rs decode_point Ecdsa.Wire.sec1_iff
+ecdsa/src/api.rs from_sec1_bytes Ecdsa.Wire.sec1_iff
+ecdsa/src/api.rs to_sec1_point Ecdsa.Wire.sec1_roundtrip
+ecdsa/src/point.rs point_from_affine Ecdsa.Wire.sec1_head
+ecdsa/src/point.rs rhs Ecdsa.Wire.decompress_iff
+ecdsa/src/point.rs decompress Ecdsa.Wire.decompress_iff
+# P-521 exponent value only. The limb shifts are trusted.
+ecdsa/src/point.rs sqrt_exponent Ecdsa.P521.sqrt_exponent
+
+# Sampling covers the accepted scalar on return. Entropy quality, progress
+# and the RFC 6979 generator are assumptions. The verdict assumes Q = dG,
+# correct nonce coordinates and scalar inverses.
+ecdsa/src/api.rs random_scalar Ecdsa.key_valid
+ecdsa/src/api.rs key_gen Ecdsa.key_valid
+ecdsa/src/api.rs sign_digest Ecdsa.retry
+ecdsa/src/api.rs verify_digest Ecdsa.roundtrip
+ecdsa/src/api.rs sign_prehash_with_rng Ecdsa.sign_errors
+
+# Both curves check the same eight hash-count routes. The free
+# verification functions parse before hashing. The #2 bodies are traits.
+ecdsa/src/api.rs try_sign_with_rng Ecdsa.P384.source
+ecdsa/src/api.rs sign Ecdsa.P384.source
+ecdsa/src/api.rs sign_prehash Ecdsa.P384.source
+ecdsa/src/api.rs verify Ecdsa.P384.source
+ecdsa/src/api.rs verify_prehash Ecdsa.P384.source
+ecdsa/src/api.rs verify#2 Ecdsa.P384.source
+ecdsa/src/api.rs verify_prehash#2 Ecdsa.P384.source
+
+# The checker translates double and add_distinct up to exceptional
+# selection and checks the equality flags used by add. The projective
+# comparison assumes cancellation of nonzero Z squared. The affine
+# helpers and add_public lack a separate translation of their bodies.
+ecdsa/src/point.rs double Ecdsa.double_affine
+ecdsa/src/point.rs add_distinct Ecdsa.add_affine
+ecdsa/src/point.rs add Ecdsa.exceptional_add
+ecdsa/src/point.rs has_signature_x Ecdsa.signature_x
+
+# Comb and public-window schedules assume bit extraction and group
+# operations. The checker matches table and window calls in the public
+# loop. Their implementations and the precomputed multiples are trusted.
+ecdsa/src/point.rs mul_generator Ecdsa.mul_generator
+ecdsa/src/point.rs mul_add_public Ecdsa.P521.public_multiplication
+
+# Extracted carry boundary and borrow bit, P-521 mask and shifts, and
+# the single-bit exponent branch. Standalone integer lemmas do not
+# establish correspondence for other limb loops, conversions or inversion.
+ecdsa/src/arithmetic.rs reduce_product Ecdsa.P384.source
+ecdsa/src/arithmetic.rs reduce_mersenne Ecdsa.P521.split_product
+ecdsa/src/arithmetic.rs pow_public Ecdsa.P521.repeated_square
+
+# [facade]
+# Host MIR for p384 and p521 separately and together. Dispatch, RNG
+# forwarding and the verifier result assume the backend and borrow model.
+# new and fmt have MIR shape checks only.
+crypto/src/ecdsa.rs scheme Facade.schemes
+crypto/src/ecdsa.rs verifying_key Facade.uncompressed
+crypto/src/ecdsa.rs sign Facade.forwarded
+crypto/src/ecdsa.rs scheme#2 Facade.schemes
+crypto/src/ecdsa.rs verify Facade.verdict
+
+# [sha2]
+# native-sha2 with p384 or p521. The checker translates the expressions
+# and matches the modeled control flow. Total input is below 2^128 bits.
+ecdsa/src/sha2.rs new NativeSha2.start_eq
+ecdsa/src/sha2.rs update NativeSha2.update_valid
+ecdsa/src/sha2.rs finish NativeSha2.finish_eq
+ecdsa/src/sha2.rs default NativeSha2.start_eq
+ecdsa/src/sha2.rs update#2 NativeSha2.updates_valid
+ecdsa/src/sha2.rs finalize_into NativeSha2.finish_eq
+ecdsa/src/sha2.rs compress NativeSha2.compress_eq
+ecdsa/src/sha2.rs small0 NativeSha2.schedule_eq
+ecdsa/src/sha2.rs small1 NativeSha2.schedule_eq
+ecdsa/src/sha2.rs big0 NativeSha2.step_eq
+ecdsa/src/sha2.rs big1 NativeSha2.step_eq
+# Only the bytes and shift entering scalar conversion for messages and
+# exact-width prehashes. No HMAC, nonce generation or modular arithmetic.
+ecdsa/src/api.rs try_sign_with_rng NativeSha2.message
+ecdsa/src/api.rs verify#2 NativeSha2.message
+ecdsa/src/api.rs sign_prehash NativeSha2.prehash
+ecdsa/src/api.rs verify_prehash NativeSha2.prehash
+ecdsa/src/api.rs digest_scalar NativeSha2.prehash

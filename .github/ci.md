@@ -31,6 +31,15 @@ shared between groups. The comments next to each row delimit its claim.
 * [DSA](../scripts/lean-coverage/dsa.txt) covers trait delegation, selected
   compiler MIR and matched source operations. The ML-DSA packing and guard
   proofs and SLH-DSA wrapper and buffer proofs retain backend assumptions.
+* [ECDSA, its facade and native SHA-2](../scripts/lean-coverage/ecdsa.txt)
+  use separate audits. The P-384 and P-521 proofs check selected Rust
+  expressions and call paths. The facade checks dispatch and RNG forwarding.
+  The SHA-384 and SHA-512 contracts require `native-sha2`.
+* [Keccak and SHAKE](../scripts/lean-coverage/hashes.txt) separate scalar
+  Keccak and its assembly wrapper, batched Keccak and scalar `shared-shake`.
+  The assembly function, CPU feature probe and portable loop lowering are
+  assumptions. The shared lane round has a checked expression correspondence.
+  The lane rotation helper and permutation loop remain unmapped.
 * [Archived beta.3](../scripts/lean-coverage/beta.txt) applies only to old trees
   with the root verifier and its source audit. Its historical evidence at
   `9a020e6` cannot certify live code.
@@ -44,6 +53,8 @@ Changes to other proof inputs await the next matching nightly. The formal
 workflow and shared Lean audit gate all groups. The SPHINCS workflow gates
 both SPHINCS profiles. For shared definitions a current contract takes
 priority, followed by a pending contract, then one requiring review.
+The report lists unmapped names by source file separately from both pending
+and review counts. This list is capped at 40,000 bytes in the PR comment.
 
 Reproduce with `PROOF_SHA=<successful-scheduled-sha> bash scripts/lean-coverage.sh BASE HEAD`.
 When changing a map or gate, review the theorem statements, target and Rust
