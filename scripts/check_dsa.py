@@ -141,7 +141,8 @@ def check_native(build, native, compile_module, lean, evidence):
                 compile_module(module)
             compile_module("Dsa/Native/SlhBatch")
         else:
-            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink", "Dsa/Native/MlEmbedded"):
+            for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink",
+                           "Dsa/Native/MlEmbedded", "Dsa/Native/MlTransform"):
                 compile_module(module)
         for variant in checked:
             compile_module("Dsa/Native/" + variant)

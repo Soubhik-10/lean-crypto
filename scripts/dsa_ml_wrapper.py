@@ -692,6 +692,119 @@ def packing(mir):
                    f"_26 = <{callback} as FnMut<(usize, i32)>>::call_mut(copy _2, move _27) -> [return: bb13];")
     return "\n".join(f"  | {w} => ({shapes[w][0]}, {shapes[w][1]})" for w in widths)
 
+
+def transform_schedule(src):
+    """Bind both polynomial implementations and emit the two unrolled Rust schedules."""
+    poly = (src / "native/polynomial.rs").read_text(encoding="utf-8")
+    algorithm = (src / "native/algorithm.rs").read_text(encoding="utf-8")
+
+    def tokens(text):
+        return re.findall(r"\w+|\S", re.sub(r"//[^\n]*", "", text))
+
+    def check(source, rows):
+        dims, = re.findall(r"^pub\(crate\) const N:.*?^pub\(crate\) const Q:.*?;", source, re.M | re.S)
+        if tokens(dims) != tokens("pub(crate) const N: usize = 256; pub(crate) const Q: i32 = 8_380_417;"):
+            raise ValueError("Changed polynomial dimensions")
+        row, = re.findall(r"^fn row_product<.*?^}", rows, re.M | re.S)
+        if tokens(row) != tokens("""
+            fn row_product<const L: usize>(row: &[Poly; L], ntt: &[Poly; L]) -> Poly {
+                let mut result = Poly::ZERO;
+                for (a,b) in row.iter().zip(ntt) { result.add_pointwise(a,b); }
+                result
+            }"""):
+            raise ValueError("Changed ML row product")
+
+        block, = re.findall(r"^struct Twiddle \{.*?(?=^    pub\(crate\) fn sub\()", source, re.M | re.S)
+        widths = [list(map(int, re.findall(r"self\." + op + r"_layer::<([0-9]+)>\(\);", block)))
+                  for op in ("ntt", "intt")]
+        calls = [" ".join(f"self.{op}_layer::<{h}>();" for h in hs)
+                 for op, hs in zip(("ntt", "intt"), widths)]
+        if tokens(block) != tokens("""
+            struct Twiddle { value:i32, #[cfg(target_pointer_width="64")] reciprocal:u32, }
+            impl Twiddle {
+                const fn new(value:i32) -> Self {
+                    Self { value, #[cfg(target_pointer_width="64")]
+                        reciprocal: (((value as u64)<<32)/Q as u64) as u32, }
+                }
+                #[inline] const fn multiply(self, x:i32) -> i32 {
+                    #[cfg(target_pointer_width="64")] {
+                        let q = ((x as u64 * self.reciprocal as u64)>>32) as u32;
+                        let remainder = (x as u32).wrapping_mul(self.value as u32)
+                            .wrapping_sub(q.wrapping_mul(Q as u32));
+                        canonical(remainder as i32 - Q)
+                    }
+                    #[cfg(not(target_pointer_width="64"))] { mul_mod(self.value, x) }
+                }
+            }
+            const ZETAS:[Twiddle;N] = {
+                let mut zetas = [Twiddle::new(0);N]; let mut power = 1; let mut k = 0;
+                while k < N {
+                    zetas[(k as u8).reverse_bits() as usize] = Twiddle::new(power);
+                    power = ((power as i64 * 1753) % Q as i64) as i32; k += 1;
+                }
+                zetas
+            };
+            impl Poly {
+                pub(crate) const ZERO: Self = Self([0;N]);
+                #[inline(always)] fn ntt_layer<const HALF:usize>(&mut self) {
+                    let start = N/(2*HALF);
+                    for (i,block) in self.0.chunks_exact_mut(2*HALF).enumerate() {
+                        let (lo,hi) = block.split_at_mut(HALF); let zeta = ZETAS[start+i];
+                        for (a,b) in lo.iter_mut().zip(hi) {
+                            let t = zeta.multiply(*b); *b = canonical(*a-t); *a = add_mod(*a,t);
+                        }
+                    }
+                }
+                pub(crate) fn ntt(&mut self) { """ + calls[0] + """ }
+                #[inline(always)] fn intt_layer<const HALF:usize>(&mut self) {
+                    let end = N/HALF-1;
+                    for (i,block) in self.0.chunks_exact_mut(2*HALF).enumerate() {
+                        let (lo,hi) = block.split_at_mut(HALF); let zeta = ZETAS[end-i];
+                        for (a,b) in lo.iter_mut().zip(hi) {
+                            let t = *a; *a = add_mod(t,*b); *b = zeta.multiply(canonical(*b-t));
+                        }
+                    }
+                }
+                pub(crate) fn intt(&mut self) { """ + calls[1] + """
+                    const INV_N:i32 = 8_347_681;
+                    const SCALE:Twiddle = Twiddle::new(INV_N);
+                    const SCALE_ZETA:Twiddle =
+                        Twiddle::new(((INV_N as i64 * ZETAS[1].value as i64) % Q as i64) as i32);
+                    let (lo,hi) = self.0.split_at_mut(N/2);
+                    for (a,b) in lo.iter_mut().zip(hi) {
+                        let t = *a; *a = SCALE.multiply(add_mod(t,*b));
+                        *b = SCALE_ZETA.multiply(canonical(*b-t));
+                    }
+                }
+                pub(crate) fn pointwise(&self,rhs:&Self) -> Self {
+                    Self(core::array::from_fn(|i| mul_mod(self.0[i],rhs.0[i])))
+                }
+                pub(crate) fn add_pointwise(&mut self,a:&Self,b:&Self) {
+                    for (dst,(&a,&b)) in self.0.iter_mut().zip(a.0.iter().zip(&b.0)) {
+                        *dst=add_mod(*dst,mul_mod(a,b));
+                    }
+                }
+                pub(crate) fn add(&mut self,rhs:&Self) {
+                    for (out,&x) in self.0.iter_mut().zip(&rhs.0) { *out=add_mod(*out,x); }
+                }
+        """):
+            raise ValueError("Changed ML polynomial transform")
+        return widths
+
+    forward, inverse = check(poly, algorithm)
+    for before, after in (("ZETAS[start + i]", "ZETAS[start + i + 1]"),
+                          ("ZETAS[end - i]", "ZETAS[end + i]"),
+                          ("SCALE.multiply(add_mod(t, *b))", "add_mod(t, *b)"),
+                          ("SCALE_ZETA.multiply", "SCALE.multiply"),
+                          ("result.add_pointwise(a, b)", "result.add(a)")):
+        try:
+            check(poly.replace(before, after), algorithm.replace(before, after))
+        except ValueError:
+            continue
+        raise ValueError("Accepted changed ML transform: " + after)
+    return f"def rustForward : List Nat := {forward}\ndef rustInverse : List Nat := {inverse}"
+
+
 def bindings(mir, src):
     mir = mir.replace("\\", "/")
     crate = src / "lib.rs"
@@ -715,7 +828,7 @@ public import Dsa.Native.MlWire
 namespace Dsa.Ml.Wrapper
 open LeanCrypto Dsa.Native
 
-""" + params + """
+""" + params + "\n\n" + transform_schedule(src) + """
 
 def shape : Nat → Nat × Nat
 """ + packing(mir) + """
