@@ -27,8 +27,16 @@ own sources, fixtures and proof inputs. Its five configurations cover scalar,
 SSE2 and AVX2, including the two x86 assembly variants. Their evidence applies
 only to that snapshot. Full x86 source refinement for 160-v1 remains open.
 
-## Aggregate verification
+## Aggregate verifier
 
-The aggregate verifier's VM proofs and byte-verdict conformance remain separate
-from standalone signing. They do not establish source refinement of the
-independent Rust aggregate verifier.
+The [verifier pin](../crates/verifier/reference.json) selects the VM sources,
+Lean models and fixture drivers for `bindings-v0.26.0`. The [axiom audit](Verifier/Axioms.lean)
+requires `LeanVM.knowledgeSoundness_holds_vcv` and `LeanVM.completeness_holds_vcv`
+from `formal/Proofs/lean_vm`. It checks their transitive dependencies against
+`propext`, `Classical.choice` and `Quot.sound`.
+
+The [conformance check](../scripts/check_verifier_conformance.py) compares the
+Rust VM verifier and the pinned Lean executable on the same proof bytes.
+Both must accept the honest fixtures and agree on each recorded verdict.
+These results apply to the selected VM profile. The outer aggregate claim
+encoding and Rust implementation still require separate source proofs.

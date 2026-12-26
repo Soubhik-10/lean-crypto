@@ -1,7 +1,7 @@
 # Randomized differential testing
 
 This isolated test package compares this crate with the Rust leanSPHINCS
-implementation in leanVM at `9e2be15fa108cebd2b374f20e7e5955af6cacdbf`.
+implementation in leanVM at `5693a0f899bf77f02e59c567e88c8ac22302555a`.
 The Git revision and lockfile are fixed; no neighboring checkout is required.
 The production library gains no reference, RNG or JSON dependency.
 

@@ -8,7 +8,7 @@ fn signature(
     message: u8,
 ) -> (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 36],
+    lean_vm::lean_sphincs::Message,
     lean_vm::lean_sphincs::LeanSphincsSignature,
 ) {
     let seed = B256::repeat_byte(61);

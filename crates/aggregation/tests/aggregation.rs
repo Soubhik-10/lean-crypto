@@ -2,23 +2,16 @@
 
 #![cfg(feature = "std")]
 
-use alloy_primitives::hex;
 use lean_aggregation::{
-    Aggregate, AggregateError, Aggregator, B256, Claims, MAX_LOG_INV_RATE, MAX_RECURSIONS, Message,
-    PublicKey, setup,
+    Aggregate, AggregateError, Aggregator, B256, Claims, MAX_LOG_INV_RATE, MAX_RECURSIONS, setup,
 };
+use lean_sphincs::{Message, PublicKey, Signature, key_gen, sign};
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims};
-
-type Signature = alloy_primitives::FixedBytes<{ lean_vm::lean_sphincs::SIG_SIZE }>;
 
 fn signed(seed: u8, message: u8) -> (PublicKey, Message, Signature) {
     let seed = B256::repeat_byte(seed);
     let message = Message::repeat_byte(message);
-    (
-        PublicKey::new(lean_vm::lean_sphincs::key_gen(&seed.0).to_bytes()),
-        message,
-        Signature::new(lean_vm::lean_sphincs::sign(&seed.0, &message.0).to_bytes()),
-    )
+    (key_gen(&seed), message, sign(&seed, &message).unwrap())
 }
 
 fn reference_claims(claims: &Claims) -> AggregateClaims {
@@ -38,35 +31,10 @@ fn reference_claims(claims: &Claims) -> AggregateClaims {
 
 #[test]
 fn invalid_signatures_are_rejected_before_proving() {
-    let mut archived = include_str!("../../sphincs/tests/vectors/known_answer.hex").lines();
-    let key = PublicKey::from_slice(&hex::decode(archived.next().unwrap()).unwrap());
-    let message = Message::new(core::array::from_fn(|i| (7 * i + 3) as u8));
-    let signature = Signature::from_slice(&hex::decode(archived.next().unwrap()).unwrap());
+    let (key, message, signature) = signed(4, 7);
     let mut inputs = Aggregator::default();
-    inputs.add_signature(&key, &message, &signature.0).unwrap();
-
-    let current = include_str!("../../sphincs/tests/vectors/v160/known_answer.hex");
-    let v160 = hex::decode(current.lines().nth(1).unwrap()).unwrap();
-    assert_eq!(
-        inputs.add_signature(&key, &message, &v160),
-        Err(AggregateError::InvalidSignature)
-    );
-    let rejected = include_str!("../../sphincs/tests/vectors/known_answer_rejects.hex");
-    assert_eq!(rejected.lines().count(), 21);
-    for line in rejected.lines() {
-        let (name, fields) = line.split_once(' ').unwrap();
-        let bytes = hex::decode(fields.replace(' ', "")).unwrap();
-        let (key, rest) = bytes.split_at(36);
-        let (message, signature) = rest.split_at(36);
-        let key = PublicKey::from_slice(key);
-        let message = Message::from_slice(message);
-        assert_eq!(
-            inputs.add_signature(&key, &message, signature),
-            Err(AggregateError::InvalidSignature),
-            "{name}"
-        );
-    }
-    for length in [0, 1, signature.len() - 1] {
+    // Include the historical beta.3 wire length.
+    for length in [0, 1, 5646, signature.len() - 1] {
         assert_eq!(
             inputs.add_signature(&key, &message, &signature[..length]),
             Err(AggregateError::InvalidSignature)
@@ -78,7 +46,7 @@ fn invalid_signatures_are_rejected_before_proving() {
         inputs.add_signature(&key, &message, &extended),
         Err(AggregateError::InvalidSignature)
     );
-    for offset in [0, 18, 3186, signature.len() - 1] {
+    for offset in [0, 20, 3760, signature.len() - 1] {
         let mut changed = signature;
         changed[offset] ^= 1;
         assert_eq!(
@@ -86,12 +54,16 @@ fn invalid_signatures_are_rejected_before_proving() {
             Err(AggregateError::InvalidSignature)
         );
     }
+    let mut wrong_key = key;
+    wrong_key[39] ^= 1;
+    let mut wrong_message = message;
+    wrong_message[39] ^= 1;
     assert_eq!(
-        inputs.add_signature(&PublicKey::ZERO, &message, signature.as_slice()),
+        inputs.add_signature(&wrong_key, &message, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
-        inputs.add_signature(&key, &Message::ZERO, signature.as_slice()),
+        inputs.add_signature(&key, &wrong_message, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
@@ -116,6 +88,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
             .unwrap();
         let key = lean_vm::lean_sphincs::LeanSphincsPublicKey::from_bytes(&key.0);
         let signature = lean_vm::lean_sphincs::LeanSphincsSignature::from_bytes(&signature.0);
+        assert!(lean_vm::lean_sphincs::verify(&key, &message.0, &signature));
         raw.push((key, message.0, signature));
     }
     let (key, message, signature) = &signatures[0];
@@ -156,7 +129,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
             AggregateError::InvalidChild
         );
     }
-    for length in [0, 1, 8, bytes.len() / 2, bytes.len() - 1] {
+    for length in [0, 1, 8, 16, 24, bytes.len() / 2, bytes.len() - 1] {
         assert_eq!(
             Aggregate::from_bytes(expected.clone(), &bytes[..length]).unwrap_err(),
             AggregateError::InvalidChild
@@ -168,7 +141,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
         Aggregate::from_bytes(expected.clone(), &trailing).unwrap_err(),
         AggregateError::InvalidChild
     );
-    for offset in [0, 8, bytes.len() / 2, bytes.len() - 1] {
+    for offset in [0, 8, 16, 24, bytes.len() / 2, bytes.len() - 1] {
         let mut changed = bytes.clone();
         changed[offset] ^= 1;
         assert_eq!(
@@ -228,5 +201,9 @@ fn reference_proofs_round_trip_merge_and_prune() {
         Err(AggregateError::InvalidInput(
             "more than MAX_RECURSIONS children"
         ))
+    );
+    assert_eq!(
+        bounded.prove(None, 1).unwrap_err(),
+        AggregateError::InvalidInput("the node exceeds the size budget")
     );
 }

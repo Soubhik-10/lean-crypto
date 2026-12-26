@@ -1,8 +1,9 @@
 # lean-crypto
 
 Rust crates for ML-DSA, SLH-DSA, leanSPHINCS, ECDSA signatures and aggregate proofs.
-Standalone leanSPHINCS uses 160-v1. Aggregation and aggregate verification retain
-their separate [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365) protocol.
+Signing and aggregation use leanSPHINCS 160-v1. The prover and native verifier
+use [leanVM v0.26.0](https://github.com/leanEthereum/leanVM/tree/5693a0f899bf77f02e59c567e88c8ac22302555a)
+aggregate protocol 13.
 
 | Crate | Purpose |
 | --- | --- |
@@ -42,7 +43,7 @@ ECDSA public-key sizes list compressed / uncompressed SEC1 encodings; the
 classical security designations follow [NIST's comparable-strength table](https://csrc.nist.gov/csrc/media/projects/cryptographic-module-validation-program/documents/fips140-2/fips1402ig.pdf#page=126).
 
 Start with the [leanSPHINCS signing example](crates/sphincs/README.md).
-The root API signs exact 40-byte messages and is compatible with leanVM v0.25.0.
+The root API signs exact 40-byte messages.
 Count all requests toward its 130,687 limit per seed, including
 repeats and failures. The shared API reports `Scheme::LeanSphincs160`.
 See the [migration guide](crates/sphincs/MIGRATION.md) for historical records.

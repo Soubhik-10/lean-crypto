@@ -1,22 +1,24 @@
 # lean-verifier
 
-Independent native verification of leanVM's `bindings-v0.23.0-beta.3` aggregate
-format, pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. The crate uses
+Independent native verification of leanVM aggregate protocol 13 from
+`bindings-v0.26.0`, pinned to `5693a0f899bf77f02e59c567e88c8ac22302555a`. The crate uses
 `no_std` with `alloc`; its sole runtime dependency is Alloy primitives. The
 reference compiler and prover are development dependencies.
 
-The proof contains a 23-coordinate deferred point, its claimed field value and
-the remaining VM proof bytes. Claims are supplied separately as strictly sorted,
-distinct 36-byte key/message pairs for XMSS and SPHINCS, plus an optional
-32-byte DA root.
+The first 576 bytes encode a 23-coordinate deferred point and its claimed
+value as 24 field elements of 24 bytes each. The rest is the VM proof.
+Supply the XMSS and SPHINCS claims separately as strictly sorted, distinct
+pairs of a 40-byte public key and a 40-byte message, plus an optional
+32-byte DA root. Keep historical proofs with their original verifier and program.
 
 `Verifier::new` accepts only the pinned program's 8,388,608 stacked words and
 checks its fingerprint before preparing evaluation tables. Reuse that context.
 `AggregateProof::from_bytes` only decodes the deferred prefix; call
 `Verifier::verify` to authenticate the complete proof against expected claims.
-The verifier binds the reference's per-claim field-cell hashes, both list digests,
-DA digest and deferred claim into the public statement, checks the VM proof, then
-checks the deferred value. Failed VM proofs do not buy a deferred evaluation.
+Each list digest hashes the concatenated claims in root, public parameter
+and message order. The public statement binds the program fingerprint,
+both list digests, the DA digest and the deferred claim. The verifier checks
+the deferred value only after the VM proof passes.
 
 The VM implementation follows the reference source, adapted for `core`/`alloc`
 and Alloy hashing. Prover replay and standalone Keccak-component verification

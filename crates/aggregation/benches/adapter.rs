@@ -1,10 +1,9 @@
 //! Compare matched admission, verification and optional proving with the reference.
 
-use lean_aggregation::{Aggregate, Aggregator, B256, Claims, Message, PublicKey, setup};
+use lean_aggregation::{Aggregate, Aggregator, B256, Claims, setup};
+use lean_sphincs::{Message, PublicKey, Signature, key_gen, sign};
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims};
 use std::{hint::black_box, time::Instant};
-
-type Signature = alloy_primitives::FixedBytes<{ lean_vm::lean_sphincs::SIG_SIZE }>;
 
 fn reference_input(
     key: &PublicKey,
@@ -12,13 +11,15 @@ fn reference_input(
     signature: &Signature,
 ) -> Vec<(
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 36],
+    lean_vm::lean_sphincs::Message,
     lean_vm::lean_sphincs::LeanSphincsSignature,
 )> {
-    let key = lean_vm::lean_sphincs::LeanSphincsPublicKey::from_bytes(&key.0);
-    let signature = lean_vm::lean_sphincs::LeanSphincsSignature::from_bytes(&signature.0);
-    assert!(lean_vm::lean_sphincs::verify(&key, &message.0, &signature));
-    vec![(key, message.0, signature)]
+    assert!(lean_sphincs::verify(key, message, signature.as_slice()));
+    vec![(
+        lean_vm::lean_sphincs::LeanSphincsPublicKey::from_bytes(&key.0),
+        message.0,
+        lean_vm::lean_sphincs::LeanSphincsSignature::from_bytes(&signature.0),
+    )]
 }
 
 fn measure(mut f: impl FnMut()) -> f64 {
@@ -64,9 +65,9 @@ where
 fn main() {
     setup(4);
     let seed = B256::repeat_byte(11);
-    let key = PublicKey::new(lean_vm::lean_sphincs::key_gen(&seed.0).to_bytes());
+    let key = key_gen(&seed);
     let message = Message::repeat_byte(1);
-    let signature = Signature::new(lean_vm::lean_sphincs::sign(&seed.0, &message.0).to_bytes());
+    let signature = sign(&seed, &message).unwrap();
     let claims = Claims::new([(key, message)]);
     let native_claims = AggregateClaims {
         lean_sphincs: vec![(

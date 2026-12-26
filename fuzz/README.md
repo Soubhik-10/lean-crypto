@@ -26,5 +26,8 @@ cargo +nightly-2026-10-20 fuzz run verify_wire fuzz/artifacts/verify_wire/crash-
 ```
 
 See the [signature workflow](../.github/workflows/security-tests.yml) for backend
-flags and the [aggregate workflow](../.github/workflows/aggregate-fuzz.yml) for
-`aggregate_decode` and `aggregate_verify`.
+flags. The [aggregate workflow](../.github/workflows/aggregate-fuzz.yml) seeds
+`aggregate_decode` and `aggregate_verify` with `bash scripts/seed_aggregate_fuzz.sh`.
+The program and inputs live under `fuzz/corpus/aggregate-v2`. The verification
+harness accepts version 2 frames with 40-byte keys and 40-byte messages.
+Replay version 1 frames with their original verifier and program.

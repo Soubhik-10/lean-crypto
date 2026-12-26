@@ -8,9 +8,11 @@ bounded-search error. The verifier proof covers arbitrary signature slices.
 ## Inputs
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
-the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
+the [v0.26.0 verifier](https://github.com/leanEthereum/leanVM/blob/5693a0f899bf77f02e59c567e88c8ac22302555a/formal/Spec/Schemes/LeanSphincs.lean),
 the Rust source snapshot and the
-[two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
+[two fixture files](../../crates/sphincs/tests/vectors/v160/README.md)
+originally taken from [v0.25.0](https://github.com/leanEthereum/leanVM/tree/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/crates/lean_sphincs/tests/lean_sphincs).
+The pinned vectors are unchanged in v0.26.0.
 The checker hashes each input and checks the translation against the current source tree.
 The crate root re-exports the same items as `lean_sphincs::v160`, preserving
 the translated module paths. The `v160` feature remains available for existing
@@ -32,11 +34,11 @@ to that older source. The new scalar check uses a separate, fresh extraction.
 | --- | --- |
 | [Semantics](Semantics.lean) | Running the specification with leanVM's forward Keccak permutation gives leanVM's hash, chain and path computations. |
 | [Encoding](Encoding.lean) | Public seed then root, all 40 message bytes after the frame, and concatenation of the 20-byte randomizer, 17 FORS openings and three layers reconstruct the original bytes. Each layer preserves the counter, chain values and path in order. |
-| [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.25 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
+| [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.26.0 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
 | [Adapter](Adapter.lean) | With leanVM recovery, the [shared 160-v1 adapter](../Adapters/V160.lean) agrees with the reference verifier for every signature slice. Its input to the message digest preserves all 40 message bytes. |
 | [Roots](Roots.lean), [Openings](Openings.lean) | For any in-range leaf, climbing the sibling path reaches the root of the constructed tree. The 17 FORS openings occupy 3,740 bytes and reconstruct the FORS public key signed by the bottom layer. |
 | [Chains](Chains.lean), [Layers](Layers.lean) | The signed WOTS+C chains resume at their encoded digits. Each lower layer recovers its rebuilt root. At the top, the kept subtree and ten right siblings recover the key-generation root. |
-| [Roundtrip](Roundtrip.lean) | `V160.sign_verify` proves that for every 32-byte seed and 40-byte message, every successful standard-profile `Spec.sign` result passes the v0.25 verifier with the generated public key. This uses the actual signature bytes and allows either bounded search to fail. |
+| [Roundtrip](Roundtrip.lean) | `V160.sign_verify` proves that for every 32-byte seed and 40-byte message, every successful standard-profile `Spec.sign` result passes the v0.26.0 verifier with the generated public key. This uses the actual signature bytes and allows either bounded search to fail. |
 | [Source](Source.lean) | The translated constants match the standard profile. Seed expansion gives exactly the public seed and PRF bytes of `Spec.keygen`. The reader consumes complete fields. The public verifier rejects wrong signature lengths, passes the key and message through unchanged and compares a recovered root with the last 20 key bytes. |
 | [Hash](Hash.lean), [Index](Index.lean) | The translated Rust message digest and initial randomizer match the reference hash bytes. The translated index uses the low 25 bits of bytes 22–25 and the low five bits of byte 26. The 17 FORS positions use the first 170 bits and the corresponding tree offsets. |
 | [Wots](Wots.lean) | For a 32-byte digest and its 20-byte prefix, the translated decoder extracts the 40 high-order nibbles and accepts exactly at sum 375. The tree heights are 5, 5 and 20. |
@@ -103,7 +105,7 @@ The check uses the shared [field](../LeanCrypto/Bytes.lean),
 [big-endian](../LeanCrypto/BigEndian.lean) and [Merkle](../LeanCrypto/Merkle.lean)
 proofs. It reuses the [byte relations](../RustCrypto/Common/ByteRelations.lean),
 [parser](../RustCrypto/Models/Parser.lean), [chunk model](../RustCrypto/Common/Chunks.lean)
-and [Keccak bridge](../RustCrypto/Hash/Statement.lean). The v0.25 lane proof is
+and [Keccak bridge](../RustCrypto/Hash/Statement.lean). The v0.26.0 lane proof is
 compiled under the bridge's existing import name. No 144-bit definition of
 `Sphincs` enters the build. The new SHAKE reader models each read by dropping
 the consumed prefix from the pinned sponge output. The seed proof checks

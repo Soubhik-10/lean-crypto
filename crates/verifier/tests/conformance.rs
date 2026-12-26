@@ -1,7 +1,8 @@
 //! Full aggregate verdicts and canonical decoding against the pinned reference.
 
 use lean_verifier::{
-    AggregateClaims, AggregateProof, B256, Message, PublicKey, Verifier, VerifyError,
+    AggregateClaims, AggregateProof, B256, DEFERRED_BYTES, FIELD_BYTES, MESSAGE_BYTES, Message,
+    PUBLIC_KEY_BYTES, PublicKey, Verifier, VerifyError,
 };
 use lean_vm::{AggregateClaims as ReferenceClaims, AggregateProof as ReferenceProof, OutputClaims};
 use std::sync::OnceLock;
@@ -18,14 +19,13 @@ fn setup() {
     SETUP.call_once(|| lean_vm::setup(4));
 }
 
-fn signature(
-    seed: u8,
-    message: u8,
-) -> (
+type RawSignature = (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 36],
+    lean_vm::lean_sphincs::Message,
     lean_vm::lean_sphincs::LeanSphincsSignature,
-) {
+);
+
+fn signature(seed: u8, message: u8) -> RawSignature {
     let seed = B256::repeat_byte(seed);
     let message = Message::repeat_byte(message);
     let key = lean_vm::lean_sphincs::key_gen(&seed.0);
@@ -98,21 +98,14 @@ fn compare(expected: &AggregateClaims, bytes: &[u8]) -> bool {
     actual
 }
 
-fn aggregate(
-    raw: Vec<(
-        lean_vm::lean_sphincs::LeanSphincsPublicKey,
-        [u8; 36],
-        lean_vm::lean_sphincs::LeanSphincsSignature,
-    )>,
-    rate: usize,
-) -> (ReferenceClaims, ReferenceProof) {
+fn aggregate(raw: Vec<RawSignature>, rate: usize) -> (ReferenceClaims, ReferenceProof) {
     setup();
     lean_vm::aggregate(&[], vec![], raw, None, OutputClaims::All, rate).unwrap()
 }
 
 #[test]
 fn empty_execution_with_nonzero_deferred_point_is_rejected() {
-    let mut bytes = vec![0; (lean_verifier::BYTECODE_VARIABLES + 1) * 16];
+    let mut bytes = vec![0; DEFERRED_BYTES];
     bytes[0] = 1;
     let proof = AggregateProof::from_bytes(&bytes).unwrap();
     assert_eq!(proof.to_bytes(), bytes);
@@ -124,7 +117,7 @@ fn empty_execution_with_nonzero_deferred_point_is_rejected() {
 
 #[test]
 fn valid_proofs_at_each_supported_rate() {
-    for rate in 1..=4 {
+    for rate in lean_vm::MIN_LOG_INV_RATE..=lean_vm::MAX_LOG_INV_RATE {
         let (expected, proof) = aggregate(vec![signature(21, rate as u8)], rate);
         let expected = claims(&expected);
         let bytes = proof.to_bytes();
@@ -143,7 +136,7 @@ fn recursive_merge_and_pruning_without_original_signatures() {
                 .0
                 .lean_sphincs
                 .iter()
-                .find(|(_, message)| *message == [3; 36])
+                .find(|(_, message)| *message == [3; MESSAGE_BYTES])
                 .unwrap(),
         ],
         ..Default::default()
@@ -163,15 +156,15 @@ fn recursive_merge_and_pruning_without_original_signatures() {
     assert_eq!(root_claims, expected);
     let bytes = root.to_bytes();
     assert!(
-        bytes[..lean_verifier::BYTECODE_VARIABLES * 16]
+        bytes[..DEFERRED_BYTES - FIELD_BYTES]
             .iter()
             .any(|byte| *byte != 0)
     );
     assert!(compare(&claims(&expected), &bytes));
 
-    // The point is not merely decoded: changing it must fail the complete deferred check.
+    // The third limb of a deferred coordinate is bound to the proof.
     let mut wrong_point = bytes;
-    wrong_point[8] ^= 1;
+    wrong_point[16] ^= 1;
     assert!(!compare(&claims(&expected), &wrong_point));
     let only = ReferenceClaims {
         lean_sphincs: vec![expected.lean_sphincs[0]],
@@ -194,9 +187,9 @@ fn recursive_merge_and_pruning_without_original_signatures() {
 #[test]
 fn both_signature_schemes_and_da_bind_the_complete_statement() {
     setup();
-    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[41; 32], 7..=7).unwrap();
+    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[41; 32], 3).unwrap();
     let key = secret.public_key();
-    let message = [42; 36];
+    let message = [42; MESSAGE_BYTES];
     let sig = lean_vm::lean_xmss::sign(&secret, &message, 7);
     let blob: lean_vm::lean_da::Blob = core::array::from_fn(|i| (i as u128).wrapping_mul(13));
     let matrix = lean_vm::lean_da::BlobMatrix::build(&[blob]).unwrap();
@@ -218,10 +211,10 @@ fn both_signature_schemes_and_da_bind_the_complete_statement() {
     wrong.da_commitment = Some(B256::ZERO);
     assert!(!compare(&wrong, &bytes));
     wrong = expected.clone();
-    wrong.lean_xmss[0].1[0] ^= 1;
+    wrong.lean_xmss[0].1[MESSAGE_BYTES - 1] ^= 1;
     assert!(!compare(&wrong, &bytes));
     wrong = expected.clone();
-    wrong.lean_sphincs[0].0[16] ^= 1;
+    wrong.lean_sphincs[0].0[PUBLIC_KEY_BYTES - 1] ^= 1;
     assert!(!compare(&wrong, &bytes));
     wrong = expected;
     core::mem::swap(&mut wrong.lean_xmss, &mut wrong.lean_sphincs);
@@ -234,14 +227,24 @@ fn malformed_proofs_and_wrong_claims_match_reference_rejection() {
     let expected = claims(&expected);
     let bytes = proof.to_bytes();
     assert!(compare(&expected, &bytes));
-    for length in [0, 1, 7, 8, 15, 375, 376, bytes.len() / 2, bytes.len() - 1] {
+    for length in [
+        0,
+        1,
+        7,
+        8,
+        FIELD_BYTES - 1,
+        DEFERRED_BYTES - 1,
+        DEFERRED_BYTES,
+        bytes.len() / 2,
+        bytes.len() - 1,
+    ] {
         assert!(!compare(&expected, &bytes[..length]));
     }
     for length in (0..bytes.len()).step_by((bytes.len() / 19).max(1)) {
         assert!(!compare(&expected, &bytes[..length]));
     }
     let mut trailing = bytes.clone();
-    trailing.extend([0; 16]);
+    trailing.extend([0; FIELD_BYTES]);
     assert!(!compare(&expected, &trailing));
     for count in [0, 1, 22, 24, u32::MAX as u64, u64::MAX] {
         let mut changed = bytes.clone();
@@ -250,14 +253,13 @@ fn malformed_proofs_and_wrong_claims_match_reference_rejection() {
             assert!(!compare(&expected, &changed), "deferred coordinate {count}");
         }
     }
-    let stream = (lean_verifier::BYTECODE_VARIABLES + 1) * 16;
     // Announced memory/table sizes and rate are untrusted field elements.
-    for index in 0..8 {
-        for (low, high) in [(0u64, 0u64), (u64::MAX, 0), (1, u64::MAX)] {
+    for index in 0..2 + reference_verifier::layout::N_TABLES {
+        for limbs in [[0; 3], [u64::MAX, 0, 0], [1, u64::MAX, 0], [1, 0, u64::MAX]] {
             let mut changed = bytes.clone();
-            let start = stream + index * 16;
-            changed[start..start + 8].copy_from_slice(&low.to_le_bytes());
-            changed[start + 8..start + 16].copy_from_slice(&high.to_le_bytes());
+            let start = DEFERRED_BYTES + index * FIELD_BYTES;
+            changed[start..start + FIELD_BYTES]
+                .copy_from_slice(limbs.map(u64::to_le_bytes).as_flattened());
             if changed != bytes {
                 assert!(!compare(&expected, &changed), "announced field {index}");
             }
@@ -294,7 +296,7 @@ fn malformed_proofs_and_wrong_claims_match_reference_rejection() {
     wrong.lean_sphincs.pop();
     assert!(!compare(&wrong, &bytes));
     wrong = expected;
-    wrong.lean_sphincs[0].1[0] ^= 1;
+    wrong.lean_sphincs[0].1[MESSAGE_BYTES - 1] ^= 1;
     assert!(!compare(&wrong, &bytes));
     assert!(!compare(&AggregateClaims::default(), &bytes));
 }

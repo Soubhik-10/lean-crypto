@@ -1,4 +1,4 @@
-//! Differential checks against the immutable bindings-v0.25.0 reference.
+//! Differential checks against the pinned leanVM reference.
 
 use lean_sphincs::{B256, Message, PublicKey, SIGNATURE_BYTES, key_gen, sign, verify};
 

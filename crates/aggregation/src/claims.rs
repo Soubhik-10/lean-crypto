@@ -17,7 +17,7 @@ pub struct Claims {
     #[cfg(feature = "std")]
     pub(crate) inner: AggregateClaims,
     #[cfg(not(feature = "std"))]
-    inner: Vec<(PublicKey, [u8; 36])>,
+    inner: Vec<(PublicKey, Message)>,
 }
 
 impl Claims {
@@ -32,10 +32,7 @@ impl Claims {
             })
             .collect();
         #[cfg(not(feature = "std"))]
-        let mut lean_sphincs: Vec<_> = claims
-            .into_iter()
-            .map(|(public_key, message)| (public_key, message.0))
-            .collect();
+        let mut lean_sphincs: Vec<_> = claims.into_iter().collect();
         lean_sphincs.sort_unstable();
         lean_sphincs.dedup();
         Self {
@@ -79,9 +76,7 @@ impl Claims {
         }
         #[cfg(not(feature = "std"))]
         {
-            self.inner
-                .iter()
-                .map(|(public_key, message)| (*public_key, Message::new(*message)))
+            self.inner.iter().copied()
         }
     }
 }

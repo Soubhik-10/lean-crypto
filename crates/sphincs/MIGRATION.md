@@ -1,4 +1,4 @@
-# Moving signing to 160-v1
+# Moving signing and aggregation to 160-v1
 
 This is a breaking change for callers of the old crate root. Both the root
 and `lean_sphincs::v160` now expose the same 160-v1 implementation. The
@@ -6,23 +6,23 @@ and `lean_sphincs::v160` now expose the same 160-v1 implementation. The
 old standalone signer. Inventory external key stores, hardware signers and
 archived transactions before upgrading.
 
-| Property | Historical beta.3 | Standalone 160-v1 |
+| Property | Historical beta.3 | 160-v1 |
 | --- | --- | --- |
 | Public key and exact message, each | 36 bytes | 40 bytes |
 | Serialized signature | 5,646 bytes | 6,772 bytes |
 | Secret seed | 32 bytes | 32 bytes |
 | Limit per seed | 340,000 distinct messages | 130,687 requests across all devices, including repeats and failures |
 | Shared API | `Scheme::LeanSphincs` (reserved) | `Scheme::LeanSphincs160` |
-| Aggregate protocol | beta.3 | No compatible aggregate format in this checkout |
+| Aggregate protocol | beta.3 | leanVM v0.26.0, protocol 13 |
 
 ## Inventory and compatibility decisions
 
 | Surface | Migration requirement |
 | --- | --- |
-| [Root types](src/lib.rs), [160-v1 types](src/v160/mod.rs), [public type checks](../../testing/public-types/src/lib.rs) | Use the 40-byte types for standalone signatures. Use the aggregation crate's own 36-byte types for beta.3 claims. |
+| [Root types](src/lib.rs), [160-v1 types](src/v160/mod.rs), [public type checks](../../testing/public-types/src/lib.rs) | Pass the same 40-byte keys and messages to the signer, aggregator and verifier. |
 | [Facade](../crypto/src/sphincs.rs), [example](../crypto/examples/lean_sphincs.rs), [trait tests](../crypto/tests/sphincs.rs) | Select the record format by its scheme identifier. The shared signer and verifier both return `Scheme::LeanSphincs160`. |
-| [Aggregate claims](../aggregation/src/claims.rs) and [prover](../aggregation/src/prover.rs) | Admission uses the pinned beta.3 backend. Producers that still sign for this protocol must retain a compatible beta.3 signer separately. A standalone 160-v1 signature cannot enter a beta.3 proof. |
-| [Native verifier](../verifier/src/lib.rs) and [claims](../verifier/src/claims.rs) | Keep historical proof verification and its program identity available independently of new signing. A different aggregate protocol needs its own version, fixtures and verifier. |
+| [Aggregate claims](../aggregation/src/claims.rs) and [prover](../aggregation/src/prover.rs) | Submit 160-v1 signatures to the protocol 13 prover. Build new aggregation trees from matching inputs. Historical child proofs cannot be reused. |
+| [Native verifier](../verifier/src/lib.rs) and [claims](../verifier/src/claims.rs) | Export the protocol 13 program and check it with `Verifier::new`. Its fingerprint and the 576-byte deferred proof prefix have changed. Keep a matching verifier and program for historical proofs. |
 | [Known answers](tests/vectors), [differential cases](../../testing/src/cases.rs), [fuzz targets](../../fuzz/fuzz_targets), [seed generation](../../scripts/seed_fuzz.sh) | Retain historical fixture provenance and replay metadata. Separate corpora by profile. A 160-v1 wire case starts with 80 key and message bytes, compared with 72 for beta.3. Exercise wrong-profile rejection in both directions. |
 | [Native matrix](../../benchmarks/evm2/matrix.rs), [CodSpeed](../../benchmarks/evm2/codspeed.rs), [160-v1 timings](benches/keccak_backend.rs) | Keep published rows tied to the measured format. Establish new baselines under separate names, including cached signing. |
 | [160-v1 proofs](../../formal/V160/README.md), [source CI](../../.github/workflows/sphincs-source.yml) | Nightly historical checks use the pre-migration revision `f751beef`. Only fresh checks on the migrated source can establish 160-v1 coverage. |
@@ -49,6 +49,6 @@ archived transactions before upgrading.
    the old certificate by target. Scalar AArch64 evidence alone cannot replace
    the x86 runs. Treat optional hash backends and parallel scheduling separately.
 5. Replay historical keys, signatures and aggregate proofs before and after
-   the switch. Keep compatible readers available. For standalone beta.3
+   the switch. Keep compatible readers available. For beta.3
    replay, the last pre-migration checkout is
    `f751beeff890e55645951216a1cd095275e35cc3`.

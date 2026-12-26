@@ -1,5 +1,5 @@
 //! Allocation-free key generation, deterministic signing and verification for
-//! leanSPHINCS 160-v1 from leanVM bindings v0.25.0.
+//! leanSPHINCS 160-v1 from leanVM bindings v0.26.0.
 //!
 //! Keys and messages are exactly 40 bytes. Signatures are 6,772 bytes. The
 //! caller supplies a uniformly random secret 32-byte seed and counts all

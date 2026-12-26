@@ -1,7 +1,8 @@
 //! Export checked honest and hostile inputs for the aggregate fuzz targets.
 
 use lean_verifier::{
-    AggregateClaims, AggregateProof, B256, BYTECODE_VARIABLES, Message, PublicKey, Verifier,
+    AggregateClaims, AggregateProof, B256, DEFERRED_BYTES, MESSAGE_BYTES, Message, PublicKey,
+    Verifier,
 };
 use lean_vm::{AggregateClaims as ReferenceClaims, AggregateProof as ReferenceProof, OutputClaims};
 use std::{fs, io::Write, path::Path};
@@ -24,7 +25,7 @@ fn claims(reference: &ReferenceClaims) -> AggregateClaims {
 
 fn input(claims: &AggregateClaims, proof: &[u8]) -> Vec<u8> {
     let mut encoded = vec![
-        1,
+        2,
         u8::try_from(claims.lean_xmss.len()).unwrap(),
         u8::try_from(claims.lean_sphincs.len()).unwrap(),
         u8::from(claims.da_commitment.is_some()),
@@ -66,7 +67,7 @@ fn signature(
     message: u8,
 ) -> (
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 36],
+    lean_vm::lean_sphincs::Message,
     lean_vm::lean_sphincs::LeanSphincsSignature,
 ) {
     let seed = B256::repeat_byte(seed);
@@ -94,7 +95,7 @@ fn export_proof(
 }
 
 fn main() {
-    let mut output = std::path::PathBuf::from("fuzz/corpus");
+    let mut output = std::path::PathBuf::from("fuzz/corpus/aggregate-v2");
     let mut threads = 4;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -128,7 +129,7 @@ fn main() {
     file.flush().unwrap();
 
     let mut children = Vec::new();
-    for rate in 1..=4 {
+    for rate in lean_vm::MIN_LOG_INV_RATE..=lean_vm::MAX_LOG_INV_RATE {
         let (claims, proof) = lean_vm::aggregate(
             &[],
             vec![],
@@ -155,7 +156,7 @@ fn main() {
     let bytes = recursive.to_bytes();
     write_case(&output, "recursive", &expected, &bytes, &verifier, true);
     let mut changed = bytes.clone();
-    changed[8] ^= 1;
+    changed[16] ^= 1;
     write_case(
         &output,
         "wrong-deferred-point",
@@ -165,8 +166,7 @@ fn main() {
         false,
     );
     let mut changed = bytes.clone();
-    let header = (BYTECODE_VARIABLES + 1) * 16;
-    changed[header + 8] = 1;
+    changed[DEFERRED_BYTES + 16] = 1;
     write_case(
         &output,
         "high-limb-header",
@@ -199,7 +199,7 @@ fn main() {
         false,
     );
     let mut changed_claims = expected.clone();
-    changed_claims.lean_sphincs[0].1[0] ^= 1;
+    changed_claims.lean_sphincs[0].1[MESSAGE_BYTES - 1] ^= 1;
     changed_claims.lean_sphincs.sort_unstable();
     write_case(
         &output,
@@ -210,7 +210,7 @@ fn main() {
         false,
     );
 
-    let mut empty = vec![0; (BYTECODE_VARIABLES + 1) * 16];
+    let mut empty = vec![0; DEFERRED_BYTES];
     empty[0] = 1;
     write_case(
         &output,
@@ -221,9 +221,9 @@ fn main() {
         false,
     );
 
-    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[82; 32], 7..=7).unwrap();
+    let secret = lean_vm::lean_xmss::LeanXmssExpandedSecretKey::pruned(&[82; 32], 3).unwrap();
     let key = secret.public_key();
-    let message = [83; 36];
+    let message = [83; MESSAGE_BYTES];
     let sig = lean_vm::lean_xmss::sign(&secret, &message, 7);
     let blob: lean_vm::lean_da::Blob = core::array::from_fn(|i| (i as u128).wrapping_mul(13));
     let matrix = lean_vm::lean_da::BlobMatrix::build(&[blob]).unwrap();

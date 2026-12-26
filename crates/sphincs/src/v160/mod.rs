@@ -1,5 +1,5 @@
-//! leanSPHINCS 160-v1 from leanVM bindings v0.25.0 at
-//! `9e2be15fa108cebd2b374f20e7e5955af6cacdbf`.
+//! leanSPHINCS 160-v1 from leanVM bindings v0.26.0 at
+//! `5693a0f899bf77f02e59c567e88c8ac22302555a`.
 
 #[path = "../fors.rs"]
 mod fors;

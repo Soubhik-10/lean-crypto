@@ -7,8 +7,6 @@ pub fn public_types(
     key: FixedBytes<40>,
     message: FixedBytes<40>,
     signature: FixedBytes<6772>,
-    aggregate_key: FixedBytes<36>,
-    aggregate_message: FixedBytes<36>,
 ) {
     let _: lean_sphincs::B256 = seed;
     let _: lean_aggregation::B256 = seed;
@@ -18,9 +16,9 @@ pub fn public_types(
     let _: lean_sphincs::Signature = signature;
     let _: lean_sphincs::v160::Signature = signature;
     let _ = lean_sphincs::verify(&key, &message, signature.as_slice());
-    let _ = lean_aggregation::Claims::new([(aggregate_key, aggregate_message)]);
+    let _ = lean_aggregation::Claims::new([(key, message)]);
     let _ = lean_verifier::AggregateClaims {
-        lean_sphincs: vec![(aggregate_key, aggregate_message)],
+        lean_sphincs: vec![(key, message)],
         ..Default::default()
     };
 }

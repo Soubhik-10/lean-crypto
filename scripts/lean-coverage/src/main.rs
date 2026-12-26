@@ -386,6 +386,12 @@ mod tests {
 
         // The old certificate for encode must contribute neither coverage nor a pending check.
         names.insert("sphincs/src/hash.rs:encode".into());
+        let vm = report(
+            &names,
+            "crates/aggregation/src/prover.rs\0crates/verifier/reference.json\0formal/Verifier/Axioms.lean\0",
+            false,
+        );
+        assert_eq!((vm.beta, vm.v160, vm.all.pending), (0, 2, 0));
         for diff in [changed, "crates/sphincs/src/lib.rs\0"] {
             let current = report(&names, diff, false);
             assert_eq!((current.all.covered, current.all.pending), (1, 2));

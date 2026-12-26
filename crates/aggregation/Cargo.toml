@@ -17,14 +17,15 @@ categories = ["cryptography"]
 workspace = true
 
 [dependencies]
-alloy-primitives.workspace = true
+lean-sphincs.workspace = true
 lean_vm = { workspace = true, optional = true }
 
 [features]
 default = ["std"]
 std = ["dep:lean_vm"]
-asm-keccak = ["alloy-primitives/asm-keccak"]
-experimental-prover = ["std", "lean_vm/experimental_prover"]
+asm-keccak = ["lean-sphincs/asm-keccak"]
+# The pinned backend has one prover. Preserve existing feature selections.
+experimental-prover = ["std"]
 
 [[bench]]
 name = "adapter"

@@ -222,9 +222,6 @@ def select(paths, before, after, force=False):
             # Keccak imports the SIMD kernel and benchmark baseline by path.
             if path in {"crates/sphincs/src/hash/avx512.rs", "crates/sphincs/src/hash/batch.rs"}:
                 dirty.add("lean-keccak")
-            # Aggregate admission replays the historical and current standalone vectors.
-            if path.startswith("crates/sphincs/tests/vectors/") and path.endswith(".hex"):
-                dirty.add("lean-aggregation")
             if not path.endswith(".md"):
                 tested.add(owner)
             relative = path[len(next(prefix for prefix in owners if path.startswith(prefix))):]

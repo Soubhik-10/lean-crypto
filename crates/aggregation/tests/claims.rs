@@ -17,10 +17,10 @@ fn claims_use_reference_order_and_set_semantics() {
 #[test]
 fn ordering_matches_alloy_pairs_across_key_and_message_bytes() {
     let mut pairs = Vec::new();
-    for offset in [0, 17, 18, 35] {
+    for offset in [0, 19, 20, 39] {
         let mut key = PublicKey::ZERO;
         key[offset] = 1;
-        for message_offset in [0, 17, 18, 35] {
+        for message_offset in [0, 19, 20, 39] {
             let mut message = Message::ZERO;
             message[message_offset] = 1;
             pairs.push((key, message));

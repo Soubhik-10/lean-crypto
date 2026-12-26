@@ -13,8 +13,8 @@ from ci_targets import (CORE, ADAPTERS, GATES, Snapshot, changed_paths, dependen
 
 def snapshot(extra=None):
     dependencies = {
-        "lean-sphincs": {"sha3", "lean-shake"},
-        "lean-aggregation": {"alloy-primitives"},
+        "lean-sphincs": {"sha3", "lean-shake", "alloy-primitives"},
+        "lean-aggregation": {"lean-sphincs"},
         "lean-verifier": {"alloy-primitives", "serde_json"},
         "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa"},
         "lean-ml-dsa": {"ml-dsa", "lean-keccak-lanes", "lean-shake"},
@@ -29,6 +29,7 @@ def snapshot(extra=None):
                        "features": {"v160", "asm-keccak"} if name == "lean-sphincs" else set()}
                 for name, deps in dependencies.items()}
     packages["lean-verifier"]["production"] = {"alloy-primitives"}
+    packages["lean-aggregation"]["features"] = {"asm-keccak", "experimental-prover"}
     packages["lean-ecdsa"]["features"] = {"p384", "p521"}
     if extra:
         packages.update(extra)
@@ -77,7 +78,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_shared_shake_selects_all_native_consumers(self):
         plan = self.plan("crates/shake/src/lib.rs")
-        self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs", "lean-crypto"} <= plan.packages)
+        self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs",
+                         "lean-aggregation", "lean-crypto"} <= plan.packages)
         self.assertTrue({"adapters", "dsa_benchmarks", "security"} <= plan.gates)
 
     def test_facade_only_benchmarks_dsa_inputs(self):
@@ -110,7 +112,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_sphincs_source_includes_all_consumers(self):
         plan = self.plan("crates/sphincs/src/params.rs")
-        self.assertEqual(plan.packages, {"lean-sphincs", "lean-crypto"})
+        self.assertEqual(plan.packages, {"lean-sphincs", "lean-aggregation", "lean-crypto"})
         self.assertTrue({"security", "aggregate_fuzz", "benchmark_checks", "benchmarks"} <= plan.gates)
         self.assertNotIn("lean-ml-dsa", plan.packages)
 
@@ -208,7 +210,10 @@ class SelectionTests(unittest.TestCase):
         out = select(["crates/sphincs/src/lib.rs"], state, state).outputs(state)
         self.assertEqual(out["native_features"], "lean-sphincs/v160")
         self.assertEqual(out["assembly_features"],
-                         "lean-crypto/asm-keccak,lean-sphincs/asm-keccak,lean-sphincs/v160")
+                         "lean-aggregation/asm-keccak,lean-crypto/asm-keccak,lean-sphincs/asm-keccak,lean-sphincs/v160")
+        self.assertEqual(out["prover_features"],
+                         "lean-aggregation/asm-keccak,lean-aggregation/experimental-prover,"
+                         "lean-crypto/asm-keccak,lean-sphincs/asm-keccak")
         self.assertNotIn("lean-ml-dsa", out["packages"])
         self.assertEqual(out["adapter_features"], "lean-crypto/ml-dsa,lean-crypto/slh-dsa")
         full = select([], state, state, True).outputs(state)

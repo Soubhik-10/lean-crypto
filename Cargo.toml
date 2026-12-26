@@ -48,11 +48,11 @@ lean-ml-dsa = { version = "0.1.0", path = "crates/ml-dsa", default-features = fa
 lean-slh-dsa = { version = "0.1.0", path = "crates/slh-dsa", default-features = false }
 lean-sphincs = { version = "0.1.0", path = "crates/sphincs", default-features = false }
 
-# Aggregation retains its separate beta.3 protocol pin.
-lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365", default-features = false }
-reference-aggregation = { package = "aggregation", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
-reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "9e2be15fa108cebd2b374f20e7e5955af6cacdbf" }
-reference-verifier = { package = "verifier", git = "https://github.com/leanEthereum/leanVM", rev = "c61a17c4349fc810cb3715cf6d7ae71a871da365" }
+# leanVM bindings-v0.26.0, aggregate protocol 13 and leanSPHINCS 160-v1.
+lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a", default-features = false }
+reference-aggregation = { package = "aggregation", git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a" }
+reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a" }
+reference-verifier = { package = "verifier", git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a" }
 
 alloy-primitives = { version = "1.7.3", default-features = false }
 sha3 = { version = "0.11.0", default-features = false }

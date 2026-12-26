@@ -1,4 +1,4 @@
-//! Pinned bindings-v0.25.0 signing and verification interoperability.
+//! Signing and verification interoperability with the pinned leanVM reference.
 
 mod common;
 
@@ -6,7 +6,7 @@ use alloy_primitives::hex;
 use lean_sphincs::{B256, v160};
 
 #[test]
-fn signing_matches_v25_and_reuses_the_cached_tree() {
+fn signing_matches_reference_and_reuses_the_cached_tree() {
     let (public_key, message, expected) = common::known_answer();
     let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
     let signer = v160::SigningKey::from_seed(&seed);

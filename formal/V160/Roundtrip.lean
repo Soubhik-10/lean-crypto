@@ -57,7 +57,7 @@ private theorem verify_parts (sk : Spec.SecretKey) (m r f a b c u v w : Bytes)
     take_field hf, drop_field hf, take_field ha, drop_field ha, take_field hb, drop_field hb,
     d, fr, h0, h1, h2, beq_self_eq_true]
 
-/-- Every successful standard-profile reference signature verifies in leanVM v0.25.
+/-- Every successful standard-profile reference signature verifies in the pinned leanVM model.
 The two bounded searches may fail. No success or hash properties are assumed. -/
 theorem sign_verify (seed : Vector UInt8 32) (m : Message) (sig : Bytes)
     (hs : run (Spec.sign (run (Spec.keygen seed.toList Spec.Profile.standard.b)).2
