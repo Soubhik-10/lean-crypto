@@ -2,7 +2,7 @@
 # Repeated names use source order, starting with the unsuffixed first definition.
 # One witness per definition and profile suffices. See .github/ci.md for scope.
 
-# leanSPHINCS beta.3, formal/RustCrypto/Audit/Source.lean
+# Historical leanSPHINCS beta.3 only, formal/RustCrypto/Audit/Source.lean at 9a020e6.
 sphincs/src/lib.rs verify RustCrypto.WholeVerifier.verify_scalar_statement
 sphincs/src/fors.rs recover_fors RustCrypto.ForsForest.recover_fors_total_spec
 sphincs/src/fors.rs leaf_position RustCrypto.ForsDigest.leaf_position_statement_spec
@@ -81,50 +81,3 @@ sphincs/src/wots/core.rs find_encoding RustCrypto.CounterSearch.find_encoding_sp
 sphincs/src/wots/core.rs chain_secrets RustCrypto.WotsSource.chain_secrets_spec
 sphincs/src/wots/core.rs public_leaf RustCrypto.WotsSource.public_leaf_spec
 sphincs/src/wots/core.rs sign RustCrypto.WotsSignSource.sign_spec
-
-# 160-v1 scalar AArch64, formal/V160/Audit.lean. Shared definitions count once.
-sphincs/src/v160/mod.rs verify V160.Source.verify_api
-sphincs/src/v160/params.rs digest_index V160.Source.digest_index
-sphincs/src/params.rs take_layer V160.Source.layer_position
-sphincs/src/signature.rs take V160.Source.read_field
-sphincs/src/signature.rs write_nodes V160.Source.write_path
-sphincs/src/hash.rs message_digest V160.Source.digest_bytes
-sphincs/src/hash.rs set_tree V160.Source.set_tree
-sphincs/src/hash.rs set_domain V160.Source.domain_address
-sphincs/src/hash.rs set_position V160.Source.set_position
-sphincs/src/hash.rs hash_parent V160.Source.hash_parent
-sphincs/src/hash.rs hash_node V160.Source.hash_node
-sphincs/src/signing.rs expand_key V160.Source.expand_key
-sphincs/src/signing.rs randomizer V160.Source.randomizer_bytes
-sphincs/src/signing.rs find_randomizer V160.Source.find_randomizer
-sphincs/src/signing.rs from_seed V160.Source.cached_public_key
-# cached_public_key uses the build_top contract under a tree-root hypothesis.
-sphincs/src/signing.rs build_top V160.Source.cached_public_key
-sphincs/src/signing.rs sign V160.Source.cached_eq_one_shot
-sphincs/src/signing.rs sign#2 V160.Source.cached_eq_one_shot
-sphincs/src/fors.rs leaf_position V160.Source.fors_position
-sphincs/src/tree.rs climb V160.Source.climb_path_bytes
-sphincs/src/tree.rs path V160.Source.write_top_path
-sphincs/src/wots/core.rs codeword V160.Source.codeword
-sphincs/src/wots/core.rs walk_chain V160.Source.walk_chain
-sphincs/src/wots/core.rs find_encoding V160.Source.find_encoding
-sphincs/src/wots/core.rs sign V160.Source.wots_exhausted
-sphincs/src/wots/core.rs recover_chains V160.Source.recover_chains
-sphincs/src/wots/core.rs recover_wots V160.Source.recover_wots
-sphincs/src/verifier.rs recover_layer V160.Source.recover_layer
-
-# Selected rustc MIR bodies, formal/Dsa/Native/Audit.lean. mul_mod is 64-bit.
-ml-dsa/src/native/polynomial.rs canonical Dsa.Native.MlLink.canonical_reduces
-ml-dsa/src/native/polynomial.rs center Dsa.Native.MlLink.center_correct
-ml-dsa/src/native/polynomial.rs add_mod Dsa.Native.MlLink.add_correct
-ml-dsa/src/native/polynomial.rs mul_mod Dsa.Native.MlLink.mul_correct
-ml-dsa/src/native/polynomial.rs div_rem Dsa.Native.MlLink.divide44
-slh-dsa/src/algorithm.rs index Dsa.Native.SlhLink.index_word
-slh-dsa/src/algorithm.rs signature_len Dsa.Native.SlhDsaShake128s.core
-
-# One Rust template per method. formal/Dsa/Audit.lean requires traits for each variant.
-crypto/src/dsa.rs scheme Dsa.MlDsa44.traits
-crypto/src/dsa.rs verifying_key Dsa.MlDsa44.traits
-crypto/src/dsa.rs sign Dsa.MlDsa44.traits
-crypto/src/dsa.rs scheme#2 Dsa.MlDsa44.traits
-crypto/src/dsa.rs verify Dsa.MlDsa44.traits

@@ -1,0 +1,106 @@
+# Scalar AArch64 with only v160 enabled. V160/Audit.lean checks the translated
+# bodies against the standard profile, using the modeled Keccak and SHAKE interfaces.
+# The public verdict covers every slice. In Verifier.lean, recover_verdict
+# unfolds the root reader and its final exhaustion check at length 6772.
+sphincs/src/v160/mod.rs verify V160.Source.verify_reference
+sphincs/src/verifier.rs recover_root V160.Source.verify_reference
+sphincs/src/signature.rs new V160.Source.verify_reference
+sphincs/src/signature.rs is_empty V160.Source.verify_reference
+sphincs/src/signature.rs take V160.Source.read_field
+sphincs/src/signature.rs write_nodes V160.Source.write_path
+sphincs/src/v160/params.rs digest_index V160.Source.digest_index
+sphincs/src/params.rs take_layer V160.Source.layer_position
+
+# HashContext::new is the first new in hash.rs. The hash proofs check the
+# input helpers and truncation under the stated address-prefix hypotheses.
+sphincs/src/hash.rs new V160.Source.sign_prepared
+sphincs/src/hash.rs set_tree V160.Source.set_tree
+sphincs/src/hash.rs set_domain V160.Source.domain_address
+sphincs/src/hash.rs set_position V160.Source.set_position
+sphincs/src/hash.rs node_input V160.Source.hash_node
+sphincs/src/hash.rs hash_node V160.Source.hash_node
+sphincs/src/hash.rs parent_input V160.Source.hash_parent
+sphincs/src/hash.rs hash_parent V160.Source.hash_parent
+sphincs/src/hash.rs truncate V160.Source.hash_node
+sphincs/src/hash.rs message_digest V160.Source.digest_bytes
+# The counter loop uses encode. PublicLeaf checks accumulator initialization,
+# the chain secret stream and successive 20-byte reads from framed SHAKE input.
+sphincs/src/hash.rs encode V160.Source.find_encoding
+sphincs/src/hash.rs accumulator V160.Source.public_leaf
+sphincs/src/hash.rs secrets V160.Source.chain_secrets
+sphincs/src/hash.rs take V160.Source.take_secret
+
+# Scalar FORS and WOTS+C recovery use the first cfg bodies on complete fields.
+# RecoverFors proves the 17-tree loop inside recover_fors. Layer recovery
+# consumes the prescribed prefix and leaves the remaining signature untouched.
+sphincs/src/fors.rs leaf_position V160.Source.fors_position
+sphincs/src/fors.rs recover_trees V160.Source.recover_fors
+sphincs/src/fors.rs recover_fors V160.Source.recover_fors
+sphincs/src/tree.rs climb V160.Source.climb_path_bytes
+sphincs/src/wots/core.rs recover_chains V160.Source.recover_chains
+sphincs/src/wots/core.rs recover_wots V160.Source.recover_wots
+sphincs/src/verifier.rs recover_layer V160.Source.recover_layer
+
+# Scalar searches include the randomizer increment and at most 2^32 counters.
+# sign_wots covers successful encoding at the standard bound. The same audit
+# requires wots_exhausted for failure and counter_exhausted for its layer.
+sphincs/src/signing.rs randomizer V160.Source.randomizer_bytes
+sphincs/src/signing.rs next_randomizer V160.Source.find_randomizer
+sphincs/src/signing.rs find_randomizer V160.Source.find_randomizer
+sphincs/src/wots/core.rs codeword V160.Source.codeword
+sphincs/src/wots/core.rs walk_chain V160.Source.walk_chain
+sphincs/src/wots/core.rs find_encoding V160.Source.find_encoding
+sphincs/src/wots/core.rs chain_secrets V160.Source.chain_secrets
+sphincs/src/wots/core.rs public_leaf V160.Source.public_leaf
+sphincs/src/wots/core.rs sign V160.Source.sign_wots
+sphincs/src/fors.rs sign V160.Source.sign_fors
+
+# Standalone proves the XMSS cases of the shared leaf, parent and recursive
+# builders for valid targets, heights up to ten and paths no longer than the height.
+sphincs/src/tree.rs tree_leaf V160.Source.xmss_path
+sphincs/src/tree.rs tree_parent V160.Source.xmss_path
+sphincs/src/tree.rs build_subtree V160.Source.xmss_path
+sphincs/src/tree.rs build_tree V160.Source.xmss_path
+sphincs/src/tree.rs build_xmss V160.Source.xmss_path
+sphincs/src/tree.rs top_root V160.Source.top_root
+sphincs/src/signing.rs key_gen V160.Source.standalone_keygen
+
+# prepared_keygen discharges the top-tree hypothesis of the build_top proof,
+# including TopTree::root at slot one. Path serialization assumes a matching cache.
+sphincs/src/signing.rs expand_key V160.Source.expand_key
+sphincs/src/tree.rs new V160.Source.build_top_cache
+sphincs/src/tree.rs root V160.Source.prepared_keygen
+sphincs/src/tree.rs path V160.Source.write_top_path
+sphincs/src/signing.rs build_top V160.Source.prepared_keygen
+sphincs/src/signing.rs from_seed V160.Source.prepared_keygen
+
+# The first sign is the cached method. The second is the free function.
+# The prepared call assumes matching key, cache and initial randomizer.
+# cached_eq_one_shot unfolds sign_with_limit only at the production limit.
+sphincs/src/signing.rs sign_prepared V160.Source.sign_prepared
+sphincs/src/signing.rs sign V160.Source.cached_sign
+sphincs/src/signing.rs sign_with_limit V160.Source.cached_eq_one_shot
+sphincs/src/signing.rs sign#2 V160.Source.sign_reference
+
+# v160-parallel uses the source-recognized fork with scalar kernels, value
+# copies and disjoint slices. Both Rayon jobs must run once and return normally
+# with results in argument order. The fork assumes the XMSS address prefix,
+# height 5, a target below 32 and a five-node path. Signing requires a valid cache.
+sphincs/src/tree.rs fork_xmss V160.Source.fork_eq_serial
+sphincs/src/v160/mod.rs sign_parallel V160.Source.sign_parallel_eq_cached
+
+# X86Audit checks the recognized SSE2/AVX2 counter lanes without fast-keccak,
+# under the full-group bound and lane-wise hash agreement. The search loops
+# already have scalar entries. This claim covers only the input counters.
+sphincs/src/hash.rs encode_batch V160.X86.counter_inputs
+
+# FacadeAudit links the AArch64 sphincs,lean-sphincs/v160 trait translation
+# to the scalar bindings. key_bytes unfolds the generated public_key accessor.
+sphincs/src/signing.rs public_key V160.Facade.key_bytes
+crypto/src/sphincs.rs scheme V160.Facade.scheme_tags
+crypto/src/sphincs.rs verifying_key V160.Facade.key_bytes
+crypto/src/sphincs.rs sign V160.Facade.sign_exact
+crypto/src/sphincs.rs from V160.Facade.key_bytes
+crypto/src/sphincs.rs as_ref V160.Facade.key_bytes
+crypto/src/sphincs.rs scheme#2 V160.Facade.scheme_tags
+crypto/src/sphincs.rs verify V160.Facade.verify_exact
