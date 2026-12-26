@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import tomllib
 
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 
@@ -22,6 +23,10 @@ PINS = {
 }
 
 
+# The external library equations in Ecdsa.Nonce describe these versions.
+NONCE_DEPS = {"rfc6979": "0.6.0", "hmac": "0.13.0", "sha2": "0.11.3", "crypto-bigint": "0.7.12"}
+
+
 def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -29,6 +34,96 @@ def sha(text):
 def one(pattern, text):
     result, = re.findall(pattern, text, flags=re.S)
     return result
+
+
+def nonce_bindings(api):
+    """Recognize both retry loops and lower the arguments supplied to KGenerator."""
+    def require(method, expected, source=api):
+        _, body = one(r"(?m)^( *)(?:pub(?:\(crate\))? )?fn " + method + r"\b[^{]+\{(.*?)^\1\}", source)
+        if body.split() != expected.split():
+            raise ValueError("unexpected nonce operation: " + method)
+
+    require("digest_scalar", """
+        let digest = &digest[..digest.len().min(curve.bytes)];
+        let mut value: Uint<N> = Uint::from_be_bytes(digest);
+        let shift = (digest.len() * 8).saturating_sub(curve.bits);
+        if shift != 0 {
+            let mut high = 0;
+            for limb in value.0.iter_mut().rev() {
+                let low = *limb << (64 - shift);
+                *limb = (*limb >> shift) | high;
+                high = low;
+            }
+        }
+        reduce_once(value, curve.order.modulus)
+    """)
+    require("sign_digest", """
+        let order = &curve.order;
+        let e = Secret(order.to_mont(digest_scalar(curve, digest)));
+        let d = Secret(order.to_mont(private.0));
+        loop {
+            let nonce = next_nonce();
+            let mut point = curve.mul_generator(nonce.0);
+            let affine = point.affine_x(curve);
+            point.zeroize();
+            let x = affine.ok_or_else(Error::new)?;
+            let r = reduce_once(x, order.modulus);
+            let inverse = Secret(order.invert(order.to_mont(nonce.0)));
+            let product = Secret(order.mul(order.to_mont(r), d.0));
+            let sum = Secret(order.add(e.0, product.0));
+            let s = order.from_mont(order.mul(inverse.0, sum.0));
+            if bool::from(!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)) { return Ok((r, s)); }
+        }
+    """)
+    require("verify_digest", """
+        let order = &curve.order;
+        let inverse = order.invert(order.to_mont(s));
+        let e = order.to_mont(digest_scalar(curve, digest));
+        let u = order.from_mont(order.mul(e, inverse));
+        let v = order.from_mont(order.mul(order.to_mont(r), inverse));
+        curve .generator() .mul_add_public(u, point, v, curve) .has_signature_x(r, curve)
+    """)
+    require("to_bytes", """
+        let mut bytes = [0; SECRET_KEY_BYTES];
+        self.scalar.0.write_be_bytes(&mut bytes);
+        bytes
+    """, api.split("impl SigningKey {", 1)[1])
+    require("verify_prehash", """
+        if digest.is_empty() { return Err(Error::new()); }
+        let r = Uint::from_be_bytes(&signature.0[..SECRET_KEY_BYTES]);
+        let s = Uint::from_be_bytes(&signature.0[SECRET_KEY_BYTES..]);
+        if api::verify_digest(&CURVE, &self.point, digest, r, s) {
+            Ok(())
+        } else { Err(Error::new()) }
+    """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1])
+    require("sign_prehash", "key.sign_prehash_with_rng(rng, digest)")
+    require("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))")
+    args = one(r"KGenerator::<\$hash, _>::new\((.*?),\s*\);", api)
+    require("sign_prehash_with_rng", """
+        if digest.is_empty() { return Err(Error::new()); }
+        let mut entropy = Zeroizing::new([0; SECRET_KEY_BYTES]);
+        rng.try_fill_bytes(entropy.as_mut()) .map_err(|_| Error::new())?;
+        let private = Zeroizing::new(self.to_bytes());
+        let mut order_bytes = [0; $nonce_bytes];
+        CURVE.order.modulus.write_be_bytes(&mut order_bytes);
+        let order = <$nonce_uint>::from_be_slice(&order_bytes);
+        let mut nonces = rfc6979::KGenerator::<$hash, _>::new( ARGS, );
+        let mut nonce_bytes = Zeroizing::new([0; SECRET_KEY_BYTES]);
+        let (r, s) = api::sign_digest(&CURVE, &self.scalar, digest, || {
+            nonces.fill_next_k(nonce_bytes.as_mut());
+            Secret(Uint::from_be_bytes(nonce_bytes.as_ref()))
+        })?;
+        let mut raw = [0; SIGNATURE_BYTES];
+        r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);
+        s.write_be_bytes(&mut raw[SECRET_KEY_BYTES..]);
+        Ok(Signature(raw))
+    """.replace("ARGS", args.strip()))
+    fields = {"private.as_ref()": "secret", "digest": "input", "entropy.as_ref()": "_entropy",
+              "&order": "modulus", "&[]": "[]"}
+    values = [fields[arg.strip()] for arg in args.split(",")]
+    return ("def generatorArgs (secret input _entropy modulus : List UInt8) :\n"
+            "    List UInt8 × List UInt8 × List UInt8 × List UInt8 := ("
+            + ", ".join(values) + ")")
 
 
 def calls(source):
@@ -95,15 +190,8 @@ def calls(source):
             if not (body.index("Signature::from_slice(signature)") <
                     body.index("VerifyingKey::from_sec1_bytes(public_key)") < body.index(token)):
                 raise ValueError("unexpected verification order")
-    sign = one(r"fn sign_prehash_with_rng[^{]*\{(.*?)\n            \}", macro)
-    ordered = ["digest.is_empty()", "[0; SECRET_KEY_BYTES]", "rng.try_fill_bytes(entropy.as_mut())",
-               "KGenerator::<$hash, _>::new( private.as_ref(), digest, entropy.as_ref(), &order,",
-               "api::sign_digest(", "nonces.fill_next_k(nonce_bytes.as_mut())", "Ok(Signature(raw))"]
-    positions = [" ".join(sign.split()).index(site) for site in ordered]
-    if positions != sorted(positions) or sign.count("rng.try_fill_bytes") != 1:
-        raise ValueError("unexpected signing order")
-    if source.count("if digest.is_empty()") != 2 or source.count("rng.fill_bytes(") != 1:
-        raise ValueError("unexpected digest guard or key-generation draw")
+    if source.count("rng.fill_bytes(") != 1:
+        raise ValueError("unexpected key-generation draw")
     return routes
 
 
@@ -230,17 +318,14 @@ def point_formulas(point):
 
 def translate(src):
     api, arith, point = (src[name + ".rs"] for name in ("api", "arithmetic", "point"))
+    generator = nonce_bindings(api)
     routes = calls(api)
     carry = one(r"take\(2 \* N \+ (\d+)\).skip\(i \+ N\)", arith)
     top = one(r"Choice::from\(\(product\[2 \* N\] \| \(borrow \^ (\d+)\)\)", arith)
     for source, operations in (
         (api, ["SigningKey::from_scalar(api::random_scalar(&CURVE, rng))",
                "rng.fill_bytes(&mut bytes[..curve.bytes])", "0xff >> (curve.bytes * 8 - curve.bits)",
-               "let nonce = next_nonce(); let mut point = curve.mul_generator(nonce.0); "
-               "let affine = point.affine_x(curve); point.zeroize(); let x = affine.ok_or_else(Error::new)?;",
                "let affine = point.to_affine(&CURVE); point.zeroize(); let (x, y) = affine.ok_or_else(Error::new)?;",
-               "!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)",
-               "mul_add_public(u, point, v, curve)", "has_signature_x(r, curve)",
                "if bytes.len() != SECRET_KEY_BYTES"]),
         (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
                  "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
@@ -256,6 +341,7 @@ def translate(src):
     out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), wire_bindings(api, point),
            f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
+    out.append(generator)
     # Check the complete public schedule, leaving the scalar order to Lean.
     schedule = one(r"fn mul_add_public\([^{]+\{(.*?)\n    \}", point)
     schedule = " ".join(re.sub(r"//[^\n]*", "", schedule).split())
@@ -302,7 +388,11 @@ def main():
     sources = {name: (ROOT / "crates/ecdsa/src" / name).read_text(encoding="utf-8") for name in PINS}
     if {name: sha(s) for name, s in sources.items()} != PINS:
         raise ValueError("review ECDSA source changes before translating")
-    subprocess.run(["lake", "build", "LeanCrypto.Audit", "LeanCrypto.BigEndian"], cwd=FORMAL, check=True)
+    locked = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+    if sorted((p["name"], p["version"]) for p in locked if p["name"] in NONCE_DEPS) != sorted(NONCE_DEPS.items()):
+        raise ValueError("review the external ECDSA nonce contracts")
+    subprocess.run(["lake", "build", "LeanCrypto.Audit", "LeanCrypto.BigEndian",
+                    "Adapters.Sha2Compression"], cwd=FORMAL, check=True)
     logs = FORMAL / ".cache/library-evidence" / f"ecdsa-{time.time_ns()}"
     folder = logs / "Ecdsa"
     folder.mkdir(parents=True)
@@ -312,13 +402,15 @@ def main():
     rust = folder / "Rust.lean"
     shared = [FORMAL / "Ecdsa/Montgomery.lean", FORMAL / "Ecdsa/Common.lean", FORMAL / "Ecdsa/Point.lean"]
     shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean"])
-    curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean"]
+    curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
+              FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean"]
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
     sec1 = FORMAL / "Ecdsa/Sec1.lean"
     modules.extend([jacobian, sec1])
-    codecs = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean"]
-    for path in [audit, *modules, *codecs]:
+    references = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
+                  FORMAL / "Adapters/Sha2.lean", FORMAL / "Adapters/Sha2Compression.lean"]
+    for path in [audit, *modules, *references]:
         check_proof(path, path.read_bytes())
 
     def compile_module(path, root):
@@ -327,6 +419,9 @@ def main():
 
     for path in shared:
         compile_module(path, FORMAL)
+    # Move construction into the nonce closure to model resetting state on every retry.
+    setup = one(r"(let mut nonces = rfc6979::.*?;\s+)", sources["api.rs"])
+    closure = one(r"(let mut nonce_bytes = Zeroizing::.*?\|\| \{\s+)", sources["api.rs"])
     controls = [
         ("doubling", "point.rs", "f.add(four_beta, four_beta)",
          "f.add(four_beta, twice_beta)", "Jacobian"),
@@ -341,6 +436,11 @@ def main():
         ("magnitude", "api.rs", "s.len()..].copy_from_slice(s)", "s.len()..].copy_from_slice(r)", None),
         ("wrapper", "api.rs", "key.try_sign_with_rng(rng, message)",
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
+        ("prehash", "api.rs", "key.sign_prehash_with_rng(rng, digest)",
+         "key.sign_prehash_with_rng(rng, &<$hash>::digest(digest))", None),
+        ("entropy", "api.rs", "entropy.as_ref(),", "&[],", "Nonce"),
+        ("restart", "api.rs", setup + closure, closure + setup, None),
+        ("shift", "api.rs", "*limb << (64 - shift)", "*limb << (63 - shift)", None),
     ]
     for name, file, site, edit, module in controls:
         changed = {**sources, file: mutate(sources[file], site, edit)}
@@ -350,6 +450,10 @@ def main():
             except ValueError as err:
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
+                expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
+                            "shift": "digest_scalar"}.get(name)
+                if expected and str(err) != "unexpected nonce operation: " + expected:
+                    raise
                 (logs / (name + ".log")).write_text(str(err), encoding="utf-8")
                 continue
             raise ValueError("wrapper mutation was accepted")
@@ -358,6 +462,9 @@ def main():
         if module == "P384":
             compile_module(jacobian, FORMAL)
         diagnostic = "`grind` failed" if module == "Jacobian" else "is false"
+        if module == "Nonce":
+            compile_module(FORMAL / "Ecdsa/Prehash.lean", FORMAL)
+            diagnostic = "++ entropy"
         reject(FORMAL / "Ecdsa" / (module + ".lean"), diagnostic, logs / (name + ".log"), FORMAL, env)
     rust.write_text(translate(sources), encoding="utf-8")
     compile_module(rust, logs)
@@ -374,7 +481,8 @@ def main():
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))
-                    for p in [Path(__file__), rust, *modules, *codecs, audit]},
+                    for p in [Path(__file__), rust, *modules, *references, audit]},
+        "nonce_dependencies": NONCE_DEPS,
         "rejected": [name for name, *_ in controls] + ["missing theorem", "injected assumption"],
     }
     (logs / "evidence.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

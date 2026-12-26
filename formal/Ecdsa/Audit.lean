@@ -14,6 +14,12 @@ private def audit : CoreM Unit := do
     `Ecdsa.carry, `Ecdsa.borrow, `Ecdsa.mac, `Ecdsa.once, `Ecdsa.finish_correct,
     `Ecdsa.redc, `Ecdsa.square_correct, `Ecdsa.signature_x, `Ecdsa.key_valid,
     `Ecdsa.sign_errors, `Ecdsa.retry, `Ecdsa.accept, `Ecdsa.roundtrip,
+    `Ecdsa.Nonce.sizes, `Ecdsa.Nonce.shift_loop, `Ecdsa.Nonce.truncation,
+    `Ecdsa.Nonce.digest_scalar, `Ecdsa.Nonce.verify_trait, `Ecdsa.Nonce.fixed, `Ecdsa.Nonce.message,
+    `Ecdsa.Nonce.hmac_eq, `Ecdsa.Nonce.key_width, `Ecdsa.Nonce.change_eq, `Ecdsa.Nonce.fill_blocks,
+    `Ecdsa.Nonce.fill_next_k, `Ecdsa.Nonce.reject_candidate, `Ecdsa.Nonce.sign_step,
+    `Ecdsa.Nonce.stable, `Ecdsa.Nonce.arguments, `Ecdsa.Nonce.guards, `Ecdsa.Nonce.hedged,
+    `Ecdsa.Nonce.fixed_sign, `Ecdsa.Nonce.message_sign, `Ecdsa.Nonce.p384, `Ecdsa.Nonce.p521,
     `Ecdsa.add_affine, `Ecdsa.double_affine, `Ecdsa.double_infinity, `Ecdsa.addition_flags,
     `Ecdsa.to_affine, `Ecdsa.scaled_x, `Ecdsa.finite_flags,
     `Ecdsa.comb_columns, `Ecdsa.mul_generator, `Ecdsa.odd_window, `Ecdsa.odd_multiple,
@@ -35,6 +41,6 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Sec1, `Ecdsa.P384, `Ecdsa.P521, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P521, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }
