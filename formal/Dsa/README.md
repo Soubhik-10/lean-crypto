@@ -44,13 +44,30 @@ arguments and normal return blocks. A promoted byte array must have length
 zero. It emits `Dsa.Rust` for Lean to check against the family models.
 A compiler output format change may require updating this translator.
 
-The [ML-DSA](../../crates/ml-dsa/src/lib.rs) and
-[SLH-DSA](../../crates/slh-dsa/src/lib.rs) wrappers are **handwritten Lean models**.
-The checker records normalized hashes of each family's Rust sources and manifest.
-Changing a pin requires reviewing the model and its assumptions. The hashes
-do not prove Rust-to-Lean equivalence. The current proofs also apply to the
-in-tree backends through the same abstract interfaces. No translation or
-equivalence proof for their algorithm bodies is included.
+Both families have handwritten interface models and normalized source and
+manifest hashes. Changing a pin requires reviewing the model and its assumptions.
+The hashes alone do not prove Rust-to-Lean equivalence.
+
+For [ML-DSA](../../crates/ml-dsa/src/lib.rs), a second trusted
+[MIR matcher](../../scripts/dsa_ml_wrapper.py) checks both parameter dispatches
+and the normal-return paths in the public wrapper. It emits `Dsa.RustMlWrapper`
+for [the refinement proofs](MlWrapper.lean). They cover prepared key access,
+exact-width import and export, deterministic and randomized signing (owned
+and caller-provided outputs), and verification. Invalid output or context
+lengths skip the RNG. A valid randomized call requests 32 bytes once, and a
+failed draw leaves the caller's output unchanged. The model distinguishes
+failure origins even where Rust returns the same opaque error.
+
+This translation trusts the matcher, rustc and the usual semantics of slice,
+iterator, dereference and random-fill operations. The [grouped codec
+proofs](MlPacking.lean) connect the native word operations to fixed-width
+digits. `prepared_public` proves reimport consistency for canonical public
+rows. The family round trip still requires agreement with the abstract
+expansion and backend. `SignContract` supplies the backend
+result and unchanged output on signing failure. `VerifyContract` relates
+the abstract decoder to the signature specification and supplies the remaining
+verification result. Lean proves that the native guards implement the
+specification for exact-width signatures. See [the per-variant native scope](Native/ML-DSA.md).
 
 | Methods | Modeled behavior |
 | --- | --- |

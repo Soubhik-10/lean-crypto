@@ -54,7 +54,7 @@ theorem value_digits (w n x : Nat) : value w (digits w n x) = x % 2 ^ (w * n) :=
     rw [digits, value, ih, Nat.mul_succ, Nat.pow_add, Nat.mul_comm (2 ^ (w * n)) (2 ^ w)]
     exact (radix_split x _ _ (Nat.two_pow_pos _) (Nat.two_pow_pos _)).symm
 
-private theorem value_append (w : Nat) (xs ys : List Nat) :
+theorem value_append (w : Nat) (xs ys : List Nat) :
     value w (xs ++ ys) = value w xs + 2 ^ (w * xs.length) * value w ys := by
   induction xs with
   | nil => simp [value]
@@ -62,7 +62,7 @@ private theorem value_append (w : Nat) (xs ys : List Nat) :
     simp [value, ih, Nat.mul_succ, Nat.pow_add, Nat.mul_add, Nat.mul_assoc,
       Nat.add_assoc, Nat.mul_comm (2 ^ (w * xs.length)) (2 ^ w)]
 
-/-- Translate the refill/append operation in the 32-bit Rust buffer. The low
+/-- Refill or append in the 32-bit streaming model. The low
 bits already in the buffer cannot overlap the incoming digit. -/
 theorem append_bits (w p x buffer : Nat) (fit : x < 2 ^ w)
     (bound : buffer < 2 ^ p) (width : p + w ≤ 32) :
@@ -76,7 +76,7 @@ theorem append_bits (w p x buffer : Nat) (fit : x < 2 ^ w)
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right bound _)
     (by rw [Nat.add_comm]; exact Nat.mul_le_mul_left _ fit)
 
-/-- One Rust packing iteration emits all available bytes and retains the low
+/-- One streaming packing iteration emits all available bytes and retains the low
 fewer than eight pending bits of the stream after their removal. -/
 def packLoop (w : Nat) : Nat → Nat → List Nat → List Nat × Nat
   | _, buf, [] => ([], buf)
@@ -119,7 +119,7 @@ theorem pack_loop (w p buf : Nat) (xs : List Nat) (pending : p < 8) :
       rw [← Nat.add_assoc, Nat.mod_add_div]
       simp [b, Nat.add_assoc]
 
-private theorem value_lt (w : Nat) (xs : List Nat) (fit : ∀ x ∈ xs, x < 2 ^ w) :
+theorem value_lt (w : Nat) (xs : List Nat) (fit : ∀ x ∈ xs, x < 2 ^ w) :
     value w xs < 2 ^ (w * xs.length) := by
   induction xs with
   | nil => simp [value]
@@ -135,7 +135,7 @@ private theorem value_lt (w : Nat) (xs : List Nat) (fit : ∀ x ∈ xs, x < 2 ^ 
         rw [Nat.add_comm, ← Nat.mul_succ]
         exact Nat.mul_le_mul_left _ hy
 
-/-- For an entire polynomial the Rust loop drains all pending bits. -/
+/-- For an entire polynomial the streaming loop drains all pending bits. -/
 theorem pack_aligned (w : Nat) (xs : List Nat) (fit : ∀ x ∈ xs, x < 2 ^ w)
     (aligned : (w * xs.length) % 8 = 0) :
     let out := packLoop w 0 0 xs
@@ -237,7 +237,7 @@ theorem polynomial_roundtrip (w : Nat) (xs : List Nat) (size : xs.length = 256)
   simp only [Nat.pow_zero, Nat.one_mul, Nat.zero_add]
   rw [val, ← size, digits_value w xs fit]
 
-/-- The native UInt32 append computes the natural-number buffer exactly.
+/-- The streaming UInt32 append computes the natural-number buffer exactly.
 This is used with a coefficient width during packing or a byte during refill. -/
 theorem word_append (width p : Nat) (x buf : UInt32)
     (hx : x.toNat < 2 ^ width) (hb : buf.toNat < 2 ^ p)
@@ -255,7 +255,7 @@ theorem word_append (width p : Nat) (x buf : UInt32)
   rw [UInt32.toNat_or, UInt32.toNat_shiftLeft, hcast, Nat.mod_eq_of_lt shift,
     Nat.mod_eq_of_lt hshift, heq]
 
-/-- The exact Rust masking and shifting operations, including the narrowing
+/-- Streaming mask and shift operations, including the narrowing
 cast used when writing a byte. -/
 theorem word_read (width : Nat) (buf : UInt32) (valid : width < 32) :
     (buf &&& UInt32.ofNat (2 ^ width - 1)).toNat = buf.toNat % 2 ^ width ∧
@@ -269,7 +269,7 @@ theorem word_read (width : Nat) (buf : UInt32) (valid : width < 32) :
     Nat.shiftRight_eq_div_pow]
   exact ⟨rfl, rfl⟩
 
-/-- The only bit widths supplied to the native loops. The width budget covers
+/-- Widths used by the streaming model. The width budget covers
 both the shift of a newly packed coefficient and a byte refill during unpacking. -/
 theorem buffer_budget (w p : Nat)
     (width : w = 4 ∨ w = 6 ∨ w = 10 ∨ w = 18 ∨ w = 20) (pending : p < 8) :
