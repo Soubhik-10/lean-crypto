@@ -36,6 +36,7 @@ to that older source. The new scalar check uses a separate, fresh extraction.
 | [Encoding](Encoding.lean) | Public seed then root, all 40 message bytes after the frame, and concatenation of the 20-byte randomizer, 17 FORS openings and three layers reconstruct the original bytes. Each layer preserves the counter, chain values and path in order. |
 | [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.26.0 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
 | [Adapter](Adapter.lean) | With leanVM recovery, the [shared 160-v1 adapter](../Adapters/V160.lean) agrees with the reference verifier for every signature slice. Its input to the message digest preserves all 40 message bytes. |
+| [Facade](Facade.lean) | Both translated `scheme` methods return `LeanSphincs160`. `verifying_key`, `From` and `AsRef` preserve all 40 bytes. `Signer::sign` forwards the entire message and preserves the exact signature or search error, including its layer. `Verifier::verify` agrees with the adapter on arbitrary slices, rejects lengths other than 6,772 and accepts successful signatures under the generated key. |
 | [Roots](Roots.lean), [Openings](Openings.lean) | For any in-range leaf, climbing the sibling path reaches the root of the constructed tree. The 17 FORS openings occupy 3,740 bytes and reconstruct the FORS public key signed by the bottom layer. |
 | [Chains](Chains.lean), [Layers](Layers.lean) | The signed WOTS+C chains resume at their encoded digits. Each lower layer recovers its rebuilt root. At the top, the kept subtree and ten right siblings recover the key-generation root. |
 | [Roundtrip](Roundtrip.lean) | `V160.sign_verify` proves that for every 32-byte seed and 40-byte message, every successful standard-profile `Spec.sign` result passes the v0.26.0 verifier with the generated public key. This uses the actual signature bytes and allows either bounded search to fail. |
@@ -153,6 +154,7 @@ report=$(python3 -I scripts/translate_sphincs.py --v160-scalar --aeneas "$(comma
   --extraction-run "$extract" | tail -1)
 evidence=$(python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tail -1)
 python3 -I formal/V160/check_search.py "$evidence"
+python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
 cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
 ```
@@ -174,6 +176,17 @@ and error priority with the remaining signing stages modeled as scalar.
 `X86Search.json` links this audit to the scalar evidence. Full batched x86
 signing and verification still require separate source proofs.
 
+The [facade checker](check_facade.py) translates [the Rust trait implementations](../../crates/crypto/src/sphincs.rs)
+with the same scalar target and tools, enabling only `sphincs,lean-sphincs/v160`.
+It imports the checked scalar definitions in place of external stubs and
+qualifies the generated public-key accessor with `impl` to distinguish it
+from the field. It keeps the generated trait dictionaries and method bodies,
+excluding unrelated derives. [FacadeAudit](FacadeAudit.lean) checks the named
+theorems and their dependencies. `Facade.json` records source, translation
+and scalar evidence hashes. Two controls type-check modified bindings and
+require the proofs to fail when the scheme tags change or the last message
+byte is replaced with zero.
+
 | Local check | SHA-256 |
 | --- | --- |
 | Scalar extraction manifest at `1d897ee` | `3af25ee111f988e45a4dc3f91143a9f64cc495f96d837d34246758e6b8a49517` |
@@ -186,9 +199,3 @@ keys, signing paths and cross-format rejection. The [conformance
 tests](../../crates/sphincs/tests/conformance.rs) cover length errors and
 byte mutations. The known-answer message ends in `ff 06 0d 14`. These are
 finite interoperability checks.
-
-## Open obligations
-
-The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 40-byte
-API. The shared Lean adapter proof uses concrete leanVM recovery. It does
-not establish source refinement of the wrapper's Rust dispatch.
