@@ -97,6 +97,15 @@ whole-body check independently of source hashes.
   mismatch therefore leaves the computed rows in place and returns no
   prepared key.
 
+* [MlSampling](MlSampling.lean) tracks the accepted prefix across arbitrary
+  refills, the nibble and mask decoders and the first admissible position
+  for each challenge sign. Each matrix lane projects to a separate scalar
+  stream, including inactive lanes in the last batch. The parameter layouts
+  cover both widths and the 16 and 30 matrix positions. Successful sampling
+  assumes enough accepted candidates and positions. The proof trusts the
+  reviewed Rust syntax matcher, byte grouping and little-endian conversions,
+  SHAKE streams and lane-wise permutations with the specified padding.
+
 The proof treats SHAKE as a deterministic function on concatenated byte
 slices with the requested output width. Rust slice and array operations,
 standard Result and formatting behavior, RNG calls and the translation
