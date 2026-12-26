@@ -14,7 +14,9 @@ Enable `shared-shake` on `lean-ml-dsa`, `lean-slh-dsa`, `lean-sphincs`, or the
 ML-DSA's specialized public matrix SIMD expansion and SLH-DSA's short-node
 batch kernels remain in use on supported build targets, with their existing
 feature checks and framing. Both leanSPHINCS profiles select the shared secret
-expansion reader. Existing formal claims describe the default implementation.
+expansion reader. See the [SHAKE contracts](../../formal/LeanCrypto/README.md#shake-streams)
+for the scalar stream proof and its trusted loop summaries. Existing signature
+proofs remain scoped to the default implementation.
 
 Publish `lean-shake` before publishing native consumers with this dependency.
 

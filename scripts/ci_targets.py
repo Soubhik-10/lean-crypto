@@ -36,6 +36,7 @@ FORMAL_ONLY = {
     "scripts/dsa_slh_wrapper.py",
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
+    "scripts/check_shake.py",
 }
 SCRIPTS = {
     "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},

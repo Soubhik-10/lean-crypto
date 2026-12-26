@@ -27,14 +27,56 @@ tail, including the shared `0x9f` byte when only one byte remains. The
 reader proof covers arbitrary offsets, empty reads and concatenation
 across any number of blocks.
 
-The model checks the padding sizes for ML-DSA matrix inputs and SLH-DSA
-short nodes, successive full-rate sampling blocks, and the 20 + 32 byte
-160-v1 seed expansion. It assumes a permutation on the serialized state.
-The lane theorem requires componentwise permutation, the property proved
-for the [Keccak word model](../Batching/Keccak.lean). Linking the two state
-representations, Rust source and CPU selection still requires the shared
-backend. These proofs cover neither rejection sampling nor signature
-algorithms. They make no timing claim.
+The [shared backend audit](../SharedShake/Audit.lean) runs with the
+scheduled and manual [library job](../../.github/workflows/formal.yml).
+Run `python3 scripts/check_shake.py` on x86-64 with Python 3.11+, the pinned
+Lean toolchain and Rust 1.97.1. Each run builds fresh release MIR for
+[`lean-shake`](../../crates/shake/src/lib.rs), checks the initial state,
+both clones and the full finalizer basic blocks, and generates Lean
+definitions for the four rate aliases, suffix, final bit, permutation
+tables, lane mapping and cursor increments. The audit records the MIR,
+bindings, versions, input hashes and rejected mutations under
+`formal/.cache/library-evidence/shake-*/`.
+
+[Contracts](../SharedShake/Contracts.lean) proves that the word XORs and
+little-endian serialization agree with the byte model. The reader keeps
+the finalizer's pending permutation across zero-length reads. After any
+two reads it returns the requested slices and names the next byte, even
+at a rate boundary. Instantiating the permutation with the pinned EthLib
+Keccak-f[1600] model uses the [independent-lane proof](../Batching/Keccak.lean).
+The fused model requires componentwise operations in the original lane order.
+
+The runner matches the optimized update, read and permutation loops against
+reviewed hashes of their complete basic blocks. It trusts their bytewise
+loop summaries, the scalar implementation of Keccak-f, the narrow Python
+MIR translation, compiler, dependencies and hardware. The kernel checks
+the translated parameters and contracts. The axiom audit permits only
+`propext`, `Classical.choice` and `Quot.sound`. Changing the rate or suffix
+in MIR must fail in Lean. Changing lane order or the reader offset must
+fail the loop check. The audit also rejects a missing theorem or an
+injected assumption.
+
+The runner also builds the three consumers with `shared-shake` enabled
+and checks the local Cargo dependencies. It accepts only the reviewed
+MIR methods and basic blocks, leaving matrix argument order to Lean.
+Swapping the row and column in MIR must fail `matrix_order`.
+
+| Scalar calls | Checked stream contracts |
+| --- | --- |
+| [ML-DSA](../../crates/ml-dsa/src/native/polynomial.rs) `uniform`, `seeded_xof`, `sample_eta` | After any number of refills on one reader, the next 168 or 136 bytes match SHAKE128 on rho, column, row or SHAKE256 on the seed and little-endian nonce, respectively. |
+| [SLH-DSA](../../crates/slh-dsa/src/algorithm/hash.rs) `Hashes::new`, `node`, `parent` | A copy of the seeded state absorbs the 32-byte address followed by the value or both children in order. The first N bytes match one-shot SHAKE256. |
+| [160-v1](../../crates/sphincs/src/signing.rs) `expand_key` and [HashContext](../../crates/sphincs/src/hash.rs) | The tag, kept height and domain form the exact 42-byte prefix before the 32-byte seed. Two reads on the same reader produce the first 20 bytes and the next 32 bytes. |
+
+The x86-64 SSE2 matrix and short-node kernels bypass the shared scalar
+backend. A separate release build with `cfg(test)` exposes `Poly::uniform`
+for this check. Its proof says nothing about dispatch to that method.
+The trusted translation summarizes the selected calls, slice operations,
+inlined reader updates and loop control. It assumes the checked target's
+little-endian representation and the digest traits' `chain` and
+`finalize_xof_into` semantics. SIMD implementations, rejection decisions,
+signing and verification remain separate obligations.
+[Execution tests](../../crates/shake/tests/shake.rs) and
+[timings](../../crates/shake/benchmarks/README.md) provide separate evidence.
 
 ## Adapter claims
 

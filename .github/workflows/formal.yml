@@ -48,6 +48,10 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: false
+      - name: Check scalar SHAKE release MIR and stream contracts
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          python3 scripts/check_shake.py
       - name: Check the shared library and typed adapters
         run: python3 -I scripts/check_lean_library.py
       - name: Check native SHA-384 and SHA-512 against the Lean reference

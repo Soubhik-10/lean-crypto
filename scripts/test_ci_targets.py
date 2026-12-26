@@ -143,7 +143,8 @@ class SelectionTests(unittest.TestCase):
                  "scripts/check_sphincs_source.py",
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
                  ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
-                 "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/contracts.txt")
+                 "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/contracts.txt",
+                 "scripts/check_shake.py")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
         self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})

@@ -1,0 +1,22 @@
+import LeanCrypto.Audit
+
+open Lean
+
+private def audit : CoreM Unit := do
+  let required : List Name := [
+    `SharedShake.parameters, `SharedShake.padding_masks, `SharedShake.permutation_tables, `SharedShake.lane_order,
+    `SharedShake.loadLE_byte, `SharedShake.xor_byte, `SharedShake.xor_word, `SharedShake.pack_roundtrip,
+    `SharedShake.packed_squeeze, `SharedShake.finalize_eq, `SharedShake.ready_pending,
+    `SharedShake.absorb_eq, `SharedShake.absorb_parts, `SharedShake.read_eq, `SharedShake.stream,
+    `SharedShake.refill_eq, `SharedShake.matrix_order, `SharedShake.ml_refills,
+    `SharedShake.slh_node, `SharedShake.slh_parent, `SharedShake.v160_prefix, `SharedShake.v160_secrets,
+    `LeanCrypto.Shake.cursor, `LeanCrypto.Shake.finish_eq, `LeanCrypto.Shake.read_append,
+    `Batching.KeccakModel.project_permute]
+  let count ← LeanCrypto.audit [`SharedShake, `LeanCrypto.Shake, `Batching.KeccakModel] required
+  IO.println s!"audited {count} scalar SHAKE and permutation declarations"
+
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  let modules := #[`SharedShake.Contracts, `LeanCrypto.Audit]
+  let env ← importModules (modules.map fun name => { module := name }) {}
+  audit.toIO' { fileName := "SharedShake/Audit.lean", fileMap := default } { env }
