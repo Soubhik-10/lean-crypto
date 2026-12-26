@@ -169,7 +169,7 @@ def algorithm(src):
                        signature:&mut [u8],top_nodes:Option<&[u8]>,)""",
             "fn verify(&self,pk:&[u8],msg:&[u8],ctx:&[u8],signature:&[u8])")
     bodies = {name: code for name, _, code in functions(main)}
-    require(bodies["indices"], """
+    if tokens(bodies["indices"]) != tokens("""
         let tree_bits=(self.layers-1)*self.xmss_height;
         let md_bytes=(self.fors_trees*self.fors_height).div_ceil(8);
         let tree_bytes=tree_bits.div_ceil(8);
@@ -185,8 +185,10 @@ def algorithm(src):
                 (v<<1)|usize::from(md[bit/8]>>(7-bit%8)&1)
             });
         }
-        Indices { fors,tree:index(tree,tree_bits),leaf:index(leaf,self.xmss_height) as usize, }""")
-    require(bodies["ascend"], "self.leaf=self.tree as usize & ((1<<height)-1); self.tree>>=height;")
+        Indices { fors,tree:index(tree,tree_bits),leaf:index(leaf,self.xmss_height) as usize, }"""):
+        raise ValueError("Unexpected SLH index split")
+    if tokens(bodies["ascend"]) != tokens("self.leaf=self.tree as usize & ((1<<height)-1); self.tree>>=height;"):
+        raise ValueError("Unexpected SLH index transition")
     require(bodies["public_root"], """
         let hashes=Hashes::new(pk_seed);
         let addr=Address::new(self.layers-1,0);
@@ -292,7 +294,7 @@ def algorithm(src):
         }
         true"""):
         raise ValueError("Unexpected SLH signing flow")
-    require(bodies["verify"], """
+    if tokens(bodies["verify"]) != tokens("""
         if ctx.len()>255 || pk.len()!=2*N || signature.len()!=self.signature_len() { return false; }
         let (r,rest)=signature.split_at(N);
         let (fors,hypertree)=rest.split_at(self.fors_bytes());
@@ -302,10 +304,19 @@ def algorithm(src):
         let tree=addr.domain(FORS_TREE,path.leaf);
         let mut roots=hashes.start(addr.domain(FORS_ROOTS,path.leaf));
         let stride=(1+self.fors_height)*N;
-        let indices=&path.fors[..self.fors_trees];""",
-        """let batch=hashes.fors_roots(tree,group,parts,self.fors_height);
-        roots.update(batch.as_flattened()); } (tail,paths.remainder())""",
-        """for (&target,part) in indices.iter().zip(fors.chunks_exact(stride)) {
+        let indices=&path.fors[..self.fors_trees];
+        #[cfg(all(target_arch="x86_64",target_feature="sse2"))]
+        let (indices,fors)={
+            use lean_keccak_lanes::WIDTH;
+            let (groups,tail)=indices.as_chunks::<WIDTH>();
+            let mut paths=fors.chunks_exact(WIDTH*stride);
+            for (group,parts) in groups.iter().zip(&mut paths) {
+                let batch=hashes.fors_roots(tree,group,parts,self.fors_height);
+                roots.update(batch.as_flattened());
+            }
+            (tail,paths.remainder())
+        };
+        for (&target,part) in indices.iter().zip(fors.chunks_exact(stride)) {
             let (selected,auth)=part.split_at(N);
             let leaf=hashes.node(tree.position(0,target),selected);
             roots.update(&hashes.climb(tree,target,leaf,auth));
@@ -317,7 +328,8 @@ def algorithm(src):
             let leaf=hashes.wots_recover(addr,path.leaf,&node,sig);
             node=hashes.climb(addr.domain(TREE,0),path.leaf,leaf,auth);
             path.ascend(self.xmss_height);
-        } node==pk[N..]""")
+        } node==pk[N..]"""):
+        raise ValueError("Unexpected SLH verifier body")
 
     require(src["hash"], """let mut bytes=[0;32];
         bytes[..4].copy_from_slice(&(layer as u32).to_be_bytes());
@@ -340,35 +352,62 @@ def algorithm(src):
             auth[level*N..][..N].copy_from_slice(sibling);
         }
         level+=1; node=self.parent(tree.position(level,index),left,&node);""",
-        """for (level,sibling) in auth.chunks_exact(N).enumerate() {
+        """fn climb(&self,tree:Address,mut index:usize,mut node:[u8;N],auth:&[u8],)->[u8;N] {
+        for (level,sibling) in auth.chunks_exact(N).enumerate() {
             let (left,right)=if index&1==0 {(node.as_slice(),sibling)} else {(sibling,node.as_slice())};
             index>>=1; node=self.parent(tree.position(level+1,index),left,right);
-        } node""")
-    require(src["fors"], "paths[lane*(height+1)+level]",
-            "self.short_nodes(indices.map(|i| tree.position(0,i)),&mut nodes);",
-            "if indices[lane]>>(level-1)&1!=0 {core::mem::swap(&mut nodes[lane],&mut right[lane]);}",
-            "indices.map(|i| tree.position(level,i>>level)),&mut nodes,Some(&right)",
+        } node }""")
+    require(src["fors"], """
+        let paths=paths.as_chunks::<N>().0;
+        let read=|lane:usize,level:usize| paths[lane*(height+1)+level];
+        let mut nodes=array::from_fn(|lane| read(lane,0));
+        self.short_nodes(indices.map(|i| tree.position(0,i)),&mut nodes);
+        for level in 1..=height {
+            let mut right=array::from_fn(|lane| read(lane,level));
+            for lane in 0..WIDTH {
+                if indices[lane]>>(level-1)&1!=0 {core::mem::swap(&mut nodes[lane],&mut right[lane]);}
+            }
+            self.short_hashes(indices.map(|i| tree.position(level,i>>level)),&mut nodes,Some(&right),);
+        }
+        nodes }""",
             "self.prf.position(0,first+lane)", "self.tree.position(0,first+lane)")
     require(src["wots"], """let (hi,lo)=(byte>>4,byte&15);
         out[2*i]=hi; out[2*i+1]=lo; checksum+=u16::from(30-hi-lo); }
         let end=2*msg.len(); out[end]=(checksum>>8) as u8;
         out[end+1]=(checksum>>4) as u8 & 15; out[end+2]=checksum as u8 & 15;""",
-        "self.start(addr.position(chain,step.into()))",
+        """for step in steps { let mut hash=self.start(addr.position(chain,step.into()));
+            hash.update(value); hash.finalize_xof_into(value); }""",
         """let prf=addr.domain(WOTS_PRF,key); let hash=addr.domain(WOTS_HASH,key);
         let mut ends=self.start(addr.domain(WOTS_PK,key)); let chains=2*N+3;""",
         "prf.position(start+i,0)", "hash.position(start+i,step)", "ends.update(value);",
         "self.node(prf.position(i,0),sk_seed)",
         "self.walk(hash,i,0..start,&mut value); sig[i*N..][..N].copy_from_slice(&value);",
         "self.walk(hash,i,start..15,&mut value); ends.update(&value);",
-        "let hash=addr.domain(WOTS_HASH,key); let mut ends=self.start(addr.domain(WOTS_PK,key));",
-        "hash.position(start+j,steps[j].into())", "ends.update(nodes.as_flattened());",
-        "self.walk(hash,i,lengths[i]..15,&mut value); ends.update(&value);")
+        """let chains=signature.as_chunks::<N>().0; let lengths=digits(msg);
+        let hash=addr.domain(WOTS_HASH,key); let mut ends=self.start(addr.domain(WOTS_PK,key));""",
+        "let tail=0;", "const WINDOW:usize=16; let windows=chains.as_chunks::<WINDOW>().0;",
+        "let start=window*WINDOW; let mut steps=lengths.as_chunks::<WINDOW>().0[window];",
+        "active.map(|j| hash.position(start+j,steps[j].into()))", "nodes[j]=value; steps[j]+=1;",
+        """for &j in &active[..count] {self.walk(hash,start+j,steps[j]..15,&mut nodes[j]);}
+        ends.update(nodes.as_flattened()); } windows.len()*WINDOW };
+        for (i,mut value) in chains.iter().copied().enumerate().skip(tail) {
+            self.walk(hash,i,lengths[i]..15,&mut value); ends.update(&value);
+        } finish(ends) }""")
 
 
 def translate(src, mir):
     wrapper(src["lib"])
     algorithm(src)
     params = dispatch(src["params"], mir)
+    # The verifier runs on arbitrary slices. Check the two early guards
+    # and the full-width comparison in release MIR as well as the source.
+    verify = blocks(body(mir, r"fn algorithm::<impl at [^>]+>::verify\("))
+    limits = re.match(r"bb0: \{\n_7 = PtrMetadata\(copy _4\);\n_6 = Gt\(move _7, const (\d+)_usize\);\n"
+                      r"switchInt\(move _6\) -> \[0: bb2, otherwise: bb1\];\n\}\nbb1: \{\ngoto -> bb6;\n\}\n"
+                      r"bb2: \{\n_9 = PtrMetadata\(copy _2\);\n_10 = Mul\(const (\d+)_usize, const N\);\n"
+                      r"_8 = Ne\(copy _9, move _10\);\nswitchInt\(move _8\) -> \[0: bb4, otherwise: bb3\];", verify)
+    if not limits or "bb6: {\n_0 = const false;" not in verify or "_0 = raw_eq::<[u8; N]>" not in verify:
+        raise ValueError("Unexpected SLH verifier MIR")
     random = blocks(body(mir, r"fn <impl at [^>]+>::randomized_into\("))
     guard = re.match(r"bb0: \{\n_8 = PtrMetadata\(copy _3\);\n_7 = Gt\(move _8, const (\d+)_usize\);\n"
                      r"switchInt\(move _7\) -> \[0: bb2, otherwise: bb1\];", random)
@@ -402,6 +441,24 @@ def fields (p : SlhParams) (digest : Bytes) :=
   (digest.take md, rest.take t, rest.drop t)
 
 {params}
+
+def verifierGuard (p : SlhParams) (pk ctx sig : Bytes) : Bool :=
+  !({limits[1]} < ctx.length || pk.length != {limits[2]} * p.n || sig.length != RustSlh.signatureLen p)
+
+def layerSplit (n : Nat) (row : Bytes) :=
+  let offset := (2*n+3)*n
+  (row.take offset, row.drop offset)
+
+def ascend (width height tree : Nat) :=
+  (tree >>> height, tree % 2^width &&& (2^height-1))
+
+def climb {{α : Type}} (parent : Nat → Nat → α × α → α) : Nat → Nat → α → List α → α
+  | _, _, node, [] => node
+  | level, i, node, sibling :: path =>
+    let pair := if i &&& 1 = 0 then (node,sibling) else (sibling,node)
+    climb parent (level+1) (i >>> 1) (parent (level+1) (i >>> 1) pair) path
+
+def compareRoot {{n : Nat}} (node : Field n) (pk : Bytes) := node.toList == pk.drop n
 
 def cacheLen (p : SlhParams) : Nat := (2 * 2^p.xmssHeight - 2) * p.n
 
@@ -516,6 +573,8 @@ def bindings(crate, mir):
         ("lib", "computed.as_slice() != root", "computed.as_slice() == root"),
         ("hash", "bytes[8..16]", "bytes[4..12]"),
         ("tree", "level + 1, index), left, right", "level + 1, index), right, left"),
+        ("algorithm", "part.split_at(Self::WOTS_BYTES)", "part.split_at(Self::WOTS_BYTES + N)"),
+        ("algorithm", "node == pk[N..]", "node[..N - 1] == pk[N..2 * N - 1]"),
         ("algorithm", "tree.position(level, i), left, right", "tree.position(level, i), right, left"),
         ("algorithm", "nodes[(index ^ 1) * N..]", "nodes[index * N..]"),
     ):
@@ -527,7 +586,9 @@ def bindings(crate, mir):
                 wrapper(changed["lib"])
             else:
                 algorithm(changed)
-        except ValueError:
+        except ValueError as error:
+            if before.startswith(("part.split_at", "node ==")) and str(error) != "Unexpected SLH verifier body":
+                raise
             continue
         raise ValueError(f"SLH negative control was accepted: {after}")
     return result

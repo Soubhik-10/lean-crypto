@@ -19,7 +19,7 @@ and [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
 
 ## SHAKE SLH-DSA
 
-The scheduled DSA job imports each variant's `source`, `prepared` and `buffers`
+The scheduled DSA job imports each variant's `source`, `verifier`, `prepared` and `buffers`
 theorems alongside `parameters` and `core`. Each row uses its own dispatch,
 key sizes, signature layout and digest split. All widths are bytes except
 the tree index.
@@ -36,11 +36,13 @@ It checks the expanded release MIR calls and promoted parameter tables,
 extracts the RNG context guard, widths and address domains and emits
 `RustSlhApi`. It matches the complete native signing and top-tree builder
 bodies and the slice sizes before emitting the row and byte operations.
-Nine controls bypass the hashes. They check that the matcher rejects
+Eleven controls bypass the hashes. They check that the matcher rejects
 an inverted root check, premature signature and cache writes, an early
 RNG draw, swapped message and context, a shifted address field, reversed
 children in each tree builder and reading the current node instead of
-its sibling.
+its sibling. The verifier controls shift the XMSS path start by one
+node and shorten the final comparison by one byte. Both must fail the
+whole-body check independently of source hashes.
 
 * [SlhWrapper](../SlhWrapper.lean) relates those normal-return operations
   to the family model. It covers the three key-generation draws, byte
@@ -55,6 +57,13 @@ its sibling.
   hashes and discharges the family model's backend correctness premise.
   Verification uses public data only. The 256f theorem `all_tree_bits`
   proves equality to the full big-endian tree word.
+* [SlhVerify](SlhVerify.lean) proves both directions of acceptance for
+  arbitrary public key, context, message and signature bytes. The checker
+  matches the complete verifier, digest split and index transition. It reads
+  the context and key-length guards from release MIR and checks the
+  full-width comparison. The proof relates the guarded result to a successful
+  public key import and `verifyWithContext`, with no signing premise.
+  See [the verifier assumptions](SLH-DSA.md) for the hash and SIMD boundaries.
 * [SlhCache](SlhCache.lean) proves the stored rows omit only the root.
   Their parent hashes reproduce the one-pass tree root. For every leaf
   the sibling slices at `(index ^ 1) * N` and row skips of `count * N`
