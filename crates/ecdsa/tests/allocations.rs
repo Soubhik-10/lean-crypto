@@ -4,20 +4,30 @@
 
 use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
 use sha2::Digest;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+};
 
 struct CountingAllocator;
 
-static COUNTING: AtomicBool = AtomicBool::new(false);
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+// The operations are synchronous. Exclude allocations on test harness threads.
+thread_local! {
+    static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn record_allocation() {
+    let _ = ALLOCATIONS.try_with(|count| {
+        if let Some(n) = count.get() {
+            count.set(Some(n + 1));
+        }
+    });
+}
 
 // SAFETY: Each operation forwards its arguments unchanged to System.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if COUNTING.load(Ordering::Relaxed) {
-            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        record_allocation();
         // SAFETY: The allocator contract is forwarded to System.
         unsafe { System.alloc(layout) }
     }
@@ -28,9 +38,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if COUNTING.load(Ordering::Relaxed) {
-            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        record_allocation();
         // SAFETY: The allocator contract is forwarded to System.
         unsafe { System.realloc(pointer, layout, size) }
     }
@@ -65,12 +73,10 @@ fn signature_operations_allocate_nothing() {
         }};
     }
 
-    COUNTING.store(true, Ordering::SeqCst);
+    ALLOCATIONS.set(Some(0));
     #[cfg(feature = "p384")]
     check_curve!(p384, sha2::Sha384);
     #[cfg(feature = "p521")]
     check_curve!(p521, sha2::Sha512);
-    COUNTING.store(false, Ordering::SeqCst);
-
-    assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
+    assert_eq!(ALLOCATIONS.take(), Some(0));
 }
