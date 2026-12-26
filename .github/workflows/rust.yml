@@ -122,7 +122,12 @@ jobs:
           FEATURES: ${{ needs.changes.outputs.adapter_features }}
         run: |
           read -r -a packages <<< "$PACKAGES"
-          cargo test "${packages[@]}" --release --locked --all-features
+          test_args=()
+          if [[ " $PACKAGES " == *" -p lean-keccak "* ]]; then
+            cargo bench --locked -p lean-keccak --bench short_inputs --no-run
+            test_args=(-- --show-output)
+          fi
+          cargo test "${packages[@]}" --release --locked --all-features "${test_args[@]}"
           cargo test "${packages[@]}" --release --locked --no-default-features --features "$FEATURES"
           if [[ "$PACKAGES" != "$ALL_PACKAGES" ]]; then
             cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings

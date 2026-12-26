@@ -214,6 +214,9 @@ def select(paths, before, after, force=False):
         owner = next((name for prefix, name in owners.items() if path.startswith(prefix)), None)
         if owner:
             dirty.add(owner)
+            # Keccak imports the SIMD kernel and benchmark baseline by path.
+            if path in {"crates/sphincs/src/hash/avx512.rs", "crates/sphincs/src/hash/batch.rs"}:
+                dirty.add("lean-keccak")
             if not path.endswith(".md"):
                 tested.add(owner)
             relative = path[len(next(prefix for prefix in owners if path.startswith(prefix))):]

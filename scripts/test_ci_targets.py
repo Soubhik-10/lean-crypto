@@ -113,6 +113,19 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue({"security", "aggregate_fuzz", "benchmark_checks", "benchmarks"} <= plan.gates)
         self.assertNotIn("lean-ml-dsa", plan.packages)
 
+    def test_shared_keccak_sources_keep_signer_checks_and_add_keccak(self):
+        other = "crates/sphincs/src/hash/other.rs"
+        signer = self.plan(other)
+        self.assertNotIn("lean-keccak", signer.packages)
+        for name in ("avx512.rs", "batch.rs"):
+            shared = "crates/sphincs/src/hash/" + name
+            for paths in ((shared,), (shared, other), (other, shared)):
+                with self.subTest(paths=paths):
+                    plan = self.plan(*paths)
+                    self.assertEqual(plan.packages, signer.packages | {"lean-keccak"})
+                    self.assertEqual(plan.gates, signer.gates)
+                    self.assertIn("-p lean-keccak", plan.outputs(snapshot())["adapter_packages"])
+
     def test_sphincs_vectors_keep_security_checks_without_benchmarks(self):
         plan = self.plan("crates/sphincs/tests/vectors/known_answer.hex")
         self.assertIn("security", plan.gates)
