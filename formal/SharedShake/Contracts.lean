@@ -269,21 +269,33 @@ def afterRefills (r : Absorber) (size : Nat) : Nat → Absorber
   | 0 => r
   | k+1 => (read m π (afterRefills r size k) size).2
 
-theorem refill_eq (input suffix : Bytes) (size k : Nat) :
-    let r := start m π input [suffix]
-    (read m π (afterRefills m π r size k) size).1 =
-      (Xof.read (output m π) ⟨input ++ suffix, size * k⟩ size).1 := by
-  let state := finish m π (update m π initial (input ++ suffix))
-  have pos : AtOffset m π state (size * k)
-      (afterRefills m π (start m π input [suffix]) size k) := by
+/-- At iteration k, including rejected trials, the reader is exactly past
+    the initial prefix and k complete reads. -/
+theorem read_offset (pre seed : Bytes) (skip size k : Nat) :
+    let r := start m π pre [seed]
+    let after := (read m π r skip).2
+    (read m π (afterRefills m π after size k) size).1 =
+      (Xof.read (output m π) ⟨pre ++ seed, skip + size*k⟩ size).1 := by
+  let r := start m π pre [seed]
+  let after := (read m π r skip).2
+  let state := finish m π (update m π initial (pre ++ seed))
+  have pos : AtOffset m π state (skip + size*k)
+      (afterRefills m π after size k) := by
     induction k with
-    | zero => simpa [state, afterRefills, read] using (stream m π input [suffix] 0 0).2.2
+    | zero => simpa [state, afterRefills, after, r, read] using
+        (stream m π pre [seed] skip 0).2.2
     | succ k ih =>
-      rw [Nat.mul_succ, afterRefills]
+      rw [Nat.mul_succ, ← Nat.add_assoc, afterRefills]
       exact (read_eq m π _ _ _ ih size).2
   dsimp only
   rw [read_bytes]
   exact (read_eq m π _ _ _ pos size).1
+
+theorem refill_eq (input suffix : Bytes) (size k : Nat) :
+    let r := start m π input [suffix]
+    (read m π (afterRefills m π r size k) size).1 =
+      (Xof.read (output m π) ⟨input ++ suffix, size * k⟩ size).1 := by
+  simpa only [read, Nat.zero_add] using read_offset m π input suffix 0 size k
 
 theorem matrix_order (row col : UInt8) : Rust.matrixSuffix row col = [col, row] := by rfl
 
@@ -342,3 +354,155 @@ theorem v160_secrets (seed : Vector UInt8 32) :
   exact ⟨by simp, by simpa [Xof.finalize, Xof.read] using seed_expansion π (keyPrefix ++ seed.toList)⟩
 
 end SharedShake
+
+namespace SharedShake.Consumers
+open LeanCrypto LeanCrypto.Shake
+variable (π : State → State)
+
+/-- A fresh output buffer, filled by the reader after the listed updates. -/
+def digest (first : Bytes) (parts : List Bytes) (n : Nat) :=
+  (read .shake256 π (start .shake256 π first parts) n).1
+
+theorem digest_eq (first : Bytes) (parts : List Bytes) (n : Nat) :
+    digest π first parts n = output .shake256 π (first ++ parts.flatten) n :=
+  (stream .shake256 π first parts n 0).1
+
+/-- K, L, mask bytes, packed bytes per row and challenge bytes. -/
+def sizes (large : Bool) :=
+  let (k,l,p,g,c) := Rust.mlProfile large
+  (k,l,32 * (p+1),256 * (((8380417-1)/(2*g)-1).log2 + 1) / 8,c)
+
+theorem profiles :
+    sizes false = (4,4,576,192,32) ∧ sizes true = (6,5,640,128,48) := by decide
+
+theorem ml_seed (large : Bool) (seed : Vector UInt8 32) (pk : Bytes) :
+    let (k,l,_,_,_) := sizes large
+    let full := digest π seed.toList [[k.toUInt8, l.toUInt8]] 128
+    let rho := full.take 32
+    let rest := full.drop 32
+    let expanded := output .shake256 π (seed.toList ++ [k.toUInt8, l.toUInt8]) 128
+    rho = expanded.take 32 ∧ rest.take 64 = (expanded.drop 32).take 64 ∧
+    rest.drop 64 = expanded.drop 96 ∧ digest π pk [] 64 = output .shake256 π pk 64 := by
+  simp [digest_eq]
+
+theorem ml_message (tr : Vector UInt8 64) (ctx msg : Bytes) (h : ctx.length < 256)
+    (key random : Vector UInt8 32) :
+    let mu := digest π [] (Rust.muArgs tr.toList ctx msg) 64
+    let expected := output .shake256 π (tr.toList ++ [0,ctx.length.toUInt8] ++ ctx ++ msg) 64
+    ctx.length.toUInt8.toNat = ctx.length ∧ mu = expected ∧
+      digest π [] (Rust.maskArgs key.toList random.toList mu) 64 =
+        output .shake256 π (key.toList ++ random.toList ++ expected) 64 := by
+  simp [digest_eq, Rust.muArgs, Rust.maskArgs, Nat.mod_eq_of_lt h]
+
+theorem ml_mask (large : Bool) (seed : Vector UInt8 64) (nonce : UInt16) :
+    let width := (sizes large).2.2.1
+    digest π seed.toList [Rust.etaSuffix nonce] width = output .shake256 π
+      (seed.toList ++ [nonce.toUInt8, (nonce >>> 8).toUInt8]) (if large then 640 else 576) := by
+  cases large <;> simp [digest_eq, profiles.1, profiles.2, Rust.etaSuffix]
+
+/-- Both the candidate and the reconstructed rows enter the challenge
+    hash in increasing order. The packed rows are inputs to this theorem. -/
+theorem ml_rows (large : Bool) (mu : Vector UInt8 64)
+    (rows : Vector (Vector UInt8 (sizes large).2.2.2.1) (sizes large).1) :
+    let data := rows.toList.map Vector.toList
+    digest π mu.toList data (sizes large).2.2.2.2 =
+      output .shake256 π (mu.toList ++ data.flatten) (if large then 48 else 32) := by
+  dsimp only
+  rw [digest_eq]
+  cases large <;> rfl
+
+theorem ml_challenge (seed : Bytes) (k : Nat) :
+    let r := start .shake256 π [] [seed]
+    let signs := read .shake256 π r 8
+    signs.1 = output .shake256 π seed 8 ∧
+      (read .shake256 π (afterRefills .shake256 π signs.2 1 k) 1).1 =
+        (Xof.read (output .shake256 π) ⟨seed, 8+k⟩ 1).1 := by
+  exact ⟨by simpa using (stream .shake256 π [] [seed] 8 0).1,
+    by simpa using read_offset .shake256 π [] seed 8 1 k⟩
+
+def slhSizes := Rust.slhProfiles.map fun (n,d,h,t,b) =>
+  (n, (t*b+7)/8 + ((d-1)*h+7)/8 + (h+7)/8)
+
+theorem slh_profiles : slhSizes = [(16,30),(32,47),(32,49)] ∧
+    Rust.slhDomains = (1,4) := by decide
+
+def pureMessage (first second msg ctx : Bytes) (n : Nat) :=
+  digest π first [second, [0, ctx.length.toUInt8], ctx, msg] n
+
+theorem slh_message {n : Nat} (prf random : Vector UInt8 n) (pk : Vector UInt8 (2*n))
+    (msg ctx : Bytes) (h : ctx.length ≤ 255) (size : Nat) :
+    let framed := [0, ctx.length.toUInt8] ++ ctx ++ msg
+    let r := pureMessage π prf.toList random.toList msg ctx n
+    ctx.length.toUInt8.toNat = ctx.length ∧
+    r = output .shake256 π (prf.toList ++ random.toList ++ framed) n ∧
+    pureMessage π r pk.toList msg ctx size =
+      output .shake256 π (r ++ pk.toList ++ framed) size := by
+  simp [pureMessage, digest_eq, Nat.mod_eq_of_lt (show ctx.length < 256 by omega)]
+
+def be32 (v : UInt32) : Bytes :=
+  [(v >>> 24).toUInt8, (v >>> 16).toUInt8, (v >>> 8).toUInt8, v.toUInt8]
+
+/-- Groups are the completed WOTS+ chains or FORS roots in lane order.
+    The public seed is cloned before the domain and key pair are added. -/
+def compress {n : Nat} (seed : Vector UInt8 n) (tree : Vector UInt8 16)
+    (kind key : UInt32) (groups : List (List Bytes)) (tail : List Bytes) :=
+  let address := tree.toList ++ be32 kind ++ be32 key ++ List.replicate 8 0
+  digest π seed.toList (address :: (groups.map List.flatten ++ tail)) n
+
+theorem slh_compress {n : Nat} (seed : Vector UInt8 n) (tree : Vector UInt8 16)
+    (key : UInt32) (groups : List (List Bytes)) (tail : List Bytes) :
+    let expected := fun kind => output .shake256 π
+      (seed.toList ++ tree.toList ++ be32 kind ++ be32 key ++ List.replicate 8 0 ++
+       (groups.flatten ++ tail).flatten) n
+    compress π seed tree Rust.slhDomains.1 key groups tail = expected 1 ∧
+    compress π seed tree Rust.slhDomains.2 key groups tail = expected 4 := by
+  have order : (groups.map List.flatten).flatten = groups.flatten.flatten := by
+    induction groups <;> simp_all
+  simp [compress, digest_eq, order, slh_profiles.2]
+
+def address (base : Vector UInt8 29) (tag : UInt8) (key pos : UInt32) :=
+  base.toList ++ [tag] ++ be32 key ++ be32 0 ++ be32 pos
+
+theorem secret_params :
+    Rust.secretDomains = (5,6) ∧ Rust.secretShape = (10,20) ∧
+    ∀ i : Fin 17, (i.val.toUInt32 <<< 10) = (i.val*1024).toUInt32 := by decide
+
+def takeSecret (addr : Bytes) (seed : Vector UInt8 32) (k : Nat) :=
+  let r := start Rust.secretMode π addr [seed.toList]
+  let n := Rust.secretShape.2
+  (read Rust.secretMode π (afterRefills Rust.secretMode π r n k) n).1
+
+theorem wots_take (base : Vector UInt8 29) (key : UInt32) (seed : Vector UInt8 32) (k : Nat) :
+    let addr := address base Rust.secretDomains.1 key 0
+    addr.length = 42 ∧ takeSecret π addr seed k = (Xof.read (output .shake256 π)
+      ⟨address base 5 key 0 ++ seed.toList, 20*k⟩ 20).1 := by
+  constructor
+  · simp [address, be32]
+  · simp only [takeSecret, secret_params.1, secret_params.2.1, Rust.secretMode]
+    exact refill_eq .shake256 π _ _ _ _
+
+/-- Each lane owns its reader. Taking a leaf in one tree advances only
+    its corresponding cursor, even if the read crosses a rate boundary. -/
+def leafRead {w : Nat} (rs : Fin w → Absorber) (j : Fin w) :=
+  let next := read Rust.secretMode π (rs j) Rust.secretShape.2
+  (next.1, fun i => if i = j then next.2 else rs i)
+
+theorem fors_take {w : Nat} (base : Vector UInt8 29) (key : UInt32)
+    (seed : Vector UInt8 32) (trees : Fin w → Fin 17) (counts : Fin w → Nat) (j : Fin w) :
+    let pre := fun i => address base Rust.secretDomains.2 key
+      ((trees i).val.toUInt32 <<< Rust.secretShape.1.toUInt32)
+    let reader := fun i => afterRefills Rust.secretMode π
+      (start Rust.secretMode π (pre i) [seed.toList]) Rust.secretShape.2 (counts i)
+    let result := leafRead π reader j
+    result.1 = (Xof.read (output .shake256 π)
+      ⟨address base 6 key ((trees j).val*1024).toUInt32 ++ seed.toList, 20*counts j⟩ 20).1 ∧
+    result.2 j = afterRefills Rust.secretMode π (start Rust.secretMode π (pre j) [seed.toList])
+      Rust.secretShape.2 (counts j + 1) ∧
+    ∀ i, i ≠ j → result.2 i = reader i := by
+  dsimp only [leafRead]
+  refine ⟨?_, by simp [afterRefills], fun i h => by simp [h]⟩
+  simp only [Rust.secretMode, secret_params.1, secret_params.2.1,
+    show (10 : Nat).toUInt32 = 10 by decide, secret_params.2.2]
+  exact refill_eq .shake256 π _ _ _ _
+
+end SharedShake.Consumers

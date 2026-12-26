@@ -204,15 +204,17 @@ def consumer_bindings(matrix, ml, slh, v160):
     # The root re-exports the v160 implementation. Require both inlined
     # reads on the same reader at its original module path.
     context = ("v160::hash", "crates/sphincs/src/v160/../hash.rs")
+    method(v160, "take(_1: &mut SecretReader) -> [u8; N]",
+           "ea20855298b150c40c4ef0d606bbf53eccb2110ce27e8714b328bc05e4a7b603", site=context)
     method(v160, "new(_1: &FixedBytes<40>) -> v160::hash::HashContext",
            "466389e9edb5208889ea048bbaf78fc467eed14b8917fe291a0a84572ad05d3f", site=context)
     domain = method(v160, "set_domain(_1: &mut v160::hash::HashContext, _2: u32, _3: u32) -> ()",
                     "ffcfdee27d3780d6da9a6f7ad09aef05d89f0b2f1d2e9ae3a1ac16521f7f15b2", site=context)
-    reader = method(v160, "secrets(_1: &v160::hash::HashContext, _2: &FixedBytes<32>) -> v160::hash::SecretReader",
-                    "4be68adac6c8b436bc9ba56878af41a8d245d977d334a2c7a243a827e35b6bb0", site=context)
-    key = method(v160, "v160::signing::expand_key(_1: &FixedBytes<32>) -> (FixedBytes<20>, FixedBytes<32>)",
+    reader = method(v160, "secrets(_1: &v160::hash::HashContext, _2: &FixedBytes<32>) -> SecretReader",
+                    "b6b31882a03b896b80cdd308e84589eba8b260b8dd3d563f149d9f56fb1a874b", site=context)
+    key = method(v160, "expand_key(_1: &FixedBytes<32>) -> (FixedBytes<20>, FixedBytes<32>)",
                  "c21857d9448bbae96cf779a34c811453b4f84c3f612df3d355460bd435a02111")
-    tag, = re.findall(r'^const v160::params::SEED_TAG: &\[u8; 11\] = const b"([a-zA-Z]{11})";$', v160, re.M)
+    tag, = re.findall(r'^const SEED_TAG: &\[u8; 11\] = const b"([a-zA-Z]{11})";$', v160, re.M)
     height, = re.findall(r"\(\*_6\) = const (\d+)_u8;", key)
     end, = re.findall(r"\(\*_23\)\[(\d+) of 20\]", key)
     kind, = re.findall(r"::set_domain\(move _10, const (\d+)_u32, const 0_u32\)", key)
@@ -238,6 +240,154 @@ def secretPrefix : Bytes :=
   let addr := ((pk ++ zeros).take {offset}) ++ [{kind}]
   (addr ++ zeros).take {size}
 def secretWidths : Nat × Nat := ({pk}, {prf})
+"""
+
+
+def call_sources():
+    files = {
+        "ml": "ml-dsa/src/native/algorithm.rs", "poly": "ml-dsa/src/native/polynomial.rs",
+        "params": "ml-dsa/src/native/mod.rs", "slh": "slh-dsa/src/algorithm.rs",
+        "hash": "slh-dsa/src/algorithm/hash.rs", "wots": "slh-dsa/src/algorithm/wots.rs",
+        "address": "sphincs/src/hash.rs", "vparams": "sphincs/src/v160/params.rs",
+        "chains": "sphincs/src/wots/core.rs", "fors": "sphincs/src/fors.rs", "tree": "sphincs/src/tree.rs",
+    }
+    return {k: " ".join(re.sub(r"//[^\n]*", "", (ROOT / "crates" / path).read_text(encoding="utf-8")).split())
+            for k, path in files.items()}
+
+
+def scalar_calls(src):
+    """Lower the reviewed scalar calls, including updates in generic Rust bodies."""
+    def require(file, fragment, count=1):
+        if src[file].count(" ".join(fragment.split())) != count:
+            raise ValueError(f"Unexpected SHAKE calls in {file}: {fragment.strip()}")
+
+    def capture(file, pattern):
+        result, = re.findall(pattern, src[file])
+        return result
+
+    require("ml", """let mut state = Shake256::default();
+        for part in inputs { state.update(part); } state.finalize_xof().read(output);""")
+    require("ml", """let mut expanded = Zeroizing::new([0u8; 128]);
+        xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
+        let (rho, rest) = expanded.split_at(32); let (rho_prime, k) = rest.split_at(64);""")
+    require("ml", "let mut tr = [0; 64]; xof(&mut tr, &[encoded]);")
+    require("ml", "xof(tr, &[&public.encoded]);")
+    require("ml", "let Ok(len) = u8::try_from(context.len()) else { return false; };")
+    require("ml", "let mu = message_hash(&self.tr, message, context, len);")
+    require("ml", """let len = u8::try_from(context.len()).map_err(|_| Error::new())?;
+        let mu = message_hash(&public.tr, message, context, len);
+        let mut mask_seed = Zeroizing::new([0; 64]);""")
+    # Bind the order of the variable-length fields and the hedging inputs
+    # in Lean so that a permutation with the same slice types still fails.
+    domain, first, second = capture("ml", r"let mut mu = \[0; 64\]; xof\(&mut mu, "
+        r"&\[tr, &\[(\d+), len\], (context|message), (context|message)\]\); mu")
+    mask = capture("ml", r"xof\(&mut mask_seed\[\.\.\], &\[(.*?)\]\);")
+    args = {"&self.secret.k": "key", "random": "random", "&mu": "mu"}
+    mask_parts = ", ".join(args[x] for x in mask.split(", "))
+    require("ml", "for nonce in (0..=usize::from(u16::MAX) + 1 - L).step_by(L) {")
+    require("ml", "Poly::sample_mask(&mask_seed, (nonce + i) as u16, params.gamma1)")
+    require("poly", """let bits = gamma1.ilog2() + 1; let mask = (1u32 << bits) - 1;
+        let mut packed = Zeroizing::new([0; 640]); let bytes = &mut packed[..32 * bits as usize];
+        seeded_xof(seed, nonce).read(bytes);""")
+    require("ml", "let mut digest = Shake256::default(); digest.update(&mu);", 2)
+    require("ml", "let packed = &mut packed[..N * w1_bits / 8];", 2)
+    require("ml", "for (i, row) in self.matrix.iter().enumerate() {")
+    require("ml", """pack(packed, w1_bits, |j| u32::from(high[j])); digest.update(packed);
+        start = end; } let mut expected = [0; 48]; let expected = &mut expected[..params.challenge_len];
+        digest.finalize_xof().read(expected);""")
+    require("ml", """for poly in w.iter() {
+        pack(packed, w1_bits, |i| decompose::<GAMMA2>(poly.0[i]).0 as u32); digest.update(packed); }
+        let mut trial_challenge = Zeroizing::new([0; 48]);
+        let trial_challenge = &mut trial_challenge[..params.challenge_len];
+        digest.finalize_xof().read(trial_challenge);""")
+    require("ml", "((Q - 1) / (2 * GAMMA2) - 1).ilog2() as usize + 1")
+    require("ml", "let mut c_ntt = Poly::challenge(challenge_bytes, params.tau);")
+    require("ml", "let mut c_ntt = Zeroizing::new(Poly::challenge(trial_challenge, params.tau));")
+    require("poly", """let mut xof = Shake256::default(); xof.update(seed);
+        let mut reader = xof.finalize_xof(); let mut signs = [0; 8];
+        reader.read(&mut signs); let mut signs = u64::from_le_bytes(signs);
+        let mut poly = Self::ZERO; let mut byte = [0]; for i in (N - tau)..N {
+        reader.read(&mut byte); while usize::from(byte[0]) > i { reader.read(&mut byte); }""")
+    profiles = []
+    for variant in ("44", "65"):
+        k, l, gamma = capture("params", rf"native_params!\(MlDsa{variant}, U\d+, U\d+, "
+                            rf"(\d+), (\d+), \d+, ([\d_]+), algorithm::ML{variant}\);")
+        power, size = capture("ml", rf"const ML{variant}: Params = Params \{{ [^}}]*?"
+                              r"gamma1: 1 << (\d+), omega: \d+, challenge_len: (\d+),")
+        profiles.append(f"({k}, {l}, {power}, {int(gamma)}, {size})")
+
+    require("hash", """let mut hash = Shake256::default(); hash.update(first); hash.update(second);
+        hash.update(&[0, ctx.len() as u8]); hash.update(ctx); hash.update(msg); hash.finalize_xof_into(out);""")
+    require("slh", "hash::message(prf, random, msg, ctx, r); let mut path = self.indices(r, pk, msg, ctx);")
+    require("slh", """let size = md_bytes + tree_bytes + self.xmss_height.div_ceil(8);
+        let mut digest = [0; 49]; hash::message(r, pk, msg, ctx, &mut digest[..size]);""")
+    require("hash", "self.0.clone().chain(addr.0)")
+    require("hash", "let mut out = [0; N]; hash.finalize_xof_into(&mut out); out")
+    require("hash", """self.0[16..20].copy_from_slice(&kind.to_be_bytes());
+        self.0[20..24].copy_from_slice(&(key_pair as u32).to_be_bytes()); self.0[24..].fill(0);""")
+    require("wots", "let mut ends = self.start(addr.domain(WOTS_PK, key));", 2)
+    require("wots", "for start in (0..tail).step_by(WIDTH) {")
+    require("wots", "for i in tail..chains {")
+    require("wots", "for (window, mut nodes) in windows.iter().copied().enumerate() {")
+    require("wots", "for (i, mut value) in chains.iter().copied().enumerate().skip(tail) {")
+    require("wots", "for value in values.iter() { ends.update(value); }")
+    require("wots", "ends.update(nodes.as_flattened());")
+    require("wots", "finish(ends)", 3)
+    require("wots", "ends.update(&value);", 2)
+    require("slh", "let mut roots = hashes.start(addr.domain(FORS_ROOTS, path.leaf));", 2)
+    require("slh", "for (&target, part) in path .fors .iter() .zip(fors.chunks_exact_mut((1 + self.fors_height) * N)) {")
+    require("slh", "for (group, parts) in groups.iter().zip(&mut paths) {")
+    require("slh", "for (&target, part) in indices.iter().zip(fors.chunks_exact(stride)) {")
+    require("slh", "roots.update(&leaves.build(self.fors_height, target, selected, auth));")
+    require("slh", "roots.update(&root);")
+    require("slh", "let batch = hashes.fors_roots(tree, group, parts, self.fors_height); roots.update(batch.as_flattened());")
+    require("slh", "roots.update(&hashes.climb(tree, target, leaf, auth));")
+    require("slh", "finish(roots)", 2)
+    sizes = []
+    for name in ("128S", "256S", "256F"):
+        n, layers, height, trees, bits = capture("slh", rf"const SHAKE{name}: Params<(\d+)> = Params \{{ "
+            r"layers: (\d+), xmss_height: (\d+), fors_trees: (\d+), fors_height: (\d+),")
+        sizes.append(f"({n}, {layers}, {height}, {trees}, {bits})")
+    wots_pk = capture("wots", r"const WOTS_PK: u32 = (\d+);")
+    fors_pk = capture("slh", r"const FORS_ROOTS: u32 = (\d+);")
+    require("address", """self.0[NODE_BYTES + 9] = domain as u8;
+        self.0[NODE_BYTES + 10..NODE_BYTES + 14].copy_from_slice(&key_pair.to_be_bytes());
+        self.0[NODE_BYTES + 14..PREFIX_BYTES].fill(0);""")
+    require("address", """self.0[NODE_BYTES + 14..NODE_BYTES + 18].copy_from_slice(&height_or_chain.to_be_bytes());
+        self.0[NODE_BYTES + 18..PREFIX_BYTES].copy_from_slice(&index_or_step.to_be_bytes());""")
+    require("address", """let mut hasher = Shake256::default(); hasher.update(&self.0[..PREFIX_BYTES]);
+        hasher.update(seed.as_slice()); SecretReader(hasher.finalize_xof())""")
+    require("address", "let mut bytes = [0; N]; self.0.read(&mut bytes); bytes")
+    require("chains", """address.set_domain(WOTS_PRF, key_pair); address.set_position(0, 0);
+        let secrets = address.secrets(seed); address.set_domain(WOTS_CHAIN, key_pair); secrets""")
+    require("chains", "address.secrets(seed)", 1)
+    require("chains", "let mut secrets = chain_secrets(address, seed, key_pair);", 2)
+    require("chains", "while lane < WIDTH { values[lane] = Node::new(secrets.take()); lane += 1; }")
+    require("chains", "while chain < WOTS_CHAINS { let node = Node::new(secrets.take());", 2)
+    require("fors", """address.set_domain(FORS_PRF, key_pair); let mut readers = bases.map(|base| {
+        address.set_position(0, base); address.secrets(seed) });""")
+    require("fors", "let bases = core::array::from_fn(|lane| ((first + lane) as u32) << FORS_HEIGHT);")
+    require("fors", """for leaf in 0..1 << FORS_HEIGHT {
+        let mut positions = bases.map(|base| base + leaf);
+        let values = core::array::from_fn(|lane| { let secret = Node::new(readers[lane].take());""")
+    require("fors", """address.set_domain(6, key_pair); address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
+        let secrets = address.secrets(seed);""")
+    require("tree", "let secret = Node::new(secrets.take()); address.set_domain(FORS_TREE, *key_pair);")
+    require("fors", "address.secrets(seed)", 2)
+    wots_prf = capture("chains", r"const WOTS_PRF: u32 = (\d+);")
+    fors_prf = capture("fors", r"const FORS_PRF: u32 = (\d+);")
+    height = capture("vparams", r"const FORS_HEIGHT: u32 = (\d+);")
+    width = capture("vparams", r"const NODE_BYTES: usize = (\d+);")
+    return f"""
+def mlProfile (large : Bool) : Nat × Nat × Nat × Nat × Nat :=
+  if large then {profiles[1]} else {profiles[0]}
+def muArgs (tr context message : Bytes) :=
+  [tr, [{domain}, context.length.toUInt8], {first}, {second}]
+def maskArgs (key random mu : Bytes) := [{mask_parts}]
+def slhProfiles : List (Nat × Nat × Nat × Nat × Nat) := [{", ".join(sizes)}]
+def slhDomains : UInt32 × UInt32 := ({wots_pk}, {fors_pk})
+def secretDomains : UInt8 × UInt8 := ({wots_prf}, {fors_prf})
+def secretShape : Nat × Nat := ({height}, {width})
 """
 
 
@@ -301,7 +451,8 @@ def main():
     ml = emit("ml-dsa", shared)
     slh = emit("slh-dsa", shared)
     v160 = emit("sphincs", [*shared, "v160"])
-    consumers = consumer_bindings(matrix, ml, slh, v160)
+    inputs = call_sources()
+    consumers = consumer_bindings(matrix, ml, slh, v160) + scalar_calls(inputs)
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")]))
     generated = logs / "SharedShake/Rust.lean"
     proof = FORMAL / "SharedShake/Contracts.lean"
@@ -336,9 +487,27 @@ def main():
         else:
             raise ValueError(f"Accepted changed {name}")
 
+    # These changes bypass all hashes. Lean checks the recovered argument
+    # order. A fresh reader in the loop must fail before a binding is emitted.
+    swapped_msg = mutate(inputs["ml"], "&[tr, &[0, len], context, message]",
+                         "&[tr, &[0, len], message, context]")
+    wrong = consumer_bindings(matrix, ml, slh, v160) + scalar_calls(inputs | {"ml": swapped_msg})
+    generated.write_text(bindings(source, wrong), encoding="utf-8")
+    compile_module(generated, logs)
+    reject(proof, "msg ++ ctx", logs / "negativeMessageOrder.log", FORMAL, env)
+    reset = mutate(inputs["fors"], "readers[lane].take()", "address.secrets(seed).take()")
+    try:
+        scalar_calls(inputs | {"fors": reset})
+    except ValueError as error:
+        if not str(error).startswith("Unexpected SHAKE calls in fors:"):
+            raise
+        (logs / "negativeReaderReset.log").write_text(str(error), encoding="utf-8")
+    else:
+        raise ValueError("Accepted a reset reader")
+
     # Let Lean catch reordered update bytes independently of the CFG pin.
     swapped = mutate(matrix, "_12 = [copy _3, copy _2];", "_12 = [copy _2, copy _3];")
-    generated.write_text(bindings(source, consumer_bindings(swapped, ml, slh, v160)), encoding="utf-8")
+    generated.write_text(bindings(source, consumer_bindings(swapped, ml, slh, v160) + scalar_calls(inputs)), encoding="utf-8")
     compile_module(generated, logs)
     reject(proof, "Rust.matrixSuffix row col = [col, row]", logs / "negativeMatrixOrder.log", FORMAL, env)
 
@@ -356,6 +525,7 @@ def main():
                 "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, trusted loops and permutation",
                 "rejected": ["rate", "suffix", "matrix input order", "missing contract",
                              "injected assumption", *[c[0] for c in controls]]}
+    evidence["rejected"].extend(["message order", "reader reset"])
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
 
