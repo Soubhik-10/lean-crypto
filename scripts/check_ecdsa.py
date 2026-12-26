@@ -35,9 +35,24 @@ def calls(source):
     # Group the duplicate names by their receiver. Parse only the reviewed macro.
     macro = source.split("macro_rules! curve_api {", 1)[1]
     methods = re.findall(r"^( +)(?:pub )?fn (\w+)[^{]*\{(.*?)^\1\}", macro, re.S | re.M)
-    # The ASN.1 reader is external. Match the complete wrapper through the
-    # two right-aligned copies and the subsequent raw scalar checks.
+    # Match the SEC1 wrappers, DER reader calls, right-aligned copies and scalar checks.
     for method, expected in {
+        "from_sec1_bytes": """
+            let (point, x, y) = api::decode_point(&CURVE, bytes).ok_or_else(Error::new)?;
+            Ok(Self { point, x, y })
+        """,
+        "to_sec1_point": """
+            let mut result = EncodedPoint { bytes: [0; PUBLIC_KEY_BYTES], len: PUBLIC_KEY_BYTES, };
+            self.x .write_be_bytes(&mut result.bytes[1..1 + SECRET_KEY_BYTES]);
+            if compressed {
+                result.bytes[0] = 2 | (self.y.0[0] as u8 & 1);
+                result.len = 1 + SECRET_KEY_BYTES;
+            } else {
+                result.bytes[0] = 4;
+                self.y .write_be_bytes(&mut result.bytes[1 + SECRET_KEY_BYTES..]);
+            }
+            result
+        """,
         "from_der": """
             let decode = || -> Result<_, der::Error> {
                 let mut reader = SliceReader::new(bytes)?;
@@ -64,7 +79,7 @@ def calls(source):
         "to_der": "api::DerSignature::new(&self.0[..SECRET_KEY_BYTES], &self.0[SECRET_KEY_BYTES..])",
     }.items():
         if sum(n == method and b.split() == expected.split() for _, n, b in methods) != 1:
-            raise ValueError("unexpected signature wrapper: " + method)
+            raise ValueError("unexpected wire wrapper: " + method)
     routes = []
     for name, token in (("sign", "key.try_sign_with_rng(rng, message)"),
                         ("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))"),
@@ -90,6 +105,92 @@ def calls(source):
     if source.count("if digest.is_empty()") != 2 or source.count("rng.fill_bytes(") != 1:
         raise ValueError("unexpected digest guard or key-generation draw")
     return routes
+
+
+def wire_bindings(api, point):
+    """Recognize the full point and DER methods, including both parity tests."""
+    def require(source, method, expected):
+        _, body = one(r"(?m)^((?:    )?)(?:pub(?:\(crate\))? )?fn " + method + r"\b[^{]+\{(.*?)^\1\}", source)
+        if re.sub(r"//[^\n]*", "", body).split() != expected.split():
+            raise ValueError("unexpected wire operation: " + method)
+
+    require(api, "valid_scalar", "bool::from(!x.ct_eq(&Uint::ZERO) & x.ct_lt(&curve.order.modulus))")
+    require(api, "decode_point", """
+        match encoded.first().copied()? {
+            4 if encoded.len() == 1 + 2 * curve.bytes => {
+                let x = Uint::from_be_bytes(&encoded[1..1 + curve.bytes]);
+                let y = Uint::from_be_bytes(&encoded[1 + curve.bytes..]);
+                Some((curve.point_from_affine(x, y)?, x, y))
+            }
+            prefix @ (2 | 3) if encoded.len() == 1 + curve.bytes => {
+                let x = Uint::from_be_bytes(&encoded[1..]);
+                let (point, y) = curve.decompress(x, prefix & 1)?;
+                Some((point, x, y))
+            }
+            _ => None,
+        }
+    """)
+    writer = api.split("impl DerSignature {", 1)[1].split("impl AsRef", 1)[0]
+    require(writer, "new", """
+        let r = UintRef::new(r).expect("bounded ECDSA integer");
+        let s = UintRef::new(s).expect("bounded ECDSA integer");
+        let content_len = (r.encoded_len().expect("bounded ECDSA integer")
+            + s.encoded_len().expect("bounded ECDSA integer")) .expect("bounded ECDSA sequence");
+        let mut bytes = [0; 141];
+        let mut writer = SliceWriter::new(&mut bytes);
+        writer .sequence(content_len, |writer| { r.encode(writer)?; s.encode(writer) })
+            .expect("buffer fits either ECDSA curve");
+        let len = writer.finish().expect("complete DER signature").len();
+        Self { bytes, len }
+    """)
+    require(writer, "as_bytes", "&self.bytes[..self.len]")
+    require(point, "point_from_affine", """
+        let f = &self.field;
+        if !bool::from(x.ct_lt(&f.modulus) & y.ct_lt(&f.modulus)) { return None; }
+        let x = f.to_mont(x);
+        let y = f.to_mont(y);
+        if !bool::from(f.square(y).ct_eq(&self.rhs(x))) { return None; }
+        Some(Point { x, y, z: f.to_mont(Uint::ONE), })
+    """)
+    require(point, "rhs", """
+        let f = &self.field;
+        let three_x = f.add(f.add(x, x), x);
+        f.add(f.sub(f.mul(f.square(x), x), three_x), f.to_mont(self.b))
+    """)
+    require(point, "sqrt_exponent", """
+        let mut result = modulus;
+        let mut carry = true;
+        for limb in &mut result.0 {
+            let (sum, next) = limb.overflowing_add(u64::from(carry));
+            *limb = sum;
+            carry = next;
+        }
+        let mut high = 0;
+        for limb in result.0.iter_mut().rev() {
+            let next = *limb << 62;
+            *limb = (*limb >> 2) | high;
+            high = next;
+        }
+        result
+    """)
+    choice = one(r"if canonical_y.bit\(0\) (!=|==) parity \{\s+canonical_y =", point)
+    require(point, "decompress", """
+        let f = &self.field;
+        if !bool::from(x.ct_lt(&f.modulus)) { return None; }
+        let x = f.to_mont(x);
+        let rhs = self.rhs(x);
+        let mut y = f.pow_public(rhs, sqrt_exponent(f.modulus));
+        if !bool::from(f.square(y).ct_eq(&rhs)) { return None; }
+        let mut canonical_y = f.from_mont(y);
+        if canonical_y.bit(0) CHOICE parity {
+            canonical_y = f.sub(Uint::ZERO, canonical_y);
+            y = f.sub(Uint::ZERO, y);
+            if canonical_y.bit(0) != parity { return None; }
+        }
+        let point = Point { x, y, z: f.to_mont(Uint::ONE), };
+        Some((point, canonical_y))
+    """.replace("CHOICE", choice))
+    return "def negateOnMismatch : Bool := " + str(choice == "!=").lower()
 
 
 def point_formulas(point):
@@ -138,9 +239,8 @@ def translate(src):
                "let nonce = next_nonce();", "let (x, _) = affine.ok_or_else(Error::new)?;",
                "!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)",
                "mul_add_public(u, point, v, curve)", "has_signature_x(r, curve)",
-               "if bytes.len() != SECRET_KEY_BYTES", "1 + 2 * curve.bytes", "prefix @ (2 | 3)"]),
-        (point, ["f.pow_public(rhs, sqrt_exponent(f.modulus))", "f.square(y).ct_eq(&rhs)",
-                 "canonical_y.bit(0) != parity", "self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
+               "if bytes.len() != SECRET_KEY_BYTES"]),
+        (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
                  "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
                  "same_x & same_y", "same_x & !same_y", "if self.z == Uint::ZERO", "r.add_with_carry(curve.order.modulus)",
                  "carry == 0 && bool::from(alternate.ct_lt(&f.modulus))"]),
@@ -151,7 +251,8 @@ def translate(src):
         for operation in operations:
             if operation not in " ".join(source.split()):
                 raise ValueError("unsupported operation: " + operation)
-    out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), f"def routes : List Nat := {routes}",
+    out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), wire_bindings(api, point),
+           f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
     # Check the complete public schedule, leaving the scalar order to Lean.
     schedule = one(r"fn mul_add_public\([^{]+\{(.*?)\n    \}", point)
@@ -174,6 +275,10 @@ def translate(src):
             f"def foldLeft : Nat := {left}"]
     for family in ("p384", "p521"):
         curve, params = src[family + ".rs"], src["constants/" + family + ".rs"]
+        if not all(term in curve for term in (
+                "params::FIELD_PRIME", "field: FIELD", "order: Modulus::new(params::SCALAR_ORDER)",
+                "b: params::CURVE_B", "bytes: SECRET_KEY_BYTES")):
+            raise ValueError("unexpected wire parameters for " + family)
         out.append("namespace " + family.upper())
         limbs, nonce_bits, nonce_width = one(
             r"curve_api!\((\d+), CurveHash, rfc6979::bigint::U(\d+), (\d+)\)", curve)
@@ -195,7 +300,7 @@ def main():
     sources = {name: (ROOT / "crates/ecdsa/src" / name).read_text(encoding="utf-8") for name in PINS}
     if {name: sha(s) for name, s in sources.items()} != PINS:
         raise ValueError("review ECDSA source changes before translating")
-    subprocess.run(["lake", "build", "LeanCrypto.Audit"], cwd=FORMAL, check=True)
+    subprocess.run(["lake", "build", "LeanCrypto.Audit", "LeanCrypto.BigEndian"], cwd=FORMAL, check=True)
     logs = FORMAL / ".cache/library-evidence" / f"ecdsa-{time.time_ns()}"
     folder = logs / "Ecdsa"
     folder.mkdir(parents=True)
@@ -204,12 +309,14 @@ def main():
     audit = FORMAL / "Ecdsa/Audit.lean"
     rust = folder / "Rust.lean"
     shared = [FORMAL / "Ecdsa/Montgomery.lean", FORMAL / "Ecdsa/Common.lean", FORMAL / "Ecdsa/Point.lean"]
-    shared.append(FORMAL / "Ecdsa/Window.lean")
+    shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean"])
     curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean"]
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
-    modules.append(jacobian)
-    for path in [audit, *modules]:
+    sec1 = FORMAL / "Ecdsa/Sec1.lean"
+    modules.extend([jacobian, sec1])
+    codecs = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean"]
+    for path in [audit, *modules, *codecs]:
         check_proof(path, path.read_bytes())
 
     def compile_module(path, root):
@@ -226,6 +333,9 @@ def main():
         ("mask", "arithmetic.rs", "low.0[N - 1] &= 0x1ff", "low.0[N - 1] &= 0xff", "P521"),
         ("fold", "arithmetic.rs", "product[i + N] << 55", "product[i + N] << 54", "P521"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
+        ("finish", "api.rs", "reader.finish()?;", "", None),
+        ("parity", "point.rs", "canonical_y.bit(0) != parity {\n            canonical_y =",
+         "canonical_y.bit(0) == parity {\n            canonical_y =", "Sec1"),
         ("magnitude", "api.rs", "s.len()..].copy_from_slice(s)", "s.len()..].copy_from_slice(r)", None),
         ("wrapper", "api.rs", "key.try_sign_with_rng(rng, message)",
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
@@ -236,29 +346,33 @@ def main():
             try:
                 translate(changed)
             except ValueError as err:
+                if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
+                    raise
                 (logs / (name + ".log")).write_text(str(err), encoding="utf-8")
                 continue
             raise ValueError("wrapper mutation was accepted")
         rust.write_text(translate(changed), encoding="utf-8")
         compile_module(rust, logs)
-        if module != "Jacobian":
+        if module == "P384":
             compile_module(jacobian, FORMAL)
         diagnostic = "`grind` failed" if module == "Jacobian" else "is false"
         reject(FORMAL / "Ecdsa" / (module + ".lean"), diagnostic, logs / (name + ".log"), FORMAL, env)
     rust.write_text(translate(sources), encoding="utf-8")
     compile_module(rust, logs)
     compile_module(jacobian, FORMAL)
+    compile_module(sec1, FORMAL)
     for path in curves:
         compile_module(path, FORMAL)
     result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "Ecdsa", logs, FORMAL, env)
     report = {
-        "scope": "ECDSA source contracts with trusted Rust lowering, codecs and field operations",
+        "scope": "ECDSA source contracts with trusted Rust lowering, ASN.1 and field operations",
+        "wire_assumptions": ["Ecdsa.Wire.PrimeFacts", "Ecdsa.Wire.Reader", "Ecdsa.Wire.Writer"],
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))
-                    for p in [Path(__file__), rust, *modules, audit]},
+                    for p in [Path(__file__), rust, *modules, *codecs, audit]},
         "rejected": [name for name, *_ in controls] + ["missing theorem", "injected assumption"],
     }
     (logs / "evidence.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

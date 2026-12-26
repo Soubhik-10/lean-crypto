@@ -1,4 +1,4 @@
-import Ecdsa.Common
+import Ecdsa.Der
 import Ecdsa.Point
 import Ecdsa.Rust
 import Ecdsa.Window
@@ -135,5 +135,23 @@ theorem public_multiplication {G : Type} (t : Window.Tables G) (a b : Nat)
   have lim : SCALAR_ORDER < 2^bits := by decide
   rw [source.1, ite_eq_left rfl]
   exact Window.mul_add_public _ _ _ _ (Nat.lt_trans ha lim) (Nat.lt_trans hb lim)
+
+open Wire LeanCrypto
+
+theorem signature_accept {read : Bytes → Option (Bytes × Bytes)} {write : Bytes → Bytes → Bytes}
+    (rd : Reader read) (wr : Writer write) (packet bytes : Bytes) :
+    der SECRET_KEY_BYTES SCALAR_ORDER (read packet) = some bytes ↔
+      fromSlice SECRET_KEY_BYTES SCALAR_ORDER bytes = some bytes ∧
+        write (bytes.take SECRET_KEY_BYTES) (bytes.drop SECRET_KEY_BYTES) = packet :=
+  signature_iff rd wr _ _ (by decide) _ _
+
+/-- Nonzero unused bits reject both a raw scalar and a SEC1 coordinate. -/
+theorem unused_bits (head : UInt8) (tail : Bytes) (len : tail.length = 65) (bad : 1 < head.toNat) :
+    ¬valid SCALAR_ORDER (decode (head :: tail)) ∧ FIELD_PRIME ≤ decode (head :: tail) := by
+  apply high_bits
+  simp only [decode, BigEndian.decode, List.foldl_cons, Nat.mul_zero, Nat.zero_add]
+  rw [BigEndian.fold_bytes, len]
+  have h := Nat.mul_le_mul_left (256^65) (show 2 ≤ head.toNat from bad)
+  omega
 
 end Ecdsa.P521

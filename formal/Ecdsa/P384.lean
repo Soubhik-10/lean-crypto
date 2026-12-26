@@ -1,4 +1,4 @@
-import Ecdsa.Common
+import Ecdsa.Der
 import Ecdsa.Point
 import Ecdsa.Jacobian
 
@@ -47,5 +47,14 @@ theorem montgomery (a b m : Nat) (hm : m = FIELD_PRIME ∨ m = SCALAR_ORDER) :
     exact mont_product _ _ _ _ _ (by decide) inverse.1
   · subst m
     exact mont_product _ _ _ _ _ (by decide) inverse.2
+
+open Wire LeanCrypto
+
+theorem signature_accept {read : Bytes → Option (Bytes × Bytes)} {write : Bytes → Bytes → Bytes}
+    (rd : Reader read) (wr : Writer write) (packet bytes : Bytes) :
+    der SECRET_KEY_BYTES SCALAR_ORDER (read packet) = some bytes ↔
+      fromSlice SECRET_KEY_BYTES SCALAR_ORDER bytes = some bytes ∧
+        write (bytes.take SECRET_KEY_BYTES) (bytes.drop SECRET_KEY_BYTES) = packet :=
+  signature_iff rd wr _ _ (by decide) _ _
 
 end Ecdsa.P384
