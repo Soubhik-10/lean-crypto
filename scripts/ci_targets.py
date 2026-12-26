@@ -190,9 +190,12 @@ class Plan:
 
         native = {"v160", "fast-keccak"}
         adapters = {"ml-dsa", "slh-dsa", "p384", "p521", "asm"}
+        shake = {"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs"}
         out = {gate: str(gate in self.gates).lower() for gate in GATES}
         out.update(
             packages="--workspace" if self.whole_workspace else " ".join(f"-p {name}" for name in packages),
+            shared_shake=str(not shake.isdisjoint(packages)).lower(),
+            keccak_benchmarks=str("lean-keccak" in packages).lower(),
             adapter_packages=" ".join(
                 f"-p {name}" for name in packages if name not in CORE),
             native_features=features(native),

@@ -52,7 +52,7 @@ jobs:
     uses: ./.github/workflows/codspeed.yml
     with:
       benchmarks: ${{ needs.changes.outputs.benchmarks == 'true' }}
-      keccak_benchmarks: ${{ contains(needs.changes.outputs.adapter_packages, 'lean-keccak') }}
+      keccak_benchmarks: ${{ needs.changes.outputs.keccak_benchmarks == 'true' }}
       dsa_benchmarks: ${{ needs.changes.outputs.dsa_benchmarks == 'true' }}
       ecdsa_benchmarks: ${{ needs.changes.outputs.ecdsa_benchmarks == 'true' }}
 
@@ -133,7 +133,7 @@ jobs:
             cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
           fi
       - name: Check shared SHAKE integration independently
-        if: contains(needs.changes.outputs.packages, 'lean-shake') || contains(needs.changes.outputs.packages, 'lean-ml-dsa') || contains(needs.changes.outputs.packages, 'lean-slh-dsa') || contains(needs.changes.outputs.packages, 'lean-sphincs')
+        if: needs.changes.outputs.shared_shake == 'true'
         run: |
           cargo test -p lean-shake --release --locked --test shake
           cargo test -p lean-crypto --release --locked --no-default-features --features ml-dsa,slh-dsa,sphincs,shared-shake
@@ -214,6 +214,9 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      - name: Test ML-DSA and SLH-DSA adapters on ARM64
+        if: matrix.name == 'ARM64' && contains(needs.changes.outputs.adapter_packages, 'lean-crypto')
+        run: cargo test --release --locked -p lean-crypto --no-default-features --features ml-dsa,slh-dsa --test dsa --test dsa_signing_buffers
       - name: Check the experimental-prover compatibility feature across the workspace
         if: matrix.name == 'AVX2 assembly' && contains(needs.changes.outputs.prover_features, 'experimental-prover')
         run: |

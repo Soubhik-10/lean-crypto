@@ -81,6 +81,10 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs",
                          "lean-aggregation", "lean-crypto"} <= plan.packages)
         self.assertTrue({"adapters", "dsa_benchmarks", "security"} <= plan.gates)
+        for crate in ("shake", "ml-dsa", "slh-dsa", "sphincs", "keccak", "verifier"):
+            with self.subTest(crate=crate):
+                out = self.plan(f"crates/{crate}/src/lib.rs").outputs(snapshot())
+                self.assertEqual(out["shared_shake"], "false" if crate in {"keccak", "verifier"} else "true")
 
     def test_facade_only_benchmarks_dsa_inputs(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
@@ -120,6 +124,7 @@ class SelectionTests(unittest.TestCase):
         other = "crates/sphincs/src/hash/other.rs"
         signer = self.plan(other)
         self.assertNotIn("lean-keccak", signer.packages)
+        self.assertEqual(signer.outputs(snapshot())["keccak_benchmarks"], "false")
         for name in ("avx512.rs", "batch.rs"):
             shared = "crates/sphincs/src/hash/" + name
             for paths in ((shared,), (shared, other), (other, shared)):
@@ -127,7 +132,10 @@ class SelectionTests(unittest.TestCase):
                     plan = self.plan(*paths)
                     self.assertEqual(plan.packages, signer.packages | {"lean-keccak"})
                     self.assertEqual(plan.gates, signer.gates)
-                    self.assertIn("-p lean-keccak", plan.outputs(snapshot())["adapter_packages"])
+                    out = plan.outputs(snapshot())
+                    self.assertIn("-p lean-keccak", out["adapter_packages"])
+                    self.assertEqual(out["keccak_benchmarks"], "true")
+                    self.assertIn("codspeed", plan.required_jobs("push"))
 
     def test_sphincs_vectors_keep_security_checks_without_benchmarks(self):
         for fixture in ("known_answer.hex", "v160/known_answer.hex"):
@@ -218,6 +226,9 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(out["adapter_features"], "lean-crypto/ml-dsa,lean-crypto/slh-dsa")
         full = select([], state, state, True).outputs(state)
         self.assertEqual(full["packages"], "--workspace")
+        self.assertEqual(full["shared_shake"], "true")
+        self.assertEqual(full["keccak_benchmarks"], "true")
+        self.assertIn("-p lean-crypto", full["adapter_packages"])
         self.assertNotIn("lean-sphincs", full["adapter_packages"])
 
     def test_removed_dependency_still_retests_its_previous_consumer(self):
