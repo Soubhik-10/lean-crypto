@@ -47,6 +47,13 @@ private def audit : CoreM Unit := do
     `Ecdsa.P384.widths, `Ecdsa.P384.parameters, `Ecdsa.P384.source,
     `Ecdsa.P384.inputs, `Ecdsa.P384.digest, `Ecdsa.P384.projective,
     `Ecdsa.Window.step, `Ecdsa.Window.run_correct, `Ecdsa.Window.mul_add_public,
+    `Ecdsa.Tables.Group.sum, `Ecdsa.Tables.Group.twice, `Ecdsa.Tables.Group.branch_add,
+    `Ecdsa.Tables.Group.odd_entry, `Ecdsa.Tables.Group.joint_eq, `Ecdsa.Tables.window_eq,
+    `Ecdsa.Tables.bit_eq, `Ecdsa.Tables.comb_digit, `Ecdsa.Tables.odd_index, `Ecdsa.Tables.chain_eq,
+    `Ecdsa.Tables.entries, `Ecdsa.Tables.cancel_scale, `Ecdsa.Tables.hasX_iff, `Ecdsa.Tables.verify_iff,
+    `Ecdsa.source_schedule, `Ecdsa.P384.certificate, `Ecdsa.P384.reads, `Ecdsa.P384.fixed_base,
+    `Ecdsa.P384.verify_digest, `Ecdsa.P521.certificate, `Ecdsa.P521.reads, `Ecdsa.P521.fixed_base,
+    `Ecdsa.P521.verify_digest,
     `Ecdsa.P521.public_multiplication, `Ecdsa.P521.widths, `Ecdsa.P521.parameters, `Ecdsa.P521.source, `Ecdsa.P521.inputs,
     `Ecdsa.P521.digest, `Ecdsa.P521.projective, `Ecdsa.P521.montgomery, `Ecdsa.P521.high_bits,
     `Ecdsa.P521.low_eq, `Ecdsa.P521.high_word, `Ecdsa.P521.high_eq,
@@ -63,6 +70,6 @@ private def audit : CoreM Unit := do
 def main : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := #[`Ecdsa.Signing, `Ecdsa.P384, `Ecdsa.P384Arithmetic,
-                   `Ecdsa.P521Arithmetic, `LeanCrypto.Audit]
+                   `Ecdsa.P521Arithmetic, `Ecdsa.PointCurves, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }

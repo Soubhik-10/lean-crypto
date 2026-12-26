@@ -31,7 +31,7 @@ FORMAL_ONLY = {
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_native_sha2.py",
     "scripts/check_sphincs_v160.py", "scripts/sphincs_parallel.py",
-    "scripts/check_ecdsa.py",
+    "scripts/check_ecdsa.py", "scripts/ecdsa_points.py",
     "scripts/extract_sphincs.py", "scripts/translate_sphincs.py",
     "scripts/dsa_ml_sampling.py",
     "scripts/dsa_slh_wrapper.py",

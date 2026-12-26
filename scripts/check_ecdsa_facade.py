@@ -226,7 +226,7 @@ def main():
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True).strip()
     audit_controls(audit.read_text(encoding="utf-8"), "Facade", logs, FORMAL, env)
     inputs = [proof, signed, audit, *dependencies, Path(check_ecdsa.__file__).resolve(),
-              ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/check_lean_library.py",
+              ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/ecdsa_points.py", ROOT / "scripts/check_lean_library.py",
               *(ROOT / "crates/ecdsa/src" / name for name in sources),
               FORMAL / "LeanCrypto/BigEndian.lean", FORMAL / "Adapters/Sha2.lean",
               FORMAL / "Adapters/Sha2Compression.lean",

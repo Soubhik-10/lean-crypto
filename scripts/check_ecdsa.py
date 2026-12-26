@@ -12,6 +12,7 @@ import tomllib
 
 from ecdsa_limbs import arithmetic_bindings
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from ecdsa_points import PAIR, require, table, table_bindings, witnesses
 
 PINS = {
     "p521.rs": "15de31fe9e9ea248f36dec033b0ea4cf93de1eb51922be78187fe56dfd6e1d76",
@@ -244,20 +245,6 @@ def calls(source):
 
 def wire_bindings(api, point):
     """Recognize the full point and DER methods, including both parity tests."""
-    def require(source, method, expected):
-        _, body = one(r"(?m)^((?:    )?)(?:pub(?:\(crate\))? )?fn " + method + r"\b[^{]+\{(.*?)^\1\}", source)
-        if re.sub(r"//[^\n]*", "", body).split() != expected.split():
-            raise ValueError("unexpected wire operation: " + method)
-
-    require(point, "has_signature_x", """
-        if self.z == Uint::ZERO { return false; }
-        let f = &curve.field;
-        let z_squared = f.square(self.z);
-        if self.x == f.mul(f.to_mont(r), z_squared) { return true; }
-        let (alternate, carry) = r.add_with_carry(curve.order.modulus);
-        carry == 0 && bool::from(alternate.ct_lt(&f.modulus))
-            && self.x == f.mul(f.to_mont(alternate), z_squared)
-    """)
     require(api, "valid_scalar", "bool::from(!x.ct_eq(&Uint::ZERO) & x.ct_lt(&curve.order.modulus))")
     require(api, "decode_point", """
         match encoded.first().copied()? {
@@ -378,17 +365,11 @@ def translate(src):
     routes = calls(api)
     carry = one(r"take\(2 \* N \+ (\d+)\)", arith)
     top = one(r"Choice::from\(\(product\[2 \* N\] \| \(borrow \^ (\d+)\)\)", arith)
-    for source, operations in (
-        (point, ["self.bits.div_ceil(3)", "for row in (0..rows).rev()", "scalar.odd_window(bit)",
-                 "scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2)",
-                 "same_x & same_y", "same_x & !same_y"]),
-        (arith, ["return self.reduce_mersenne(product)", "self.add(low, high)",
-                 "(0..top_bit).fold(a, |value, _| self.square(value))", "carry = word >> 64", "borrow = 1 - (difference >> 64)",
-                 "let factor = product[i].wrapping_mul(self.low_inverse)"]),
-    ):
-        for operation in operations:
-            if operation not in " ".join(source.split()):
-                raise ValueError("unsupported operation: " + operation)
+    for operation in ("return self.reduce_mersenne(product)", "self.add(low, high)",
+                      "(0..top_bit).fold(a, |value, _| self.square(value))", "carry = word >> 64",
+                      "borrow = 1 - (difference >> 64)", "let factor = product[i].wrapping_mul(self.low_inverse)"):
+        if operation not in " ".join(arith.split()):
+            raise ValueError("unsupported operation: " + operation)
     out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), wire_bindings(api, point),
            f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
@@ -407,6 +388,7 @@ def translate(src):
         "result = result.add_public(&tables[index][next.1], curve); } } } result"
     ):
         raise ValueError("unexpected public double-scalar schedule")
+    out.append(table_bindings(point, arith))
     out.append(f"def publicOrder : Bool := {str((first, second) == ('a', 'b')).lower()}")
     mask = one(r"low\.0\[N - 1\] &= (0x[0-9a-f]+);", arith)
     right, left = one(r"\(product\[i \+ N - 1\] >> (\d+)\) \| \(product\[i \+ N\] << (\d+)\)", arith)
@@ -417,6 +399,7 @@ def translate(src):
         curve, params = src[family + ".rs"], src["constants/" + family + ".rs"]
         if not all(term in curve for term in (
                 "params::FIELD_PRIME", "field: FIELD", "order: Modulus::new(params::SCALAR_ORDER)",
+                "GeneratorTable::new(&FIELD, params::GENERATOR_COMB)", "table: &GENERATOR_TABLE",
                 "b: params::CURVE_B", "bytes: SECRET_KEY_BYTES")):
             raise ValueError("unexpected wire parameters for " + family)
         if family == "p521" and "Modulus::p521_field(params::FIELD_PRIME)" not in curve:
@@ -434,6 +417,7 @@ def translate(src):
         for name in ("FIELD_PRIME", "SCALAR_ORDER", "CURVE_B", "GENERATOR_X", "GENERATOR_Y"):
             value = one(rf'const {name}: Uint<{limbs}> = uint\(\s*"([A-F0-9]+)"', params)
             out.append(f"def {name} : Nat := 0x{value}")
+        out.append(table(params, limbs))
         out.append("end " + family.upper())
     return "\n".join([*out, "end Ecdsa.Rust", ""])
 
@@ -463,13 +447,15 @@ def main():
     shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean",
                    FORMAL / "Ecdsa/Indexed.lean", FORMAL / "Ecdsa/Reduction.lean",
                    FORMAL / "Ecdsa/Power.lean"])
+    shared.extend(FORMAL / "Ecdsa" / (name + ".lean") for name in ("Tables", "CombTable", "Verdict"))
     curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
               FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean", FORMAL / "Ecdsa/Signing.lean"]
     curves.extend([FORMAL / "Ecdsa/P384Arithmetic.lean", FORMAL / "Ecdsa/P521Arithmetic.lean"])
     modules = shared + curves
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
     sec1 = FORMAL / "Ecdsa/Sec1.lean"
-    modules.extend([jacobian, sec1])
+    points = FORMAL / "Ecdsa/PointCurves.lean"
+    modules.extend([jacobian, sec1, points])
     references = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
                   FORMAL / "Adapters/Sha2.lean", FORMAL / "Adapters/Sha2Compression.lean"]
     for path in [audit, *modules, *references]:
@@ -484,7 +470,16 @@ def main():
     # Move construction into the nonce closure to model resetting state on every retry.
     setup = one(r"(let mut nonces = rfc6979::.*?;\s+)", sources["api.rs"])
     closure = one(r"(let mut nonce_bytes = Zeroizing::.*?\|\| \{\s+)", sources["api.rs"])
+    witness = folder / "Witness.lean"
+    witness.write_text(witnesses(sources), encoding="utf-8")
+    compile_module(witness, logs)
+    params = sources["constants/p384.rs"]
+    a, b, *_ = re.finditer(PAIR, params)
+    swapped = b.group() + params[a.end():b.start()] + a.group()
+    second = one(r"(let \(alternate, carry\) = r\.add_with_carry.*?)(?=\n    \})", sources["point.rs"])
     controls = [
+        ("comb", "constants/p384.rs", params[a.start():b.end()], swapped, "PointCurves"),
+        ("alternate", "point.rs", second, "false", "PointCurves"),
         ("doubling", "point.rs", "f.add(four_beta, four_beta)",
          "f.add(four_beta, twice_beta)", "Jacobian"),
         ("constant", "constants/p384.rs", "AA87CA22", "AA87CA23", "P384"),
@@ -523,6 +518,8 @@ def main():
             except ValueError as err:
                 if name == "destination" and str(err) != "unexpected arithmetic loop: reduce_product":
                     raise
+                if name == "alternate-x" and str(err) != "unexpected ECDSA operation: has_signature_x":
+                    raise
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
                 expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
@@ -547,16 +544,20 @@ def main():
     compile_module(sec1, FORMAL)
     for path in curves:
         compile_module(path, FORMAL)
+    compile_module(points, FORMAL)
     result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "Ecdsa", logs, FORMAL, env)
     report = {
         "scope": "ECDSA source contracts with trusted Rust lowering, ASN.1 and field operations",
+        "point_assumptions": ["Ecdsa.Tables.Group", "Ecdsa.Tables.Affine", "Ecdsa.Tables.Projective",
+                              "scalar inversion", "decoded field operations", "digest_scalar"],
         "wire_assumptions": ["Ecdsa.Wire.PrimeFacts", "Ecdsa.Wire.Reader", "Ecdsa.Wire.Writer"],
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))
-                    for p in [Path(__file__), ROOT / "scripts/ecdsa_limbs.py", rust, *modules, *references, audit]},
+                    for p in [Path(__file__), ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/ecdsa_points.py",
+                              rust, witness, *modules, *references, audit]},
         "nonce_dependencies": NONCE_DEPS,
         "rejected": [name for name, *_ in controls] + ["missing theorem", "injected assumption"],
     }
