@@ -174,7 +174,10 @@ jobs:
               fi
             done
             python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tee "$RUNNER_TEMP/v160.stdout"
-            python3 -I formal/V160/check_search.py "$(tail -n 1 "$RUNNER_TEMP/v160.stdout")"
+            evidence=$(tail -n 1 "$RUNNER_TEMP/v160.stdout")
+            python3 -I formal/V160/check_search.py "$evidence"
+            CARGO_TARGET_DIR="$RUNNER_TEMP/extraction-targets/scalar" \
+              python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
           else
             python3 -I scripts/check_sphincs_source.py --runtime "$runtime" --translation-run "$(dirname "$report")" --proof-workspace "$runtime/source-proof"
           fi
@@ -196,6 +199,12 @@ jobs:
             formal/.cache/v160-runs/*/changed/LeanSphincs/Contracts.log
             formal/.cache/v160-runs/*/X86Audit.log
             formal/.cache/v160-runs/*/X86Search.json
+            formal/.cache/v160-runs/*/Facade.json
+            formal/.cache/v160-runs/*/FacadeAudit.log
+            formal/.cache/v160-runs/*/FacadeBindings.lean
+            formal/.cache/v160-runs/*/facade/translation.json
+            formal/.cache/v160-runs/*/WrongTag/Facade.log
+            formal/.cache/v160-runs/*/DropLast/Facade.log
             ${{ runner.temp }}/sphincs-runtime/stdlib-model/model-manifest.json
           if-no-files-found: warn
           retention-days: 14
