@@ -26,7 +26,11 @@ At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
 outer loop exits in `find_randomizer` and `find_encoding` and a context mismatch
 in the batched FORS signer. The x86 results obtained at `46ff406` apply only
-to that older source. The new scalar check uses a separate, fresh extraction.
+to that older source. The scalar proof uses a separate, fresh extraction.
+The [x86 checker](check_x86.py) now lowers the selected schedules directly
+from structured Charon LLBC. The four fallback builds each get their own
+source and kernel evidence. The original whole-crate Aeneas translation
+still fails on the x86 loops.
 
 ## What the kernel checks
 
@@ -70,6 +74,44 @@ three layers start at offsets 3,760, 4,664 and 5,568 and finish at 6,772.
 `signing_roundtrip` applies the verifier theorem to successful Rust signatures
 and the standalone Rust public key. This does not assert that either bounded
 search always succeeds.
+
+## SSE2 and AVX2 fallback paths
+
+The checker requires a complete, fresh Charon matrix. It checks the source
+snapshot, extraction hashes, Cargo arguments, target CPU flags and the
+little-endian 64-bit Linux target. It reads the selected calls, loop exits,
+return values, array accesses and lane assignments from the extracted
+bodies. The two searches have nested exits. The checker follows the local
+copies into the returned tuple at each exit, including the counter cast.
+It checks both branches of the FORS group loop and retains the single
+unbatched opening after the 16 grouped trees.
+
+[X86Lanes](X86Lanes.lean) proves order preservation for complete groups
+and scalar tails. For WOTS recovery, a partial group may cross a step
+boundary. The old suffix is disjoint from the new prefix because previously
+active chains stay active. The gather and scatter updates on distinct
+indices equal the sequential updates. Filtering the complete queue by
+chain gives exactly the steps from its digit through 14. The FORS merge
+test has the same low bit for every lane at each of the ten heights.
+
+[X86Paths](X86Paths.lean) checks parent orientation, the AVX2 low-byte
+step update, WOTS endpoints, grouped FORS openings and root recovery,
+and the public verifier on arbitrary slices. [X86Source](X86Source.lean)
+connects each extracted plan to the checked scalar Rust interface for
+key generation, prepared and one-shot signing, and verification. Equality
+uses the detailed result, including randomizer exhaustion and the layer
+of counter exhaustion.
+
+The source-specific lowering is trusted. It projects control flow and
+ordered lane operations, including the scalar tails. It assumes Rust
+copies, iterator and array behavior, address construction, reader state,
+and the correspondence of one lane's tree stack with the serial tree
+semantics. It does not prove a general translation of Rust memory or the
+mutable FORS stack. SIMD hashing assumes independent Keccak results for
+the lane inputs in order. With `asm-keccak`, the external Alloy implementation
+must return the same Keccak bytes for every input and preserve the
+incremental update order. No assembly instructions or optional fast
+kernel are verified by this check.
 
 ## Parallel cached signing
 
@@ -155,6 +197,8 @@ report=$(python3 -I scripts/translate_sphincs.py --v160-scalar --aeneas "$(comma
 evidence=$(python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tail -1)
 python3 -I formal/V160/check_search.py "$evidence"
 python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
+matrix=$(python3 -I scripts/extract_sphincs.py --charon "$(command -v charon)" --v160 | tail -1)
+python3 -I -B formal/V160/check_x86.py "$evidence" "$matrix"
 cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
 ```
@@ -173,8 +217,12 @@ The [x86 search checker](check_search.py) verifies the scalar evidence and
 source hashes before matching the SSE2 and AVX2 search loops. Under lane-wise
 hash agreement, [X86Search](X86Search.lean) checks search order, scalar tails
 and error priority with the remaining signing stages modeled as scalar.
-`X86Search.json` links this audit to the scalar evidence. Full batched x86
-signing and verification still require separate source proofs.
+`X86Search.json` links this audit to the scalar evidence. The four
+subsequent checks run sequentially. Each directory under
+`formal/.cache/x86-runs/<run>/` retains a generated selection, source and
+body hashes, [axiom audit](X86SourceAudit.lean), and negative controls.
+A missing variant, stale translation, wrong indexed result or reversed
+lane order must fail.
 
 The [facade checker](check_facade.py) translates [the Rust trait implementations](../../crates/crypto/src/sphincs.rs)
 with the same scalar target and tools, enabling only `sphincs,lean-sphincs/v160`.

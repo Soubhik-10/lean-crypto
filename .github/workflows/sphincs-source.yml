@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   source:
-    name: ${{ inputs.v160 && 'Check 160-v1 scalar contracts and parallel signing model' || 'Historical beta.3 source proofs' }}
+    name: ${{ inputs.v160 && 'Check 160-v1 scalar, x86 and parallel contracts' || 'Historical beta.3 source proofs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -178,6 +178,9 @@ jobs:
             python3 -I formal/V160/check_search.py "$evidence"
             CARGO_TARGET_DIR="$RUNNER_TEMP/extraction-targets/scalar" \
               python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
+            python3 -I scripts/extract_sphincs.py --v160 --charon "$(command -v charon)" \
+              --target-dir "$RUNNER_TEMP/extraction-targets" | tee "$RUNNER_TEMP/x86.stdout"
+            python3 -I -B formal/V160/check_x86.py "$evidence" "$(tail -n 1 "$RUNNER_TEMP/x86.stdout")"
           else
             python3 -I scripts/check_sphincs_source.py --runtime "$runtime" --translation-run "$(dirname "$report")" --proof-workspace "$runtime/source-proof"
           fi
@@ -205,6 +208,10 @@ jobs:
             formal/.cache/v160-runs/*/facade/translation.json
             formal/.cache/v160-runs/*/WrongTag/Facade.log
             formal/.cache/v160-runs/*/DropLast/Facade.log
+            formal/.cache/x86-runs/*/*/evidence.json
+            formal/.cache/x86-runs/*/*/X86Selection.lean
+            formal/.cache/x86-runs/*/*/X86SourceAudit.log
+            formal/.cache/x86-runs/*/*/Reversed.log
             ${{ runner.temp }}/sphincs-runtime/stdlib-model/model-manifest.json
           if-no-files-found: warn
           retention-days: 14
