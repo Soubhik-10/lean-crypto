@@ -28,13 +28,9 @@ fn signature(
 ) {
     let seed = B256::repeat_byte(seed);
     let message = Message::repeat_byte(message);
-    let key = lean_sphincs::key_gen(&seed);
-    let signature = lean_sphincs::sign(&seed, &message).unwrap();
-    (
-        lean_vm::lean_sphincs::LeanSphincsPublicKey::from_bytes(&key.0),
-        message.0,
-        lean_vm::lean_sphincs::LeanSphincsSignature::from_bytes(&signature.0),
-    )
+    let key = lean_vm::lean_sphincs::key_gen(&seed.0);
+    let signature = lean_vm::lean_sphincs::sign(&seed.0, &message.0);
+    (key, message.0, signature)
 }
 
 fn claims(reference: &ReferenceClaims) -> AggregateClaims {

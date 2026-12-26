@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare pinned Aeneas/Mathlib source archives and their Lean cache without Git clones.
 
-Use Linux/WSL with the Lean toolchain from formal/extractor.json on PATH.
+Use the Lean toolchain from formal/extractor.json on PATH.
 Aeneas and Charon executables are built/installed separately at that pin.
 """
 import argparse
@@ -31,6 +31,7 @@ def lean_hashes(root):
 def mathlib_imports(source):
     paths = [*source.rglob("*.lean"), *(ROOT / "formal/RustCrypto").rglob("*.lean"),
              *(ROOT / "formal/Runtime").rglob("*.lean"),
+             *(ROOT / "formal/V160").rglob("*.lean"),
              *(ROOT / "formal/.cache/ethlib-proofs").rglob("*.lean"),
              *(ROOT / "formal/.cache/leanVM/formal/common/Common").glob("Codec.lean")]
     return sorted({module for path in paths if ".lake" not in path.parts

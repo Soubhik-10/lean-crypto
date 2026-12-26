@@ -20,10 +20,16 @@ defaults:
   run:
     shell: bash
 
+# Keep the archived Rust implementation and its Lean models together.
+env:
+  BETA3_REF: f751beeff890e55645951216a1cd095275e35cc3
+
 jobs:
   sphincs-source:
     if: ${{ !inputs.verifier_only }}
     uses: ./.github/workflows/sphincs-source.yml
+    with:
+      v160: false
 
   sphincs-v160:
     if: ${{ !inputs.verifier_only }}
@@ -125,12 +131,14 @@ jobs:
 
   proofs:
     if: ${{ !inputs.verifier_only }}
-    name: Kernel-check SPHINCS and implementation proofs
+    name: Historical beta.3 SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ env.BETA3_REF }}
+          persist-credentials: false
       - name: Read the upstream pin
         id: upstream
         run: |
@@ -245,7 +253,7 @@ jobs:
           retention-days: 30
 
   conformance:
-    name: Rust versus Lean (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
+    name: Historical beta.3 Rust versus Lean (${{ matrix.cpu.name }}, ${{ matrix.backend.name }})
     needs: proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -266,7 +274,9 @@ jobs:
       FORMAL_CASES_DIR: ${{ github.workspace }}/formal/.cache/cases
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ env.BETA3_REF }}
+          persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: lean-sphincs-model

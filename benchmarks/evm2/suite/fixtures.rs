@@ -61,9 +61,9 @@ impl Fixtures {
         let mut late = first.signature;
         *late.last_mut().unwrap() ^= 1;
         let mut counter = first.signature;
-        counter[3186] ^= 1;
+        counter[3760] ^= 1;
         let mut fors = first.signature;
-        fors[18] ^= 1;
+        fors[20] ^= 1;
         let mut wrong_key = first.key;
         wrong_key[0] ^= 1;
         let mut wrong_message = first.message;

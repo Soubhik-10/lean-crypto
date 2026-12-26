@@ -1,7 +1,7 @@
 //! Canonical leanSPHINCS claim sets in the reference's order.
 
+use crate::{Message, PublicKey};
 use alloc::vec::Vec;
-use lean_sphincs::{Message, PublicKey};
 
 #[cfg(feature = "std")]
 use lean_vm::{AggregateClaims, lean_sphincs::LeanSphincsPublicKey};

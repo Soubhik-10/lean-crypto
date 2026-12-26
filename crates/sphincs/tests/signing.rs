@@ -14,7 +14,7 @@ fn signing_matches_pinned_bytes_and_binds_seed_and_message() {
     assert_eq!(sign(&seed, &message).unwrap(), signature);
     assert!(verify(&public_key, &message, signature.as_slice()));
     let mut other_message = message;
-    other_message[35] ^= 1;
+    other_message[39] ^= 1;
     assert!(!verify(&public_key, &other_message, signature.as_slice()));
     let mut other_seed = seed;
     other_seed[31] ^= 1;

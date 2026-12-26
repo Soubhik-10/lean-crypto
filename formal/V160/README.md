@@ -9,15 +9,16 @@ bounded-search error. The verifier proof covers arbitrary signature slices.
 
 [upstream.json](upstream.json) pins the [canonical specification](https://github.com/ethereum/lean-sphincs/blob/27c690a43fef4df2077002ab50bbbd0fd5c79f49/formal/Scheme/Spec.lean),
 the [v0.25 verifier](https://github.com/leanEthereum/leanVM/blob/9e2be15fa108cebd2b374f20e7e5955af6cacdbf/formal/Spec/Schemes/LeanSphincs.lean),
-the Rust source snapshot at `c1c15383a8ffa2e80c69b01e2cea0c843f1415fd` and the
+the Rust source snapshot and the
 [two v0.25 fixtures](../../crates/sphincs/tests/vectors/v160/README.md).
 The checker hashes each input and checks the translation against the current source tree.
-The [144-bit proofs](../Current/README.md) retain their own pins and import roots.
-Charon extracts **scalar AArch64 with only `v160` enabled**. The checker
-verifies the extraction's Cargo arguments and CPU flags. The 144-bit checker
-requires its own five-configuration matrix. The 160-v1 audit also checks a
-separate model of the `v160-parallel` fork using the scalar kernels. It excludes
-the optional `fast-keccak` and `shared-shake` backends.
+The crate root re-exports the same items as `lean_sphincs::v160`, preserving
+the translated module paths. The `v160` feature remains available for existing
+callers. Charon extracts scalar AArch64 with only that feature enabled.
+The checker verifies the extraction's Cargo arguments and CPU flags. The
+audit also checks a model of the `v160-parallel` fork using the scalar
+kernels. The optional `fast-keccak` and `shared-shake` backends have
+separate checks with narrower claims.
 
 At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
 rejected SSE2 and AVX2 with and without assembly. It reported unsupported
@@ -148,8 +149,8 @@ done
 extract=$(python3 -I scripts/extract_sphincs.py --charon "$(command -v charon)" --v160 --variant scalar | tail -1)
 report=$(python3 -I scripts/translate_sphincs.py --v160-scalar --aeneas "$(command -v aeneas)" \
   --extraction-run "$extract" | tail -1)
-python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")"
-cargo test --release --locked -p lean-sphincs --features v160 --tests
+evidence=$(python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tail -1)
+python3 -I formal/V160/check_search.py "$evidence"
 cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
 ```
@@ -164,6 +165,13 @@ model manifest, specialized signer, audit logs and proof evidence. A successful 
 The controls must reject a missing required theorem, an injected axiom and
 a translated WOTS+C target changed from 375 to 374 with the expected diagnostics.
 
+The [x86 search checker](check_search.py) verifies the scalar evidence and
+source hashes before matching the SSE2 and AVX2 search loops. Under lane-wise
+hash agreement, [X86Search](X86Search.lean) checks search order, scalar tails
+and error priority with the remaining signing stages modeled as scalar.
+`X86Search.json` links this audit to the scalar evidence. Full batched x86
+signing and verification still require separate source proofs.
+
 | Local check | SHA-256 |
 | --- | --- |
 | Scalar extraction manifest at `1d897ee` | `3af25ee111f988e45a4dc3f91143a9f64cc495f96d837d34246758e6b8a49517` |
@@ -172,16 +180,13 @@ a translated WOTS+C target changed from 375 to 374 with the expected diagnostics
 | Historical five-configuration report at `46ff406` | `ff6159a6018013c70b0ae0b856f755def65210883184dc9646cb6e9364766424` |
 
 The [Rust vector tests](../../crates/sphincs/tests/v160.rs) cover public
-keys, both signing paths, wrong lengths, cross-format rejection and byte
-mutations. The known-answer message ends in `ff 06 0d 14`. These are finite
-interoperability checks. AArch64 was translated for the proof only.
+keys, signing paths and cross-format rejection. The [conformance
+tests](../../crates/sphincs/tests/conformance.rs) cover length errors and
+byte mutations. The known-answer message ends in `ff 06 0d 14`. These are
+finite interoperability checks.
 
 ## Open obligations
 
-Current x86 signing needs translation support and fresh proofs for its
-batched operations. No x86 result follows from the scalar proof.
-
-The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 36-byte
-API. Its [manifest](../../crates/crypto/Cargo.toml) does not enable v160.
-The shared Lean adapter proof uses concrete leanVM recovery. It cannot
-certify Rust dispatch until the wrapper exposes that variant.
+The [Rust wrapper](../../crates/crypto/src/sphincs.rs) re-exports the 40-byte
+API. The shared Lean adapter proof uses concrete leanVM recovery. It does
+not establish source refinement of the wrapper's Rust dispatch.

@@ -25,9 +25,11 @@ implementations. It skips test-only code. A literal function in a macro
 template counts once, as does a definition shared between profiles.
 The map distinguishes repeated names by their order in the file.
 
-* [leanSPHINCS beta.3](../formal/README.md) has source proofs for key generation,
-  signing and verification. [160-v1](../formal/V160/README.md) has selected
-  scalar AArch64 contracts. Neither establishes coverage of `fast-keccak`.
+* The [leanSPHINCS 160-v1](../formal/V160/README.md) entries count selected
+  scalar AArch64 contracts. Historical beta.3 entries apply only to revisions
+  that define the old root verifier and include its source audit. After the
+  switch, a shared Rust definition requires a 160-v1 entry even to count as
+  pending. The frozen beta.3 checks cannot certify current Rust code.
 * [DSA](../formal/Dsa/README.md) counts only the trait delegation and
   [native operations](../formal/Dsa/Native/README.md) linked through compiler MIR.
   Tests, input hashes and standalone models do not establish Rust coverage.
@@ -39,6 +41,8 @@ and a local `scripts/check_dsa.py` run on that revision. A newer successful
 scheduled proof run on `main` can advance the comparison revision while the
 required audits and workflow gates are unchanged. Changed inputs put the
 affected proof group in pending status, excluded from the count.
+The 160-v1 migration changes the audit gates. The report keeps the historical
+baseline until the new nightly evidence and function map have been reviewed.
 
 Reproduce with `bash scripts/lean-coverage.sh BASE HEAD`. Set `PROOF_SHA` to
 the successful nightly revision to reproduce a later report. When adding
@@ -75,8 +79,15 @@ source, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
 add a comment while that issue is open.
 
-The 144-bit source checks and partial scalar 160-v1 contracts run in separate
-jobs with separate evidence. Select `v160` to run the latter manually.
+The standalone job checks 160-v1 scalar key generation, signing and verification.
+It also checks the cached parallel signing model. The x86 checks cover only
+the SSE2 and AVX2 search loops.
+The extraction manifest, translation report, audit logs and negative controls
+record the scope of each run.
+
+The nightly beta.3 jobs use the frozen `f751beef` checkout for the historical
+Rust and Lean sources. Their evidence stays separate from the current 160-v1
+checks and the pinned aggregate verifier.
 
 Manual runs support the full suite, `verifier_only` or the separate
 [SPHINCS source workflow](workflows/sphincs-source.yml). Manual runs and

@@ -71,7 +71,7 @@ def snapshot():
              *sorted((FORMAL / "Adapters").rglob("*.lean"))]
     # These are the Rust sources the 160-v1 model was compared with, not extracted code.
     src = ROOT / "crates/sphincs/src"
-    files += [src / "v160/mod.rs", src / "v160/params.rs", src / "hash.rs"]
+    files += [src / "lib.rs", src / "params.rs", src / "v160/mod.rs", src / "v160/params.rs", src / "hash.rs"]
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for p in files}
 

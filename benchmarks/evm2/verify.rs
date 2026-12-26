@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/known_answer.hex");
+const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/v160/known_answer.hex");
 
 #[derive(Serialize)]
 struct Measurement {

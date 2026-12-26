@@ -30,9 +30,9 @@ public verification inputs need a separate review before use in signing.
   lane state. Scalar chains overwrite their running value.
 * **[leanSPHINCS](crates/sphincs/src/signing.rs)** borrows the secret seed.
   The reusable cache holds the public key and top tree. Signing derives the
-  PRF key on demand. The caller tracks each seed's `SIGNATURE_LIMIT` across
-  uses, counting distinct messages for the 144-bit profile and all requests
-  for v160. Bounded searches return a complete signature or
+  PRF key on demand. Count every 160-v1 signing request, including retries
+  and failures, against the seed's `SIGNATURE_LIMIT` across devices.
+  Bounded searches return a complete signature or
   `RandomizerExhausted` or `CounterExhausted { layer }`. Tests exercise a
   zero randomizer budget and bounded WOTS counters.
 

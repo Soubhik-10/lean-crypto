@@ -20,7 +20,7 @@ PINS = {
     "crates/keccak/src/batch.rs": "dec9a95c9b17bb8205758c299e41755b25da2bc50b3469a55352b4e02cd7aa7c",
     KERNEL: "eec1f83e931ef9b36668f65c051f5ae70f9f9ecd48601531ea560ab7a24143bc",
     DISPATCH: "373927a37f821205a5164fc0d1c7f99398adee13c12ddd5b55336c6c748af8b5",
-    "crates/sphincs/src/hash/fast_batch.rs": "3f2fa733465c0624dbe6935add67620038226702b3b57b25883b5505abef7188",
+    "crates/sphincs/src/hash/fast_batch.rs": "bc3184a05a5e632bcad7b56504e4c9ae2e70da6e5ff33c2d10f38dd23c572a82",
     "crates/keccak/src/lib.rs": "55c58277ecafd6c1a5f05022d07f2bb67e129efc8f095dbc6fc5706fb8ee334b",
 }
 

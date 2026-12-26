@@ -1,9 +1,9 @@
 # Signature comparison harness
 
-The standalone suite compares this crate with unmodified leanVM
-[`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
-pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Both use
-36-byte public keys/messages and 5,646-byte signatures. Setup checks exact
+Compares this crate with unmodified leanVM
+[`bindings-v0.25.0`](https://github.com/leanEthereum/leanVM/tree/9e2be15fa108cebd2b374f20e7e5955af6cacdbf),
+pinned to `9e2be15fa108cebd2b374f20e7e5955af6cacdbf`. Both use
+40-byte public keys/messages and 6,772-byte signatures. Setup checks exact
 public-key and deterministic-signature agreement before timing.
 
 ## Full standalone suite
@@ -14,7 +14,7 @@ Run from the repository root:
 bash benchmarks/compare.sh sphincs-full plan --passes 2
 bash benchmarks/compare.sh sphincs-full build --passes 2
 bash benchmarks/compare.sh sphincs-full --passes 2 \
-  --session benchmarks/results/sphincs-beta3-full
+  --session benchmarks/results/sphincs-160-v1-full
 ```
 
 Planning and building start no measurements. The final command builds, runs

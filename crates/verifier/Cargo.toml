@@ -19,7 +19,6 @@ workspace = true
 alloy-primitives.workspace = true
 
 [dev-dependencies]
-lean-sphincs.workspace = true
 lean_vm.workspace = true
 reference-aggregation.workspace = true
 reference-verifier.workspace = true

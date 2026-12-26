@@ -2,12 +2,14 @@
 
 leanSPHINCS aggregation using leanVM's `bindings-v0.23.0-beta.3` backend at
 `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Claims use 36-byte public keys and
-messages.
+messages. Admission accepts only beta.3 signatures (5,646 bytes). Standalone
+160-v1 signatures require a different protocol.
 
 `Claims` sorts and deduplicates `(PublicKey, Message)` pairs in reference order.
 It supports `no_std` with `alloc`. The default `std` feature enables the reference
-prover and verifier; `experimental-prover` selects the reference experimental
-prover. `asm-keccak` accelerates native signature admission.
+prover and verifier. `experimental-prover` selects the reference experimental
+prover. The compatibility feature `asm-keccak` forwards to Alloy. Signature
+admission and proving always use the pinned backend.
 
 ```rust
 use lean_aggregation::{Claims, Message, PublicKey};

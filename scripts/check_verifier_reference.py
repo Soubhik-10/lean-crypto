@@ -24,7 +24,6 @@ def main():
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
     for crate, section, names in (
         ("aggregation", "dependencies", ("lean_vm",)),
-        ("sphincs", "dev-dependencies", ("reference-sphincs",)),
         ("verifier", "dev-dependencies", ("lean_vm", "reference-aggregation", "reference-verifier")),
     ):
         manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())

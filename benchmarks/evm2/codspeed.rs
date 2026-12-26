@@ -39,8 +39,8 @@ const _: () = {
 
 use alloy_primitives::B256;
 use evm2::precompiles;
-use lean_sphincs::v160::{self as native, Signature, key_gen, sign, verify};
-use reference_sphincs_v160 as upstream;
+use lean_sphincs::{self as native, Signature, key_gen, sign, verify};
+use reference_sphincs as upstream;
 use secp256k1::{Message, SecretKey, ecdsa::RecoverableSignature};
 use std::sync::OnceLock;
 

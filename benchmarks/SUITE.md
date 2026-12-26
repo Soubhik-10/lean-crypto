@@ -16,13 +16,13 @@ The scripts do not change power settings or CPU frequency policy.
 
 ## Compare ours, leanVM and ecrecover
 
-For the current same-scheme comparison against pinned leanVM beta.3
-`c61a17c4349fc810cb3715cf6d7ae71a871da365`, use:
+The standalone comparison uses 160-v1 at reference revision
+`9e2be15fa108cebd2b374f20e7e5955af6cacdbf`. Use a new session for this profile.
 
 ```sh
 bash benchmarks/compare.sh sphincs-full plan --passes 2
 bash benchmarks/compare.sh sphincs-full build --passes 2
-bash benchmarks/compare.sh sphincs-full --passes 2 --session benchmarks/results/sphincs-beta3-full
+bash benchmarks/compare.sh sphincs-full --passes 2 --session benchmarks/results/sphincs-160-v1-full
 ```
 
 This selects SSE2 and AVX2 with RustCrypto and assembly hashing, 11 shared

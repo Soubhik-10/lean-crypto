@@ -1,8 +1,8 @@
 #![no_main]
-use lean_sphincs_testing::{Case, check_case};
+use lean_sphincs_testing::{Case, SIGNING_INPUT_BYTES, check_case};
 use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
-    let mut bytes = [0; 68];
+    let mut bytes = [0; SIGNING_INPUT_BYTES];
     let length = data.len().min(bytes.len());
     bytes[..length].copy_from_slice(&data[..length]);
     let input = Case {

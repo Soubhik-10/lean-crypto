@@ -6,6 +6,7 @@ use std::process::Command;
 const CONTRACTS: &str = include_str!("../contracts.txt");
 // Integrated source revision reviewed against the evidence listed in .github/ci.md.
 const REVIEWED: &str = "9a020e691541070ba1b95d608400901a8c94a6a6";
+const BETA_AUDIT: &str = "formal/RustCrypto/Audit/Source.lean";
 type Names = BTreeSet<String>;
 type Cache = BTreeMap<String, Names>;
 
@@ -38,7 +39,7 @@ fn evidence() -> String {
             "--",
             ".github/workflows/formal.yml",
             ".github/workflows/sphincs-source.yml",
-            "formal/RustCrypto/Audit/Source.lean",
+            BETA_AUDIT,
             "formal/V160/Audit.lean",
             "formal/Dsa/Audit.lean",
             "formal/Dsa/Native/Audit.lean",
@@ -195,11 +196,15 @@ struct Report {
     v160: usize,
 }
 
-fn report(names: &Names, changed: &str) -> Report {
+fn report(names: &Names, changed: &str, beta: bool) -> Report {
     let mut report = Report::default();
     let mut covered = Names::new();
     let mut pending = Names::new();
     for (path, name, theorem) in contracts() {
+        // Shared file and function names survive the retirement of the beta.3 signer.
+        if !beta && theorem.starts_with("Rust") {
+            continue;
+        }
         let id = format!("{path}:{name}");
         if !names.contains(&id) {
             continue;
@@ -240,7 +245,10 @@ fn main() {
             &rev,
             "--",
         ]);
-        report(&definitions(&rev, &mut cache), &diff)
+        let names = definitions(&rev, &mut cache);
+        let beta = names.contains("sphincs/src/lib.rs:verify")
+            && !git(&["ls-tree", &rev, "--", BETA_AUDIT]).is_empty();
+        report(&names, &diff, beta)
     };
     let base = read(args.next().expect("merge base"));
     let head = read(args.next().expect("PR head"));
@@ -282,11 +290,16 @@ fn main() {
             now.pending
         );
     }
-    if head.beta + head.v160 > 0 {
+    if head.beta > 0 {
         println!(
             "leanSPHINCS covers {} definitions for beta.3 and {} for 160-v1. Shared definitions count once. \
             The 160-v1 proofs cover selected scalar AArch64 operations.\n",
             head.beta, head.v160
+        );
+    } else if head.v160 > 0 {
+        println!(
+            "The 160-v1 scalar AArch64 contracts cover {} leanSPHINCS definitions.\n",
+            head.v160
         );
     }
     println!(
@@ -340,7 +353,7 @@ mod tests {
 
     #[test]
     fn counts_shared_definitions_once_and_withholds_stale_claims() {
-        let names = Names::from([
+        let mut names = Names::from([
             "sphincs/src/signature.rs:take".into(),
             "sphincs/src/v160/mod.rs:verify".into(),
             "ml-dsa/src/native/polynomial.rs:center".into(),
@@ -349,6 +362,7 @@ mod tests {
         let shared = report(
             &names,
             "formal/Adapters/Sha2.lean\0formal/LeanCrypto.lean\0formal/LeanCrypto/Shake.lean\0",
+            true,
         );
         assert_eq!(
             (
@@ -359,17 +373,22 @@ mod tests {
             ),
             (3, 0, 1, 2)
         );
-        let signature = report(&names, "formal/LeanCrypto/Signature.lean\0");
+        let signature = report(&names, "formal/LeanCrypto/Signature.lean\0", true);
         assert_eq!((signature.all.covered, signature.all.pending), (1, 2));
-        let report = report(
-            &names,
-            "crates/sphincs/src/v160/mod.rs\0crates/ml-dsa/README.md\0",
-        );
+        let changed = "crates/sphincs/src/v160/mod.rs\0crates/ml-dsa/README.md\0";
+        let legacy = report(&names, changed, true);
         assert_eq!(
-            (report.all.covered, report.all.total, report.all.pending),
+            (legacy.all.covered, legacy.all.total, legacy.all.pending),
             (2, 4, 1)
         );
-        assert_eq!(report.crates["ecdsa"].covered, 0);
-        assert_eq!((report.beta, report.v160), (1, 0));
+        assert_eq!(legacy.crates["ecdsa"].covered, 0);
+        assert_eq!((legacy.beta, legacy.v160), (1, 0));
+
+        // The old certificate for encode must contribute neither coverage nor a pending check.
+        names.insert("sphincs/src/hash.rs:encode".into());
+        for diff in [changed, "crates/sphincs/src/lib.rs\0"] {
+            let current = report(&names, diff, false);
+            assert_eq!((current.all.covered, current.all.pending), (1, 2));
+        }
     }
 }

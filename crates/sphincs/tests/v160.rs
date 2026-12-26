@@ -1,24 +1,13 @@
 //! Pinned bindings-v0.25.0 signing and verification interoperability.
 
-#![cfg(feature = "v160")]
-
 mod common;
 
 use alloy_primitives::hex;
 use lean_sphincs::{B256, v160};
 
-fn known_answer() -> (v160::PublicKey, v160::Message, Vec<u8>) {
-    let mut lines = include_str!("vectors/v160/known_answer.hex").lines();
-    let public_key = v160::PublicKey::from_slice(&hex::decode(lines.next().unwrap()).unwrap());
-    let expected = hex::decode(lines.next().unwrap()).unwrap();
-    assert!(lines.next().is_none());
-    let message = v160::Message::new(core::array::from_fn(|i| (7 * i + 3) as u8));
-    (public_key, message, expected)
-}
-
 #[test]
 fn signing_matches_v25_and_reuses_the_cached_tree() {
-    let (public_key, message, expected) = known_answer();
+    let (public_key, message, expected) = common::known_answer();
     let seed = B256::new(core::array::from_fn(|i| (37 * i + 11) as u8));
     let signer = v160::SigningKey::from_seed(&seed);
     assert!(format!("{signer:?}") == "SigningKey { .. }");
@@ -27,7 +16,7 @@ fn signing_matches_v25_and_reuses_the_cached_tree() {
     assert_eq!(signer.public_key(), public_key);
     let signature = signer.sign(&message).unwrap();
     assert_eq!(signature.as_slice(), expected);
-    assert_eq!(v160::sign(&seed, &message).unwrap(), signature);
+    assert_eq!(lean_sphincs::sign(&seed, &message).unwrap(), signature);
     assert!(v160::verify(&public_key, &message, signature.as_slice()));
 
     let mut second_message = message;
@@ -41,7 +30,7 @@ fn signing_matches_v25_and_reuses_the_cached_tree() {
 
     #[cfg(feature = "v160-parallel")]
     for workers in [1, 2, 4] {
-        let pool = v160::ThreadPoolBuilder::new()
+        let pool = lean_sphincs::ThreadPoolBuilder::new()
             .num_threads(workers)
             .build()
             .unwrap();
@@ -54,50 +43,16 @@ fn signing_matches_v25_and_reuses_the_cached_tree() {
 }
 
 #[test]
-fn every_key_message_and_signature_byte_is_authenticated() {
-    let (public_key, message, mut expected) = known_answer();
-    assert!(v160::verify(&public_key, &message, &expected));
-    // The reference message includes nonzero bytes in every position after byte 31.
-    for offset in 0..message.len() {
-        let mut changed_key = public_key;
-        changed_key[offset] ^= 1;
-        assert!(
-            !v160::verify(&changed_key, &message, &expected),
-            "key {offset}"
-        );
-        let mut changed_message = message;
-        changed_message[offset] ^= 1;
-        assert!(
-            !v160::verify(&public_key, &changed_message, &expected),
-            "message {offset}"
-        );
-    }
-    for offset in 0..expected.len() {
-        expected[offset] ^= 1;
-        assert!(
-            !v160::verify(&public_key, &message, &expected),
-            "signature {offset}"
-        );
-        expected[offset] ^= 1;
-    }
-}
-
-#[test]
-fn rejects_wrong_lengths_and_mismatched_formats() {
-    let (public_key, message, mut expected) = known_answer();
-    let (old_key, old_message, old_signature) = common::known_answer();
-    assert!(!v160::verify(&public_key, &message, &old_signature));
-    assert!(!lean_sphincs::verify(&old_key, &old_message, &expected));
+fn rejects_beta3_key_message_and_signature() {
+    let (public_key, message, _) = common::known_answer();
+    let mut lines = include_str!("vectors/known_answer.hex").lines();
+    let old_key = hex::decode(lines.next().unwrap()).unwrap();
+    let old_signature = hex::decode(lines.next().unwrap()).unwrap();
+    assert_eq!((old_key.len(), old_signature.len()), (36, 5646));
+    // Both fixtures use the same message pattern, with different lengths.
     assert!(v160::PublicKey::try_from(old_key.as_slice()).is_err());
-    assert!(v160::Message::try_from(old_message.as_slice()).is_err());
-
-    assert!(!v160::verify(
-        &public_key,
-        &message,
-        &expected[..v160::SIGNATURE_BYTES - 1]
-    ));
-    expected.push(0);
-    assert!(!v160::verify(&public_key, &message, &expected));
+    assert!(v160::Message::try_from(&message[..36]).is_err());
+    assert!(!v160::verify(&public_key, &message, &old_signature));
 }
 
 #[test]

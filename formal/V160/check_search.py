@@ -52,7 +52,7 @@ def recognize(sources):
     """)
     require("hash.rs", '#[cfg(not(feature = "fast-keccak"))] pub(crate) const WIDTH: usize = batch::WIDTH;')
     require("hash.rs", """
-        #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         pub(crate) mod search {
             use super::{batch::Word, *};
             impl HashContext {
@@ -76,8 +76,8 @@ def recognize(sources):
             public_key: &PublicKey, message: &Message, mut rho: Node, limit: u64,
         ) -> Option<(Node, [u8; super::params::DIGEST_BYTES], u64)> {
             let mut attempt = 0;
-            #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
-            if NODE_BYTES == 20 {
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            {
                 use super::hash::search::{MessageBatch, WIDTH};
                 let batch = MessageBatch::new(public_key, message);
                 while limit - attempt >= WIDTH as u64 {
@@ -113,8 +113,8 @@ def recognize(sources):
             address: &mut HashContext, message: &Node, counter_limit: u64,
         ) -> Option<(u32, [u8; WOTS_CHAINS])> {
             let mut counter = 0u64;
-            #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
-            if NODE_BYTES == 20 {
+            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            {
                 use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
                 while counter_limit - counter >= WIDTH as u64 {
                     let codes = address.encode_batch(message, counter as u32);

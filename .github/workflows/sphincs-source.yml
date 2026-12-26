@@ -5,13 +5,13 @@ on:
     inputs:
       v160:
         type: boolean
-        default: false
+        default: true
   workflow_dispatch:
     inputs:
       v160:
-        description: Check 160-v1 scalar contracts and the parallel signing model
+        description: Check current 160-v1 sources (disable for the frozen beta.3 revision)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   source:
-    name: ${{ inputs.v160 && 'Check 160-v1 scalar contracts and parallel signing model' || 'Extract and kernel-check every SPHINCS configuration' }}
+    name: ${{ inputs.v160 && 'Check 160-v1 scalar contracts and parallel signing model' || 'Historical beta.3 source proofs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -33,7 +33,10 @@ jobs:
       OPAMSWITCH: sphincs-proof
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with:
+          # The beta.3 scripts, source, fixtures and certificates must come from one revision.
+          ref: ${{ inputs.v160 && github.sha || 'f751beeff890e55645951216a1cd095275e35cc3' }}
+          persist-credentials: false
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           lake-package-directory: formal

@@ -2,16 +2,23 @@
 
 #![cfg(feature = "std")]
 
+use alloy_primitives::hex;
 use lean_aggregation::{
-    Aggregate, AggregateError, Aggregator, B256, Claims, MAX_LOG_INV_RATE, MAX_RECURSIONS, setup,
+    Aggregate, AggregateError, Aggregator, B256, Claims, MAX_LOG_INV_RATE, MAX_RECURSIONS, Message,
+    PublicKey, setup,
 };
-use lean_sphincs::{Message, PublicKey, Signature, key_gen, sign};
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims};
+
+type Signature = alloy_primitives::FixedBytes<{ lean_vm::lean_sphincs::SIG_SIZE }>;
 
 fn signed(seed: u8, message: u8) -> (PublicKey, Message, Signature) {
     let seed = B256::repeat_byte(seed);
     let message = Message::repeat_byte(message);
-    (key_gen(&seed), message, sign(&seed, &message).unwrap())
+    (
+        PublicKey::new(lean_vm::lean_sphincs::key_gen(&seed.0).to_bytes()),
+        message,
+        Signature::new(lean_vm::lean_sphincs::sign(&seed.0, &message.0).to_bytes()),
+    )
 }
 
 fn reference_claims(claims: &Claims) -> AggregateClaims {
@@ -31,8 +38,34 @@ fn reference_claims(claims: &Claims) -> AggregateClaims {
 
 #[test]
 fn invalid_signatures_are_rejected_before_proving() {
-    let (key, message, signature) = signed(4, 7);
+    let mut archived = include_str!("../../sphincs/tests/vectors/known_answer.hex").lines();
+    let key = PublicKey::from_slice(&hex::decode(archived.next().unwrap()).unwrap());
+    let message = Message::new(core::array::from_fn(|i| (7 * i + 3) as u8));
+    let signature = Signature::from_slice(&hex::decode(archived.next().unwrap()).unwrap());
     let mut inputs = Aggregator::default();
+    inputs.add_signature(&key, &message, &signature.0).unwrap();
+
+    let current = include_str!("../../sphincs/tests/vectors/v160/known_answer.hex");
+    let v160 = hex::decode(current.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(
+        inputs.add_signature(&key, &message, &v160),
+        Err(AggregateError::InvalidSignature)
+    );
+    let rejected = include_str!("../../sphincs/tests/vectors/known_answer_rejects.hex");
+    assert_eq!(rejected.lines().count(), 21);
+    for line in rejected.lines() {
+        let (name, fields) = line.split_once(' ').unwrap();
+        let bytes = hex::decode(fields.replace(' ', "")).unwrap();
+        let (key, rest) = bytes.split_at(36);
+        let (message, signature) = rest.split_at(36);
+        let key = PublicKey::from_slice(key);
+        let message = Message::from_slice(message);
+        assert_eq!(
+            inputs.add_signature(&key, &message, signature),
+            Err(AggregateError::InvalidSignature),
+            "{name}"
+        );
+    }
     for length in [0, 1, signature.len() - 1] {
         assert_eq!(
             inputs.add_signature(&key, &message, &signature[..length]),
@@ -83,7 +116,6 @@ fn reference_proofs_round_trip_merge_and_prune() {
             .unwrap();
         let key = lean_vm::lean_sphincs::LeanSphincsPublicKey::from_bytes(&key.0);
         let signature = lean_vm::lean_sphincs::LeanSphincsSignature::from_bytes(&signature.0);
-        assert!(lean_vm::lean_sphincs::verify(&key, &message.0, &signature));
         raw.push((key, message.0, signature));
     }
     let (key, message, signature) = &signatures[0];

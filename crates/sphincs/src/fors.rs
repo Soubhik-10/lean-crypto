@@ -1,6 +1,6 @@
 //! FORS signing and public-key recovery from serialized tree openings.
 
-#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
 use super::{
     Node,
@@ -13,7 +13,7 @@ use alloy_primitives::{B256, Keccak256};
 // FIPS 205 address domains for FORS nodes and root compression.
 const FORS_TREE: u32 = 3;
 const FORS_PUBLIC_KEY: u32 = 4;
-#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 const FORS_PRF: u32 = 6;
 
 pub(crate) fn recover_fors(
@@ -79,7 +79,6 @@ fn recover_trees(
     let mut tree_index = 0;
     while tree_index < FORS_TREES {
         // The 17th opening in 160-v1 does not fill a SIMD group.
-        #[cfg(feature = "v160")]
         if FORS_TREES - tree_index < VERIFY_BATCH_WIDTH {
             let position = leaf_position(digest, tree_index);
             address.set_position(0, position);
@@ -133,7 +132,7 @@ fn recover_batch(
 
 // Each lane walks a different FORS tree in leaf order. All trees have the same
 // height, so the same levels are ready to merge in every lane.
-#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn sign_batch(
     address: &mut HashContext,
     seed: &B256,
@@ -199,8 +198,8 @@ pub(crate) fn sign(
     address.set_domain(FORS_PUBLIC_KEY, key_pair);
     let mut roots = address.accumulator();
     let mut tree_index = 0;
-    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
-    if NODE_BYTES == 20 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
         let openings = output.as_chunks_mut::<FORS_OPENING_BYTES>().0;
         for group in openings.as_chunks_mut::<WIDTH>().0 {
             let nodes = sign_batch(address, seed, digest, key_pair, tree_index, group);
@@ -240,7 +239,7 @@ pub(crate) fn sign(
     truncate(roots.finalize())
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2", feature = "v160"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[test]
 fn openings_and_root_match_serial_trees() {
     let seed = B256::repeat_byte(0x42);

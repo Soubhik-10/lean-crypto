@@ -184,7 +184,7 @@ dependencies = [
 name = "lean-aggregation"
 version = "0.1.0"
 dependencies = [
- "lean-sphincs",
+ "alloy-primitives",
 ]
 
 [[package]]

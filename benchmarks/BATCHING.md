@@ -1,10 +1,11 @@
-# Batching inside beta.3 verification
+# Historical batching inside beta.3 verification
 
-The current leanSPHINCS profile has 16 FORS trees of height 10 and 36 base-16
+The retired standalone beta.3 profile has 16 FORS trees of height 10 and 36 base-16
 WOTS+C chains per hypertree layer, with target sum 340. Nodes have 18 bytes;
 public keys and messages have 36 bytes, and signatures have 5,646 bytes.
-The exact [scheme and release pins](../formal/upstream.json) are shared by
-the implementation, conformance tests and benchmark reference.
+The measurements below use the source and reference revisions recorded in the
+[beta.3 benchmark report](README.md). They do not describe the current 160-v1
+profile, which has 17 FORS trees, 40 chains and 20-byte nodes.
 
 ## Scheduling independent hashes
 
@@ -32,9 +33,9 @@ configurations. Those timings include all implementation differences; they
 do not isolate the contribution of batching or alignment. The earlier paired
 alignment experiment remains in the [data index](data/INDEX.md).
 
-The [current source certificate](../formal/Current/README.md) covers scalar
-and SIMD functional behavior under its translation and library models. It
-does not prove hardware timing, constant-time behavior or compiler output.
+The retired standalone profile and its source certificates have been removed.
+Current [160-v1 proof coverage](../formal/V160/README.md) is partial and does
+not establish hardware timing, constant-time behavior or compiler output.
 
 More live states, packing and scalar tails can increase register or stack
 pressure. Results depend on compiler and CPU. ARM uses the selected Alloy
@@ -44,4 +45,4 @@ does not establish aggregation or proving performance.
 The [older batching audit dataset](data/optimization-audit-2026-11-18.json)
 retains its original ablations, hash traces and source/build evidence. It used
 the retired parameter set and was not rerun for beta.3. Its scores are excluded
-from the current report.
+from the beta.3 report.

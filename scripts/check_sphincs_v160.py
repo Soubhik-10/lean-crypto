@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import tomllib
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +81,14 @@ def main():
     pin = json.loads((PROFILE / "upstream.json").read_text())
     if report["sources"] != pin["rust"]["sources"]:
         raise RuntimeError("Rust sources differ from the 160-v1 pin")
+    # Standalone interoperability follows the v160 model, independently of the aggregate VM.
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+    crate = tomllib.loads((ROOT / "crates/sphincs/Cargo.toml").read_text())
+    reference = workspace["dependencies"]["reference-sphincs"]
+    if (crate["dev-dependencies"]["reference-sphincs"].get("workspace") is not True
+            or reference["git"] != "https://github.com/" + pin["model"]["repository"]
+            or reference["package"] != "lean_sphincs" or reference["rev"] != pin["model"]["revision"]):
+        raise RuntimeError("Standalone reference differs from the 160-v1 model pin")
     source_controls = parallel.check_source()
     version = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
     if pin["toolchain"] != report["requested_toolchain"]["lean_toolchain"] or not version.startswith(

@@ -1,6 +1,6 @@
 use crate::{Failure, check_verification};
 use alloy_primitives::B256;
-use lean_sphincs::Message;
+use lean_sphincs::{MESSAGE_BYTES, Message, PUBLIC_KEY_BYTES};
 use rand_chacha::{
     ChaCha20Rng,
     rand_core::{RngCore, SeedableRng},
@@ -27,17 +27,62 @@ pub fn generated_case(master_seed: [u8; 32], index: u64) -> Case {
     rng.set_stream(index);
     let mut case = Case {
         secret_seed: [0; 32],
-        message: vec![0; lean_sphincs::MESSAGE_BYTES],
+        message: vec![0; MESSAGE_BYTES],
     };
     rng.fill_bytes(&mut case.secret_seed);
     rng.fill_bytes(&mut case.message);
     case
 }
 
+// Advance the bit after each full sweep, even for field widths divisible by eight.
+fn mutation(index: u64, start: usize, width: usize) -> (usize, u8) {
+    let width = width as u64;
+    (start + (index % width) as usize, 1 << ((index / width) % 8))
+}
+
+fn signature_mutations(index: u64) -> [(usize, u8); 12] {
+    // Each 220-byte FORS opening contains one secret and ten authentication nodes.
+    let opening = 20 + (index % 17) as usize * 220;
+    let sibling = opening + 20 + (index / 17 % 10) as usize * 20;
+    [
+        mutation(index, 0, 20),
+        mutation(index / 17, opening, 20),
+        mutation(index / (17 * 10), sibling, 20),
+        mutation(index, 3760, 4),
+        mutation(index, 3764, 800),
+        mutation(index, 4564, 100),
+        mutation(index, 4664, 4),
+        mutation(index, 4668, 800),
+        mutation(index, 5468, 100),
+        mutation(index, 5568, 4),
+        mutation(index, 5572, 800),
+        mutation(index, 6372, 400),
+    ]
+}
+
+#[test]
+fn mutation_cycle_reaches_every_bit() {
+    let mut seen = [0; lean_sphincs::SIGNATURE_BYTES];
+    for index in 0..17 * 10 * 20 * 8 {
+        for (offset, bit) in signature_mutations(index) {
+            seen[offset] |= bit;
+        }
+    }
+    assert!(seen.iter().all(|&bits| bits == u8::MAX));
+    for width in [PUBLIC_KEY_BYTES, MESSAGE_BYTES] {
+        let mut seen = vec![0; width];
+        for index in 0..width as u64 * 8 {
+            let (offset, bit) = mutation(index, 0, width);
+            seen[offset] |= bit;
+        }
+        assert!(seen.iter().all(|&bits| bits == u8::MAX));
+    }
+}
+
 pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     let seed = B256::new(case.secret_seed);
     let message = Message::try_from(case.message.as_slice())
-        .map_err(|_| Failure::new("message", "expected 36 bytes"))?;
+        .map_err(|_| Failure::new("message", format!("expected {MESSAGE_BYTES} bytes")))?;
     let key = lean_sphincs::key_gen(&seed);
     let reference_key = reference_sphincs::key_gen(&case.secret_seed).to_bytes();
     if key.0 != reference_key {
@@ -84,25 +129,8 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.signature_comparisons += 2;
     }
     // Every major field is tested on every generated valid signature.
-    let n = index as usize;
-    let bit = 1u8 << (index % 8);
-    let fors_tree = n % 16;
-    let offsets = [
-        n % 18,
-        18 + fors_tree * 198 + n % 18,
-        18 + fors_tree * 198 + 18 + (n % 10) * 18 + n % 18,
-        3186 + n % 4,
-        3190 + n % 648,
-        3838 + n % 90,
-        3928 + n % 4,
-        3932 + n % 648,
-        4580 + n % 90,
-        4670 + n % 4,
-        4674 + n % 648,
-        5322 + n % 324,
-    ];
     let mut mutated = signature;
-    for offset in offsets {
+    for (offset, bit) in signature_mutations(index) {
         mutated[offset] ^= bit;
         check_verification(
             &key,
@@ -116,7 +144,8 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.verification_checks += 2;
     }
     let mut wrong_key = key;
-    wrong_key[n % 36] ^= bit;
+    let (offset, bit) = mutation(index, 0, PUBLIC_KEY_BYTES);
+    wrong_key[offset] ^= bit;
     check_verification(
         &wrong_key,
         &message,
@@ -125,7 +154,8 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         "wrong key",
     )?;
     let mut wrong_message = message;
-    wrong_message[n % 36] ^= bit;
+    let (offset, bit) = mutation(index, 0, MESSAGE_BYTES);
+    wrong_message[offset] ^= bit;
     check_verification(
         &key,
         &wrong_message,
@@ -136,7 +166,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
     stats.negative_cases += 2;
     stats.verification_checks += 4;
     let mut swapped = key;
-    swapped.0.rotate_left(18);
+    swapped.0.rotate_left(20);
     if swapped != key {
         check_verification(
             &swapped,
@@ -148,7 +178,7 @@ pub fn check_case(case: &Case, index: u64) -> Result<CaseStats, Failure> {
         stats.negative_cases += 1;
         stats.verification_checks += 2;
     }
-    for length in [0, 17, 18, 3185, 3186, 3927, 3928, 4669, 4670, 5645] {
+    for length in [0, 19, 20, 3759, 3760, 4663, 4664, 5567, 5568, 6771] {
         check_verification(
             &key,
             &message,

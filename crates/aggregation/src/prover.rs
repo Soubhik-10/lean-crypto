@@ -1,19 +1,18 @@
 //! Admission of checked inputs and reference proof generation.
 
-use crate::{Aggregate, AggregateError, Claims, MAX_RECURSIONS};
-use lean_sphincs::{Message, PublicKey};
+use crate::{Aggregate, AggregateError, Claims, MAX_RECURSIONS, Message, PublicKey};
 use lean_vm::{
     AggregateClaims, AggregateProof, OutputClaims,
     lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature},
 };
 
-const _: () = assert!(lean_sphincs::PUBLIC_KEY_BYTES == lean_vm::lean_sphincs::PUB_KEY_SIZE);
-const _: () = assert!(lean_sphincs::MESSAGE_BYTES == lean_vm::lean_sphincs::MESSAGE_LEN);
-const _: () = assert!(lean_sphincs::SIGNATURE_BYTES == lean_vm::lean_sphincs::SIG_SIZE);
+const _: () = assert!(36 == lean_vm::lean_sphincs::PUB_KEY_SIZE);
+const _: () = assert!(36 == lean_vm::lean_sphincs::MESSAGE_LEN);
+const _: () = assert!(5646 == lean_vm::lean_sphincs::SIG_SIZE);
 
 /// Inputs for one reference aggregation node.
 ///
-/// Each fresh signature is checked once on admission with `lean-sphincs`.
+/// Each fresh signature is checked once on admission with the pinned protocol backend.
 /// Received child proofs are checked by [`Aggregate::from_bytes`]. Adding a
 /// child moves its claims and proof buffers rather than serializing or cloning
 /// them. The reference guest still constrains every signature and child proof.
@@ -50,14 +49,12 @@ impl Aggregator {
         let bytes = signature
             .try_into()
             .map_err(|_| AggregateError::InvalidSignature)?;
-        if !lean_sphincs::verify(public_key, message, signature) {
+        let key = LeanSphincsPublicKey::from_bytes(&public_key.0);
+        let signature = LeanSphincsSignature::from_bytes(bytes);
+        if !lean_vm::lean_sphincs::verify(&key, &message.0, &signature) {
             return Err(AggregateError::InvalidSignature);
         }
-        self.signatures.push((
-            LeanSphincsPublicKey::from_bytes(&public_key.0),
-            message.0,
-            LeanSphincsSignature::from_bytes(bytes),
-        ));
+        self.signatures.push((key, message.0, signature));
         Ok(())
     }
 

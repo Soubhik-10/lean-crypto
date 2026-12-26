@@ -1,24 +1,16 @@
 use crate::{Failure, check_verification, fixtures};
-use lean_sphincs::{Message, PublicKey, SIGNATURE_BYTES};
+use lean_sphincs::{MESSAGE_BYTES, Message, PUBLIC_KEY_BYTES, PublicKey, SIGNATURE_BYTES};
 
-/// Raw encoding: public key (36 bytes), message (36 bytes), then signature.
+/// Raw encoding: public key (40 bytes), message (40 bytes), then signature.
 /// Short headers are zero-padded so even empty inputs exercise the verifier.
 pub fn check_wire(data: &[u8]) -> Result<bool, Failure> {
     let mut key = PublicKey::ZERO;
     let mut message = Message::ZERO;
-    let key_len = data.len().min(36);
-    key[..key_len].copy_from_slice(&data[..key_len]);
-    if data.len() > 36 {
-        let message_len = (data.len() - 36).min(36);
-        message[..message_len].copy_from_slice(&data[36..36 + message_len]);
-    }
-    check_verification(
-        &key,
-        &message,
-        data.get(72..).unwrap_or_default(),
-        None,
-        "wire",
-    )
+    let (pk, rest) = data.split_at(data.len().min(PUBLIC_KEY_BYTES));
+    let (msg, signature) = rest.split_at(rest.len().min(MESSAGE_BYTES));
+    key[..pk.len()].copy_from_slice(pk);
+    message[..msg.len()].copy_from_slice(msg);
+    check_verification(&key, &message, signature, None, "wire")
 }
 
 /// First byte selects a valid fixture; each next four bytes describes an edit.
@@ -40,8 +32,8 @@ pub fn check_mutated_fixture(data: &[u8]) -> Result<bool, Failure> {
                     signature[at] ^= value | 1;
                 }
             }
-            1 => key[position % 36] ^= value | 1,
-            2 => message[position % 36] ^= value | 1,
+            1 => key[position % PUBLIC_KEY_BYTES] ^= value | 1,
+            2 => message[position % MESSAGE_BYTES] ^= value | 1,
             3 => signature.truncate(position % (SIGNATURE_BYTES + 1)),
             4 => {
                 if signature.len() < SIGNATURE_BYTES + 128 {
@@ -49,16 +41,16 @@ pub fn check_mutated_fixture(data: &[u8]) -> Result<bool, Failure> {
                 }
             }
             5 => {
-                let at = [3186, 3928, 4670][position % 3];
+                let at = [3760, 4664, 5568][position % 3];
                 if let Some(counter) = signature.get_mut(at..at + 4) {
                     counter.copy_from_slice(&[edit[1], edit[2], value, value]);
                 }
             }
-            6 => key.0.rotate_left(18),
+            6 => key.0.rotate_left(20),
             _ => {
                 if !signature.is_empty() {
                     let at = position % signature.len();
-                    let end = (at + 18).min(signature.len());
+                    let end = (at + 20).min(signature.len());
                     signature[at..end].fill(value);
                 }
             }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract all production SPHINCS configurations with a compatible Charon.
+"""Extract the five portable/assembly 160-v1 configurations with pinned Charon.
 
 Extraction produces Rust representations, not correctness proofs. The output
 manifest records the exact source snapshot, command and error-free artifact.
@@ -22,7 +22,7 @@ VARIANTS = {
 }
 
 
-def cargo_args(name, v160):
+def cargo_args(name, v160=False):
     args = ["--lib", "-p", "lean-sphincs", "--no-default-features", "--locked", *VARIANTS[name][1]]
     if v160:
         args.extend(["--features", "v160"])
@@ -40,8 +40,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--charon", type=Path, required=True)
     parser.add_argument("--variant", choices=VARIANTS, action="append")
+    parser.add_argument("--v160", action="store_true", help="select the compatibility feature used by the scalar proof")
     parser.add_argument("--target-dir", type=Path)
-    parser.add_argument("--v160", action="store_true", help="also extract the 160-v1 API")
     args = parser.parse_args()
     charon = args.charon.resolve(strict=True)
     run_root = ROOT / "formal/.cache/extraction-runs" / str(time.time_ns())
@@ -91,6 +91,7 @@ def main():
                           "functions": len(translated["fun_decls"]), "types": len(translated["type_decls"])})
         print("Extracted", name, "without errors")
     (run_root / "manifest.json").write_text(json.dumps({"scope": "extraction only; no correctness claim",
+        "profile": "160-v1",
         "sources": before, "charon_binary": tool, "variants": manifests}, indent=2) + "\n", encoding="utf-8")
     print(run_root)
 

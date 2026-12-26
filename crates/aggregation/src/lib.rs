@@ -7,7 +7,7 @@
 //! enables `std` and selects the reference experimental prover.
 //!
 //! With `std`, call `setup` once before proving. `Aggregator` verifies fresh
-//! signatures with `lean-sphincs`, then passes their unchanged encoding to the
+//! signatures with the pinned protocol backend, then passes their unchanged encoding to the
 //! reference prover. Received children are fully verified by
 //! `Aggregate::from_bytes` and moved into an aggregator without copying proof
 //! buffers. Locally generated aggregates can be passed directly to their parent.
@@ -15,8 +15,7 @@
 //! Proof bytes, statement construction, recursion and deferred bytecode verification
 //! are the reference implementation's. This crate supports only leanSPHINCS claims;
 //! the reference's leanXMSS list is empty and its DA commitment is absent.
-//! `asm-keccak` accelerates native signature admission through `lean-sphincs`;
-//! it does not change the proof backend.
+//! This beta.3 protocol is independent of the standalone 160-v1 signing crate.
 //!
 //! Proving is blocking and uses substantial memory. Callers must bound untrusted
 //! signature counts and proof byte lengths before admission or decoding. This crate
@@ -34,8 +33,13 @@ mod aggregate;
 #[cfg(feature = "std")]
 mod prover;
 
+pub use alloy_primitives::B256;
 pub use claims::Claims;
-pub use lean_sphincs::{B256, Message, PublicKey};
+
+/// A beta.3 aggregate-protocol public key, independent of standalone 160-v1 keys.
+pub type PublicKey = alloy_primitives::FixedBytes<36>;
+/// An exact beta.3 aggregate-protocol message.
+pub type Message = alloy_primitives::FixedBytes<36>;
 
 #[cfg(feature = "std")]
 pub use aggregate::Aggregate;

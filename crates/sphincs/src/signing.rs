@@ -192,8 +192,8 @@ fn find_randomizer(
     limit: u64,
 ) -> Option<(Node, [u8; super::params::DIGEST_BYTES], u64)> {
     let mut attempt = 0;
-    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
-    if NODE_BYTES == 20 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
         use super::hash::search::{MessageBatch, WIDTH};
 
         let batch = MessageBatch::new(public_key, message);
@@ -320,7 +320,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     #[test]
     fn randomizer_batches_preserve_digest_order_and_budget() {
         use super::super::hash::search::{MessageBatch, WIDTH};

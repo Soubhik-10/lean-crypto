@@ -17,13 +17,13 @@ categories = ["cryptography"]
 workspace = true
 
 [dependencies]
-lean-sphincs.workspace = true
+alloy-primitives.workspace = true
 lean_vm = { workspace = true, optional = true }
 
 [features]
 default = ["std"]
 std = ["dep:lean_vm"]
-asm-keccak = ["lean-sphincs/asm-keccak"]
+asm-keccak = ["alloy-primitives/asm-keccak"]
 experimental-prover = ["std", "lean_vm/experimental_prover"]
 
 [[bench]]

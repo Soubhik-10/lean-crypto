@@ -26,7 +26,7 @@ class TranslationGuards(unittest.TestCase):
         (self.root / "formal/extractor.json").write_text(json.dumps({"charon": {"version": "pinned"}}))
         self.run = self.root / "formal/.cache/extraction-runs/test"
         self.run.mkdir(parents=True)
-        self.manifest = {"sources": {"source": "current"}, "charon_binary": {"sysroot": "default"}, "variants": []}
+        self.manifest = {"profile": "160-v1", "sources": {"source": "current"}, "charon_binary": {"sysroot": "default"}, "variants": []}
         for name in translation.extraction.VARIANTS:
             folder = self.run / name
             folder.mkdir()
@@ -34,7 +34,7 @@ class TranslationGuards(unittest.TestCase):
                                "translated": {"crate_name": "lean_sphincs"}}).encode()
             (folder / "lean_sphincs.llbc").write_bytes(data)
             self.manifest["variants"].append({"variant": name, "has_errors": False,
-                "command": ["charon", "cargo", "--", *translation.extraction.cargo_args(name, False)],
+                "command": ["charon", "cargo", "--", *translation.extraction.cargo_args(name)],
                 "rustflags": translation.extraction.VARIANTS[name][0],
                 "sha256": hashlib.sha256(data).hexdigest()})
         self.save()
@@ -116,7 +116,7 @@ class TranslationGuards(unittest.TestCase):
     def complete_inventory(self):
         (self.run / "translation.json").write_text(json.dumps({"crate": "lean_sphincs", "functions": [
             {"rust_name": name, "is_local": True, "is_opaque": False}
-            for name in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")]}))
+            for name in ("lean_sphincs::v160::verify", "lean_sphincs::v160::signing::key_gen", "lean_sphincs::v160::signing::sign")]}))
         (self.run / "Funs.lean").write_text("module\n")
 
     def test_empty_translation_cannot_count_as_whole_crate(self):
@@ -131,7 +131,7 @@ class TranslationGuards(unittest.TestCase):
         data = json.loads(path.read_text())
         data["functions"][0]["is_opaque"] = True
         path.write_text(json.dumps(data))
-        self.assertIn("opaque local function: lean_sphincs::verify", translation.inspect_bindings(self.run)[0])
+        self.assertIn("opaque local function: lean_sphincs::v160::verify", translation.inspect_bindings(self.run)[0])
 
     def test_generated_proof_hole_rejected(self):
         self.complete_inventory()
@@ -163,11 +163,11 @@ class TranslationGuards(unittest.TestCase):
             (folder / "Funs.lean").write_text("module\ndef function := 0\n")
             inventory = {"crate": "lean_sphincs", "functions": [
                 {"rust_name": n, "is_local": True, "is_opaque": False}
-                for n in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign")]}
+                for n in ("lean_sphincs::v160::verify", "lean_sphincs::v160::signing::key_gen", "lean_sphincs::v160::signing::sign")]}
             (folder / "translation.json").write_text(json.dumps(inventory))
             results.append({"variant": name, "translated": True,
                             "generated_sha256": translation.binding_hashes(folder)})
-        report = {"sources": self.manifest["sources"], "results": results,
+        report = {"profile": "160-v1", "sources": self.manifest["sources"], "results": results,
                   "translation_passed": True, "requested_toolchain": {"charon": {"version": "pinned"}},
                   "extraction_run": self.run.relative_to(self.root).as_posix(),
                   "extraction_manifest_sha256": hashlib.sha256((self.run / "manifest.json").read_bytes()).hexdigest()}
@@ -177,14 +177,21 @@ class TranslationGuards(unittest.TestCase):
     def test_source_to_body_provenance_accepted(self):
         self.assertTrue(translation.load_translation(self.complete_translation_report())["translation_passed"])
 
+    def test_retired_or_missing_profile_is_rejected(self):
+        self.manifest["profile"] = "retired"
+        self.save()
+        destination = self.complete_translation_report()
+        with self.assertRaisesRegex(RuntimeError, "different SPHINCS profile"):
+            translation.load_translation(destination)
+
     def scalar_manifest(self):
         scalar, = [v for v in self.manifest["variants"] if v["variant"] == "scalar"]
-        self.manifest["variants"] = [scalar]
         scalar["command"].extend(["--features", "v160"])
+        self.manifest["variants"] = [scalar]
         self.save()
         return scalar
 
-    def test_scalar_v160_cannot_certify_144(self):
+    def test_scalar_v160_cannot_certify_full_matrix(self):
         self.scalar_manifest()
         destination = self.complete_translation_report()
         self.assertTrue(translation.load_translation(destination, v160_scalar=True)["translation_passed"])

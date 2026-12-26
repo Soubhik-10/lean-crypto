@@ -1,10 +1,10 @@
-//! leanSPHINCS keys and the low-level `lean_sphincs` API.
+//! Standalone leanSPHINCS 160-v1 keys and the low-level `lean_sphincs` API.
 
 use crate::{Scheme, Signer, Verifier};
 
 pub use lean_sphincs::{
-    B256, MESSAGE_BYTES, Message, PUBLIC_KEY_BYTES, PublicKey, SIGNATURE_BYTES, SignError,
-    Signature, SigningKey, key_gen, sign, verify,
+    B256, MESSAGE_BYTES, Message, PUBLIC_KEY_BYTES, PublicKey, SIGNATURE_BYTES, SIGNATURE_LIMIT,
+    SignError, Signature, SigningKey, key_gen, sign, verify,
 };
 
 impl Signer for SigningKey<'_> {
@@ -14,7 +14,7 @@ impl Signer for SigningKey<'_> {
     type Error = SignError;
 
     fn scheme(&self) -> Scheme {
-        Scheme::LeanSphincs
+        Scheme::LeanSphincs160
     }
 
     fn verifying_key(&self) -> VerifyingKey {
@@ -46,7 +46,7 @@ impl Verifier for VerifyingKey {
     type Message = Message;
 
     fn scheme(&self) -> Scheme {
-        Scheme::LeanSphincs
+        Scheme::LeanSphincs160
     }
 
     fn verify(&self, message: &Message, signature: &[u8]) -> bool {
