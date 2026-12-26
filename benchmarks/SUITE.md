@@ -155,7 +155,7 @@ signature algorithms. `raw` is the default profile and excludes local adapters.
 | `--targets` | `baseline`, `v2`, `v3`, `v4`, `native` |
 | `--hashing` | `portable` (RustCrypto), `tiny` (tiny-keccak), `assembly` (asm-keccak) |
 | `--recovery` | `libsecp256k1`, `k256` |
-| `--groups` | `direct`, `ecrecover`, `macro`, `reject`, `hash`, `batched` |
+| `--groups` | `direct`, `ecrecover`, `macro`, `reject`, `hash` |
 
 The target identifiers map to `x86-64`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4`
 and `native` compiler flags. README labels use SSE2, SSE4.2, AVX2, AVX-512 and
@@ -173,7 +173,7 @@ pairs when selecting `direct,ecrecover`.
 | `comparison` | 44 | 3 | Same-scheme comparison; the full preset selects direct/wire APIs, fixtures, rejection and hashing |
 
 Override `--samples`, `--passes`, `--sample-ms`, `--groups` and
-`--cooldown-seconds` explicitly. Direct/batched sample counts must be a multiple
+`--cooldown-seconds` explicitly. Direct sample counts must be a multiple
 of the shared corpus size. The reported duration is a lower bound; it excludes
 fixture generation, calibration and operations longer than the requested batch.
 
@@ -209,9 +209,9 @@ seed on each call, without extra timed serialization.
 
 The hash labels select Alloy hashing. leanVM uses its own CPU-selected code;
 its signature and Keccak packages have no optional Cargo features. Raw builds
-must report `experimental_adapter: false`. The separate `batched` group enables
-the local experimental adapter and is clearly distinguished in generated reports.
-It is not stock leanVM performance.
+must report `experimental_adapter: false`. The historical `batched` signature experiment
+is separate from this matrix. Batched Keccak throughput measurements remain
+in the `hash` group.
 
 See [published setup](README.md#setup) for revisions, API boundaries and recovery-provider definitions.
 
@@ -242,7 +242,7 @@ Incomplete files cannot be reported as complete. Resume validates sources,
 compiler, binary hashes, machine conditions, completed samples and corpus:
 
 ```sh
-bash benchmarks/run.sh run --profile raw --groups direct,ecrecover --session benchmarks/results/my-run --resume
+bash benchmarks/run.sh run --profile raw --targets native --hashing portable,assembly --recovery libsecp256k1 --groups direct,ecrecover --session benchmarks/results/my-run --resume
 ```
 
 Use the same options as the original session. Completed tasks are not rerun.

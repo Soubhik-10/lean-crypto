@@ -9,7 +9,7 @@ usage() {
 Usage: bash benchmarks/run.sh plan|build|run|report [options]
   --profile raw|rust|quick|comparison|publication|comprehensive|hashes
   --targets baseline,v2,v3,v4,native  --hashing portable,tiny,assembly
-  --recovery libsecp256k1,k256       --groups direct,ecrecover,macro,reject,hash,batched
+  --recovery libsecp256k1,k256       --groups direct,ecrecover,macro,reject,hash
   --samples N  --sample-ms N  --passes N  --cpu N  --cooldown-seconds N
   --disable-slp  --unmodified-tiny  --per-fixture
   --session PATH [--resume]          Run a new session or resume verified tasks
