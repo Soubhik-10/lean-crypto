@@ -44,3 +44,37 @@ projected to individual chains and paths in wire order. The proof allows
 an arbitrary split between batched and scalar steps within each chain.
 It does not verify the SIMD refill scheduler, lane transport, SHAKE
 implementation or compiler.
+
+## Checked keys and signing
+
+[SlhConstruction](SlhConstruction.lean) instantiates checked import with the
+top XMSS tree at layer `layers - 1`, tree zero. The daily checker matches the
+seed slices and root call in `from_bytes_checked`, the promoted parameter
+table and arguments in release MIR, and the body of `Params::public_root`.
+A checked encoding has exactly four fields. Its fourth field must match
+the root computed from the first and third. The PRF field is used when
+signing and does not affect import. The 256s and 256f encodings both have
+128 bytes. The same bytes pass both checks exactly when the embedded root
+matches both trees. Raw import tests only length. With an exact cache size,
+successful raw import followed by preparation is equivalent to checked
+import of the same key. All generated keys pass unchanged.
+
+The stack invariant relates fifteen slots and a byte slice to the logical
+tree after each push. Remaining merges plus the current level equal the
+tree height, which is at most fourteen. A sibling replaces exactly the
+node at byte offset `level * N`. The proof follows the selected FORS
+secret and WOTS+ signature, ordered roots and each layer's shift and mask.
+For a prepared key, the top layer reads the cached path. Both paths
+produce the same exact wire bytes for any supplied random field or the
+deterministic public seed. The public verifier accepts these bytes for
+the same message and context. The existing buffer results apply to
+invalid contexts, wrong destination lengths and failed random draws.
+
+The `Ordered` interface requires the WOTS+ leaf and signature chains in
+order and the FORS group's addressed leaves and optional selected secret.
+The scalar instance uses width one. For SIMD these are the per-operation
+batching contracts. This proof takes those equations as premises and
+checks the indexing of full and partial cache groups. It assumes the
+hash contract above, normal execution, exclusive buffer access and the
+trusted translation from Rust and release MIR. It makes no claim about
+entropy, timing, compiler correctness or the underlying permutation.
