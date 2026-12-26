@@ -188,6 +188,7 @@ def check(build, variants, native, evidence):
                 compile_module("Dsa/RustMlWrapper", build)
                 compile_module("Dsa/MlPacking")
                 compile_module("Dsa/MlWrapper")
+                compile_module("Dsa/MlSigning")
     for variant in variants:
         compile_module("Dsa/" + variant)
     lean("--run", "Dsa/Audit.lean", *variants)
