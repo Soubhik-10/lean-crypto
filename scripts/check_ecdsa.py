@@ -14,8 +14,8 @@ from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate
 PINS = {
     "p521.rs": "15de31fe9e9ea248f36dec033b0ea4cf93de1eb51922be78187fe56dfd6e1d76",
     "constants/p521.rs": "6dde9fc8c327f8232ae3ec5b3524abb91808252b3e294e440b6ab8b28e36ab25",
-    "api.rs": "bf3afa294c55db9003b83b5036d85a7413e06f67e32c7678db2cef42f979132b",
-    "point.rs": "0d449b129032f565bdafb9acd9f5736d00850a2de2fcfd9393edc0e0999902b4",
+    "api.rs": "79a5a421329bfdf593afd27d814a2a3f60631d9181ebcce5ced7cfbdb800af30",
+    "point.rs": "fdbeaf31e2643771927d708de0918a1a80b2f504c5ea519fec559128f4b5e337",
     "arithmetic.rs": "bf12d43491ef168e2e87aa24b980c9d71501b920372f258d9b898223764f0cf0",
     "p384.rs": "4c775141aeaaced76fb7b95808283c29f688a2c2377c90d9b419c5047a7ae64e",
     "constants/p384.rs": "d7b6b7657a0521b124ea62fbb815bdbaa2e353046d9d5a62ebcdaad75293a260",
@@ -236,7 +236,9 @@ def translate(src):
     for source, operations in (
         (api, ["SigningKey::from_scalar(api::random_scalar(&CURVE, rng))",
                "rng.fill_bytes(&mut bytes[..curve.bytes])", "0xff >> (curve.bytes * 8 - curve.bits)",
-               "let nonce = next_nonce();", "let (x, _) = affine.ok_or_else(Error::new)?;",
+               "let nonce = next_nonce(); let mut point = curve.mul_generator(nonce.0); "
+               "let affine = point.affine_x(curve); point.zeroize(); let x = affine.ok_or_else(Error::new)?;",
+               "let affine = point.to_affine(&CURVE); point.zeroize(); let (x, y) = affine.ok_or_else(Error::new)?;",
                "!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)",
                "mul_add_public(u, point, v, curve)", "has_signature_x(r, curve)",
                "if bytes.len() != SECRET_KEY_BYTES"]),

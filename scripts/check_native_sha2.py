@@ -20,7 +20,7 @@ MANIFEST = SRC.parent / "Cargo.toml"
 PINS = {
     "sha2": "b80595a88149f44649d0f906def4630083866cba50a55a3503ad17ac790face0",
     "lib": "a240d80f72cc5112efed5d1d7b66463612a4f44dcfdcb6fadaf52729cbd08c4b",
-    "api": "bf3afa294c55db9003b83b5036d85a7413e06f67e32c7678db2cef42f979132b",
+    "api": "79a5a421329bfdf593afd27d814a2a3f60631d9181ebcce5ced7cfbdb800af30",
     "p384": "4c775141aeaaced76fb7b95808283c29f688a2c2377c90d9b419c5047a7ae64e",
     "p521": "15de31fe9e9ea248f36dec033b0ea4cf93de1eb51922be78187fe56dfd6e1d76",
 }
