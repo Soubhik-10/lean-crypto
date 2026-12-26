@@ -1,6 +1,6 @@
 //! The pinned aggregate proof: fixed deferred claim followed by VM proof bytes.
 
-use crate::{BYTECODE_VARIABLES, VerifyError, vm};
+use crate::{DEFERRED_BYTES, VerifyError, vm};
 use alloc::vec::Vec;
 
 /// A decoded aggregate. Decoding does not verify the proof or its expected claims.
@@ -16,17 +16,21 @@ impl AggregateProof {
     /// Call [`crate::Verifier::verify`] to authenticate the complete encoding.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, VerifyError> {
         let (claim, execution) = bytes
-            .split_at_checked((BYTECODE_VARIABLES + 1) * 16)
+            .split_at_checked(DEFERRED_BYTES)
             .ok_or(VerifyError::Encoding)?;
-        let field = |bytes: &[u8]| {
-            vm::E::new(
-                u64::from_le_bytes(bytes[..8].try_into().unwrap()),
-                u64::from_le_bytes(bytes[8..].try_into().unwrap()),
-            )
+        let field = |limbs: &[[u8; 8]; 3]| {
+            let [a, b, c] = limbs.map(u64::from_le_bytes);
+            vm::E::new(a, b, c)
         };
-        let (value, point) = claim.as_chunks::<16>().0.split_last().unwrap();
+        let (value, point) = claim
+            .as_chunks::<8>()
+            .0
+            .as_chunks::<3>()
+            .0
+            .split_last()
+            .unwrap();
         Ok(Self {
-            point: point.iter().map(|bytes| field(bytes)).collect(),
+            point: point.iter().map(field).collect(),
             value: field(value),
             execution: execution.to_vec(),
         })
@@ -34,10 +38,9 @@ impl AggregateProof {
 
     /// Serializes the deferred claim and VM proof without claims or a version tag.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity((BYTECODE_VARIABLES + 1) * 16 + self.execution.len());
+        let mut bytes = Vec::with_capacity(DEFERRED_BYTES + self.execution.len());
         for value in self.point.iter().chain(core::iter::once(&self.value)) {
-            bytes.extend(value.c0.to_le_bytes());
-            bytes.extend(value.c1.to_le_bytes());
+            bytes.extend(value.to_bytes());
         }
         bytes.extend_from_slice(&self.execution);
         bytes

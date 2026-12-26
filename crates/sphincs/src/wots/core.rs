@@ -169,8 +169,8 @@ fn find_encoding(
     counter_limit: u64,
 ) -> Option<(u32, [u8; WOTS_CHAINS])> {
     let mut counter = 0u64;
-    #[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
-    if NODE_BYTES == 20 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
         use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
 
         while counter_limit - counter >= WIDTH as u64 {
@@ -208,6 +208,7 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
     {
         use super::hash::VERIFY_BATCH_WIDTH as WIDTH;
         const { assert!(WOTS_CHAINS.is_multiple_of(WIDTH)) };
+        #[cfg(any(not(target_feature = "avx2"), feature = "fast-keccak"))]
         let mut addresses = core::array::from_fn(|_| address.clone());
         let mut chain = 0;
         while chain < WOTS_CHAINS {
@@ -218,26 +219,20 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
                 lane += 1;
             }
             // Only the four-lane AVX2 backend benefits from reusing packed inputs.
-            #[cfg(all(
-                feature = "v160",
-                target_feature = "avx2",
-                not(feature = "fast-keccak")
-            ))]
-            if NODE_BYTES == 20 {
-                let nodes = address.chain_ends(chain, values);
-                super::hash::append_nodes(&mut ends, &nodes);
-                chain += WIDTH;
-                continue;
-            }
-            let mut step = 0;
-            while step < CHAIN_END {
-                let mut lane = 0;
-                while lane < WIDTH {
-                    addresses[lane].set_position((chain + lane) as u32, u32::from(step));
-                    lane += 1;
+            #[cfg(all(target_feature = "avx2", not(feature = "fast-keccak")))]
+            let values = address.chain_ends(chain, values);
+            #[cfg(any(not(target_feature = "avx2"), feature = "fast-keccak"))]
+            {
+                let mut step = 0;
+                while step < CHAIN_END {
+                    let mut lane = 0;
+                    while lane < WIDTH {
+                        addresses[lane].set_position((chain + lane) as u32, u32::from(step));
+                        lane += 1;
+                    }
+                    values = HashContext::hash_nodes(&mut addresses, values);
+                    step += 1;
                 }
-                values = HashContext::hash_nodes(&mut addresses, values);
-                step += 1;
             }
             super::hash::append_nodes(&mut ends, &values);
             chain += WIDTH;
@@ -258,7 +253,6 @@ pub(crate) fn public_leaf(address: &mut HashContext, seed: &B256, key_pair: u32)
 
 #[cfg(all(
     test,
-    feature = "v160",
     not(feature = "fast-keccak"),
     target_arch = "x86_64",
     target_feature = "avx2"
@@ -309,7 +303,7 @@ pub(crate) fn sign(
     Some(())
 }
 
-#[cfg(all(feature = "v160", target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[test]
 fn encoding_batches_preserve_counter_order_and_budget() {
     use super::hash::VERIFY_BATCH_WIDTH as WIDTH;

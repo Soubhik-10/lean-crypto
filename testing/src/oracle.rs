@@ -74,7 +74,7 @@ pub fn check_verification(
             stage,
             format!("ours={ours}, reference={reference}, expected={expected:?}"),
         );
-        let mut wire = Vec::with_capacity(72 + signature.len());
+        let mut wire = Vec::with_capacity(key.len() + message.len() + signature.len());
         wire.extend_from_slice(&key.0);
         wire.extend_from_slice(&message.0);
         wire.extend_from_slice(signature);

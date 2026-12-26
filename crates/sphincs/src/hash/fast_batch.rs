@@ -39,5 +39,4 @@ pub(super) fn hash<const N: usize>(inputs: [[u8; N]; WIDTH]) -> [Node; WIDTH] {
     }
 }
 
-#[cfg(feature = "v160")]
 pub(super) use fallback::{WIDTH as MESSAGE_WIDTH, Word, permute};

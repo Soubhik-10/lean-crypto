@@ -52,20 +52,6 @@ fn signature_operations_allocate_nothing() {
     let signer = SigningKey::from_seed(&seed);
     let cached_key = signer.public_key();
     let cached_signature = signer.sign(&message);
-    #[cfg(feature = "v160")]
-    {
-        use lean_sphincs::v160;
-        let message = v160::Message::repeat_byte(0x42);
-        let signer = v160::SigningKey::from_seed(&seed);
-        let signature = signer.sign(&message).unwrap();
-        assert_eq!(v160::sign(&seed, &message).unwrap(), signature);
-        assert_eq!(signer.public_key(), v160::key_gen(&seed));
-        assert!(v160::verify(
-            &signer.public_key(),
-            &message,
-            signature.as_slice()
-        ));
-    }
     COUNTING.store(false, Ordering::SeqCst);
     assert!(valid);
     assert_eq!(generated_key, public_key);

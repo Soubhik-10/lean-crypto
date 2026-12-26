@@ -8,11 +8,11 @@ use alloy_primitives::B256;
 ///
 /// Both signature lists must be strictly sorted `(public_key, message)` pairs,
 /// without duplicates. Reconstruct the expected claims independently of the
-/// proof sender. Messages are exact 36-byte values; transaction hashing and
+/// proof sender. Messages are exact 40-byte values. Transaction hashing and
 /// signing domains are the caller's responsibility.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AggregateClaims {
-    /// leanXMSS public keys (`merkle_root || public_param`) and signed messages.
+    /// leanXMSS public keys (`public_param || merkle_root`) and signed messages.
     pub lean_xmss: Vec<(PublicKey, Message)>,
     /// leanSPHINCS public keys (`PK.seed || PK.root`) and signed messages.
     pub lean_sphincs: Vec<(PublicKey, Message)>,

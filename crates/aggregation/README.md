@@ -1,13 +1,15 @@
 # lean-aggregation
 
-leanSPHINCS aggregation using leanVM's `bindings-v0.23.0-beta.3` backend at
-`c61a17c4349fc810cb3715cf6d7ae71a871da365`. Claims use 36-byte public keys and
-messages.
+This crate aggregates leanSPHINCS 160-v1 signatures under protocol 13.
+It accepts the standalone signer's 40-byte public keys, exact 40-byte messages
+and 6,772-byte signatures. Store the protocol version alongside the proof
+and claims. Archived beta.3 proofs need their original verifier and claims.
 
 `Claims` sorts and deduplicates `(PublicKey, Message)` pairs in reference order.
 It supports `no_std` with `alloc`. The default `std` feature enables the reference
-prover and verifier; `experimental-prover` selects the reference experimental
-prover. `asm-keccak` accelerates native signature admission.
+prover and verifier. The previous `experimental-prover` feature remains an
+alias for `std`. The `asm-keccak` feature enables the assembly backend for
+native signature admission.
 
 ```rust
 use lean_aggregation::{Claims, Message, PublicKey};
@@ -18,18 +20,21 @@ let claims = Claims::new([(key, message), (key, message)]);
 assert_eq!(claims.len(), 1);
 ```
 
-Call `setup` once before proving. `Aggregator::add_signature` checks the native
-signature before retaining its unchanged bytes. `add_child` consumes a verified
-child aggregate. `prove` either preserves all input claims or proves a supplied
-covered subset. Children move their buffers rather than cloning them.
+Call `setup` once before proving or verifying. `Aggregator::add_signature`
+checks the native signature before retaining its unchanged bytes. `add_child`
+moves a verified child's buffers into the aggregator. `prove` either preserves
+all input claims or proves a supplied covered subset.
 
-Received proof bytes do not contain trusted claims: reconstruct expected claims
-independently and use `Aggregate::from_bytes`. The reference backend checks the
-complete proof, including the deferred bytecode claim. Bound untrusted proof
-lengths and signature counts before admission. Proving is blocking and uses
-substantial memory.
+Reconstruct expected claims independently and use `Aggregate::from_bytes`.
+The reference backend checks the complete proof, including the deferred
+bytecode claim. Bound untrusted proof lengths and signature counts before
+admission. Proving is blocking and uses substantial memory.
 
-This adapter covers leanSPHINCS claims; its XMSS list is empty and its DA
+The backend limits each node to a weight of 200,000. Each child contributes
+8,200 plus one per child claim. Each fresh signature contributes 100. The
+weight limit can be reached before `MAX_RECURSIONS`.
+
+This adapter covers leanSPHINCS claims. Its XMSS list is empty and its DA
 commitment absent. It performs no transaction hashing or signing-domain mapping.
 
 ```sh
@@ -40,4 +45,5 @@ cargo test -p lean-aggregation --release --no-default-features
 ## Benchmark scope
 
 The [prover benchmarks](../../benchmarks/archive/PROVING_RESULTS.md) use older
-revisions. The [beta.3 report](../../benchmarks/README.md) covers standalone signatures.
+revisions. The [benchmark reports](../../benchmarks/README.md) identify the
+protocol measured in each run.

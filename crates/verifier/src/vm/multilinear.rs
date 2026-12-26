@@ -88,7 +88,7 @@ pub fn dot(left: &[E], right: &[E]) -> E {
 
 /// `pad_n(point)`, the multilinear extension of `[z >= n]`, `n <= 2^len(point)` (lemma lem:suffix).
 pub fn padding_weight(point: &[E], n: u64) -> E {
-    let bit = |k: usize| E::new(n >> k & 1, 0);
+    let bit = |k: usize| E::new(n >> k & 1, 0, 0);
     let low = point.iter().enumerate().fold(E::ONE, |pad, (k, &r)| {
         (E::ONE + bit(k)) * r + (E::ONE + bit(k) + r) * pad
     });
@@ -104,24 +104,6 @@ pub fn index_mle(point: &[E]) -> E {
         generator_power = generator_power.square();
     }
     result
-}
-
-/// The successor multilinear at `(x, t)`, both LSB-first: 1 on the cube when `t = x + 1`, 0 elsewhere, `x + 1` wrapping
-/// to nothing. `x + 1 = t` when, for some `k`, `x`'s bits below `k` are 1 and `t`'s 0, `x_k = 0`, `t_k = 1`, and they
-/// agree above.
-pub fn next_eval(x: &[E], t: &[E]) -> E {
-    assert_eq!(x.len(), t.len());
-    let mut above = vec![E::ONE; x.len() + 1];
-    for k in (0..x.len()).rev() {
-        above[k] = above[k + 1] * (x[k] * t[k] + (E::ONE + x[k]) * (E::ONE + t[k]));
-    }
-    let mut below = E::ONE;
-    let mut sum = E::ZERO;
-    for k in 0..x.len() {
-        sum += below * (E::ONE + x[k]) * t[k] * above[k + 1];
-        below *= x[k] * (E::ONE + t[k]);
-    }
-    sum
 }
 
 /// A polynomial at `point`, by Horner over its coefficients, constant first.
@@ -167,6 +149,6 @@ pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {
 
 fn selector_point(selector: u64, length: usize) -> Vec<E> {
     (0..length)
-        .map(|bit| E::new(selector >> bit & 1, 0))
+        .map(|bit| E::new(selector >> bit & 1, 0, 0))
         .collect()
 }

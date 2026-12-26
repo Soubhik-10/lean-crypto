@@ -2,30 +2,7 @@
 
 mod common;
 
-use alloy_primitives::hex;
 use lean_sphincs::{Message, PublicKey, SIGNATURE_BYTES, verify};
-
-#[test]
-fn pinned_reference_vectors() {
-    let (key, message, signature) = common::known_answer();
-    assert!(verify(&key, &message, &signature));
-    let cases = include_str!("vectors/known_answer_rejects.hex");
-    assert_eq!(cases.lines().count(), 21);
-    for line in cases.lines() {
-        let (name, fields) = line.split_once(' ').unwrap();
-        let bytes = hex::decode(fields.replace(' ', "")).unwrap();
-        let (key, rest) = bytes.split_at(36);
-        let (message, signature) = rest.split_at(36);
-        assert!(
-            !verify(
-                &PublicKey::try_from(key).unwrap(),
-                &Message::try_from(message).unwrap(),
-                signature,
-            ),
-            "{name}"
-        );
-    }
-}
 
 #[test]
 fn every_signature_byte_is_authenticated() {

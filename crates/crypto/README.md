@@ -18,16 +18,19 @@ cargo run --release -p lean-crypto --example lean_sphincs
 ```
 
 `SigningKey::from_seed` borrows a uniformly random 32-byte secret seed and builds
-the public tree once. Reuse the signer for each domain-separated 36-byte message.
-Track the limit of 340,000 distinct messages across all uses of a seed.
+the public tree once. Supply all 40 message bytes using the application encoding.
+Count every request against the limit of 130,687 per seed across all devices,
+including repeated requests and failures.
 
-The tree alone takes about 36 KiB inside `SigningKey`. If the key lives on the
+The tree alone takes about 40 KiB inside `SigningKey`. If the key lives on the
 stack, allow additional stack space for construction and signing. Check the
 peak stack usage on your target, especially on embedded devices.
 
 Use `signer.verifying_key()` to get the cached public key or
 `sphincs::VerifyingKey::from(public_key)` to import one. `key.as_ref()` borrows
-its 36 encoded bytes. Both keys report `Scheme::LeanSphincs`.
+its 40 encoded bytes. Both keys report `Scheme::LeanSphincs160` and the
+signature is 6,772 bytes. `Scheme::LeanSphincs` remains reserved for historical
+beta.3 records. See the [migration guide](../sphincs/MIGRATION.md).
 
 Enable `asm-keccak` for assembly hashing. Disable default features to use
 `Signer`, `Verifier` and `Scheme` without any dependencies.

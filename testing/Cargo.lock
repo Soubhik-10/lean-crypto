@@ -1194,7 +1194,7 @@ dependencies = [
 [[package]]
 name = "keccak256"
 version = "0.1.0"
-source = "git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365#c61a17c4349fc810cb3715cf6d7ae71a871da365"
+source = "git+https://github.com/leanEthereum/leanVM?rev=5693a0f899bf77f02e59c567e88c8ac22302555a#5693a0f899bf77f02e59c567e88c8ac22302555a"
 
 [[package]]
 name = "konst"
@@ -1244,7 +1244,7 @@ dependencies = [
 [[package]]
 name = "lean_sphincs"
 version = "0.1.0"
-source = "git+https://github.com/leanEthereum/leanVM?rev=c61a17c4349fc810cb3715cf6d7ae71a871da365#c61a17c4349fc810cb3715cf6d7ae71a871da365"
+source = "git+https://github.com/leanEthereum/leanVM?rev=5693a0f899bf77f02e59c567e88c8ac22302555a#5693a0f899bf77f02e59c567e88c8ac22302555a"
 dependencies = [
  "keccak256",
 ]

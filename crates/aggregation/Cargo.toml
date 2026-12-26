@@ -24,7 +24,8 @@ lean_vm = { workspace = true, optional = true }
 default = ["std"]
 std = ["dep:lean_vm"]
 asm-keccak = ["lean-sphincs/asm-keccak"]
-experimental-prover = ["std", "lean_vm/experimental_prover"]
+# The pinned backend has one prover. Preserve existing feature selections.
+experimental-prover = ["std"]
 
 [[bench]]
 name = "adapter"

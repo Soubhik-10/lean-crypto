@@ -16,13 +16,14 @@ The scripts do not change power settings or CPU frequency policy.
 
 ## Compare ours, leanVM and ecrecover
 
-For the current same-scheme comparison against pinned leanVM beta.3
-`c61a17c4349fc810cb3715cf6d7ae71a871da365`, use:
+The standalone comparison uses 160-v1 and the Keccak reference from leanVM
+`bindings-v0.26.0` at `5693a0f899bf77f02e59c567e88c8ac22302555a`.
+Use a new session for this revision.
 
 ```sh
 bash benchmarks/compare.sh sphincs-full plan --passes 2
 bash benchmarks/compare.sh sphincs-full build --passes 2
-bash benchmarks/compare.sh sphincs-full --passes 2 --session benchmarks/results/sphincs-beta3-full
+bash benchmarks/compare.sh sphincs-full --passes 2 --session benchmarks/results/sphincs-160-v1-full
 ```
 
 This selects SSE2 and AVX2 with RustCrypto and assembly hashing, 11 shared
@@ -32,8 +33,8 @@ It uses 100 ms warmup and a 20 ms adaptive batch target. Each configuration has
 cases and 42 hash cases. Wire APIs cover the mixed corpus and three individual
 fixtures. It starts no aggregation or proof workload. The shorter `sphincs`
 preset selects mixed wire APIs and rejection cases only. Presets default to
-three passes unless overridden. The [current results](README.md) retain all
-32,736 sample batches and the observed process variation.
+three passes unless overridden. The [historical beta.3 results](README.md)
+retain all 32,736 sample batches for the 144-bit profile.
 
 Run these from the existing repository. The focused entrypoint builds, measures
 and reports automatically. Published historical measurements retain their
@@ -94,7 +95,7 @@ reports and setup fingerprints. No result is written into the repository README.
 
 This preset was not run in the 10 December 2026 campaign. Published aggregate
 verification, aggregation and proving results remain explicitly historical,
-with their original revisions and formats; they are not new beta.3 timings.
+with their original revisions and formats.
 
 The verifier preset uses the same CPU-allocation, process-launch and machine/source
 fingerprint helpers. It compares the independent `lean-verifier` with its pinned

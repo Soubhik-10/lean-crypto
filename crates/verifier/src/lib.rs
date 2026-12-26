@@ -23,12 +23,18 @@ mod proof;
 mod verifier;
 
 pub use alloy_primitives::B256;
-/// A signature public key in the pinned 144-bit configuration.
-pub type PublicKey = alloy_primitives::FixedBytes<36>;
-/// An exact message in the pinned 144-bit configuration.
-pub type Message = alloy_primitives::FixedBytes<36>;
+/// Size of a public key in either signature scheme.
+pub const PUBLIC_KEY_BYTES: usize = 40;
+/// Size of a message in either signature scheme.
+pub const MESSAGE_BYTES: usize = 40;
+/// A 160-v1 public key, encoded as the public parameter followed by the root.
+pub type PublicKey = alloy_primitives::FixedBytes<PUBLIC_KEY_BYTES>;
+/// An exact 160-v1 message.
+pub type Message = alloy_primitives::FixedBytes<MESSAGE_BYTES>;
 pub use claims::AggregateClaims;
 pub use error::VerifyError;
-pub use profile::{BYTECODE_VARIABLES, PROGRAM_IV, PROGRAM_WORDS, REFERENCE_REVISION};
+pub use profile::{
+    BYTECODE_VARIABLES, DEFERRED_BYTES, FIELD_BYTES, PROGRAM_IV, PROGRAM_WORDS, REFERENCE_REVISION,
+};
 pub use proof::AggregateProof;
 pub use verifier::Verifier;

@@ -30,11 +30,11 @@ cpufeatures = { version = "0.2.17", optional = true }
 
 [dev-dependencies]
 reference-sphincs.workspace = true
-serde_json.workspace = true
 
 [features]
 default = []
 shared-shake = ["dep:lean-shake"]
+# Compatibility for callers that selected 160-v1 before it became the only profile.
 v160 = []
 v160-parallel = ["v160", "dep:rayon-core"]
 fast-keccak = ["dep:cpufeatures"]
@@ -43,4 +43,3 @@ asm-keccak = ["alloy-primitives/asm-keccak"]
 [[bench]]
 name = "keccak_backend"
 harness = false
-required-features = ["v160"]

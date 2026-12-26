@@ -1,7 +1,7 @@
 # lean-crypto
 
-Rust crates for ML-DSA, SLH-DSA, leanSPHINCS, ECDSA signatures and aggregate proofs.
-Aggregate formats remain compatible with [leanVM beta.3](https://github.com/leanEthereum/leanVM/tree/c61a17c4349fc810cb3715cf6d7ae71a871da365).
+Rust crates for signing and verifying leanSPHINCS, ML-DSA, SLH-DSA and ECDSA
+signatures, with support for aggregating leanSPHINCS signatures into proofs.
 
 | Crate | Purpose |
 | --- | --- |
@@ -11,8 +11,8 @@ Aggregate formats remain compatible with [leanVM beta.3](https://github.com/lean
 | [lean-sphincs](crates/sphincs) | Allocation-free key generation, deterministic signing and verification |
 | [lean-shake](crates/shake) | Opt-in shared SHAKE128 and SHAKE256 streams |
 | [lean-ecdsa](crates/ecdsa) | P-384/SHA-384 and P-521/SHA-512 key generation, signing and verification |
-| [lean-aggregation](crates/aggregation) | Proof aggregation through the pinned leanVM backend |
-| [lean-verifier](crates/verifier) | Independent native verification of the pinned aggregate protocol |
+| [lean-aggregation](crates/aggregation) | Check 160-v1 signatures, merge proofs and retain selected claims |
+| [lean-verifier](crates/verifier) | Verify protocol 13 proofs against independently supplied claims |
 
 ## Supported schemes
 
@@ -20,8 +20,7 @@ Sizes are raw encoded bytes. A seed is the secret input accepted by the signing 
 
 | Scheme | Security designation | Public key | Secret key / seed | Signature |
 | --- | --- | ---: | ---: | ---: |
-| [leanSPHINCS 144-bit](crates/sphincs) | 144-bit profile | 36 | 32-byte seed | 5,646 |
-| leanSPHINCS 160-v1 | 160-bit profile | 40 | 32-byte seed | 6,772 |
+| [leanSPHINCS 160-v1](crates/sphincs) | 160-v1 profile | 40 | 32-byte seed | 6,772 |
 | [ML-DSA-44](crates/ml-dsa) | NIST category 2 | 1,312 | 32-byte seed | 2,420 |
 | ML-DSA-65 | NIST category 3 | 1,952 | 32-byte seed | 3,309 |
 | [SLH-DSA-SHAKE-128s](crates/slh-dsa) | NIST category 1 | 32 | 64 | 7,856 |
@@ -32,8 +31,7 @@ Sizes are raw encoded bytes. A seed is the secret input accepted by the signing 
 
 NIST categories and standardized sizes follow [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=25)
 and [FIPS 205](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=53).
-The leanSPHINCS numbers identify its parameter profiles. Expanded ML-DSA secret
-key encodings are 2,560 / 4,032 bytes; this API takes 32-byte seeds instead.
+Expanded ML-DSA secret keys occupy 2,560 or 4,032 bytes. Both ML-DSA variants take 32-byte seeds.
 The shared signing API enables ML-DSA and SLH-DSA with its optional
 `ml-dsa` and `slh-dsa` features. Both use pure mode. For ECDSA, select
 `p384` or `p521` independently and supply a cryptographic RNG to
@@ -41,15 +39,27 @@ The shared signing API enables ML-DSA and SLH-DSA with its optional
 ECDSA public-key sizes list compressed / uncompressed SEC1 encodings; the
 classical security designations follow [NIST's comparable-strength table](https://csrc.nist.gov/csrc/media/projects/cryptographic-module-validation-program/documents/fips140-2/fips1402ig.pdf#page=126).
 
-Start with the [leanSPHINCS signing example](crates/sphincs/README.md).
-The default API signs exact 36-byte messages; callers must track its limit of
-340,000 distinct messages per key. Enable the `lean-sphincs` crate's `v160`
-feature for `lean_sphincs::v160`, compatible with leanVM v0.25.0 and exact
-40-byte messages. Count all requests toward its 130,687 limit, including
-repeats and failures.
+## leanSPHINCS signing and aggregation
+
+The [signing API](crates/sphincs/README.md) and `lean_sphincs::v160` expose
+the same 160-v1 implementation. The shared API reports `Scheme::LeanSphincs160`.
+Each seed allows **130,687 signing requests** across all devices.
+Count repeated messages and failed requests toward that limit.
+
+Pass the 40-byte public key, exact 40-byte message and 6,772-byte signature
+directly to [`Aggregator::add_signature`](crates/aggregation). The aggregator
+checks each signature before adding it to a proof.
+
+Store the protocol version and claims alongside the proof. The proof bytes
+omit both. For protocol 13, reconstruct the expected claims independently
+and call [`Verifier::verify`](crates/verifier). Older proofs require the
+matching historical verifier and program. See the [migration guide](crates/sphincs/MIGRATION.md)
+before rotating keys or importing archived records.
 
 All crates support `no_std` on Rust 1.90. Aggregation claims and the independent
-verifier require `alloc`. The reference prover requires `std` and Rust 1.97.1.
+verifier require `alloc`. Proof generation requires `std` and uses Rust 1.97.1 in CI.
+
+## ECDSA
 
 `lean-ecdsa` supports P-384 with SHA-384 and P-521 with SHA-512. Their prehash
 inputs are 48 and 64 bytes; raw `r || s` signatures are 96 and 132 bytes.
@@ -63,19 +73,10 @@ failure behavior and the limits of the implementation checks.
 
 ## Benchmarks
 
-Each cell shows **lean-sphincs / leanVM beta.3**. Medians cover 88 batches
-per case on an AMD Ryzen 9 8940HX with Rust 1.97.1, measured 10 December 2026.
-
-| Configuration | Wire verification (µs) | Signing (ms) | Key generation (ms) |
-| --- | ---: | ---: | ---: |
-| SSE2, RustCrypto | 126.00 / 212.33 | 96.95 / 145.11 | 80.66 / 127.20 |
-| SSE2, assembly | 121.90 / 207.52 | 94.05 / 144.54 | 80.09 / 127.15 |
-| AVX2, RustCrypto | 71.14 / 176.60 | 53.81 / 51.80 | 41.16 / 44.73 |
-| AVX2, assembly | 68.87 / 178.80 | 52.68 / 52.19 | 41.37 / 45.06 |
-
-The [benchmark report](benchmarks/README.md) includes raw data, timing ranges and
-reproduction commands. [Aggregate measurements](benchmarks/README.md#historical-aggregation-results)
-use an older proof format.
+The [160-v1 Keccak experiment](crates/keccak/README.md) includes current-profile
+end-to-end measurements and raw data. The [historical benchmark report](benchmarks/README.md)
+retains results for retired profiles; those timings do not describe the current signer.
+The [ECDSA benchmarks](crates/ecdsa/README.md) compare the native curves with RustCrypto.
 
 ## Development
 
@@ -88,10 +89,10 @@ cargo fmt --all --check
 ```
 
 - [Differential tests](testing/README.md) and [fuzzing](fuzz/README.md)
-- The [source certificate](formal/README.md) covers the recorded 144-bit sources.
+- [Functional verification](formal/README.md) records current contract coverage and remaining obligations.
 - The [release workflow](.github/workflows/release.yml) publishes only `lean-sphincs`.
 
 ## License
 
-MIT OR Apache-2.0. Current pinned leanVM fixtures retain the upstream
-MIT/Apache-2.0 licenses. See their [provenance](crates/sphincs/tests/vectors/README.md).
+MIT OR Apache-2.0. The [test vectors](crates/sphincs/tests/vectors/README.md)
+retain their original licenses and provenance.

@@ -23,8 +23,8 @@ def main():
         assert hashlib.sha256((reference / name).read_bytes()).hexdigest() == expected, name
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
     for crate, section, names in (
-        ("aggregation", "dependencies", ("lean_vm",)),
         ("sphincs", "dev-dependencies", ("reference-sphincs",)),
+        ("aggregation", "dependencies", ("lean_vm",)),
         ("verifier", "dev-dependencies", ("lean_vm", "reference-aggregation", "reference-verifier")),
     ):
         manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())
@@ -35,7 +35,7 @@ def main():
     profile = (ROOT / "crates/verifier/src/profile.rs").read_text()
     revision = re.search(r'pub const REFERENCE_REVISION: &str\s*=\s*"([0-9a-f]+)";', profile)
     assert revision and revision[1] == actual, "profile reference revision"
-    for name in ("Statement", "common", "lean_vm", "lean_xmss", "lean_sphincs", "lean_da"):
+    for name in ("Spec", "Security", "Proofs/fast", "Proofs/common", "Proofs/lean_vm"):
         directory = reference / "formal" / name
         assert (directory / "lean-toolchain").read_text().strip() == TOOLCHAIN, name
         config = (directory / "lakefile.toml").read_text()

@@ -33,7 +33,8 @@ fn reference_claims(claims: &Claims) -> AggregateClaims {
 fn invalid_signatures_are_rejected_before_proving() {
     let (key, message, signature) = signed(4, 7);
     let mut inputs = Aggregator::default();
-    for length in [0, 1, signature.len() - 1] {
+    // Include the historical beta.3 wire length.
+    for length in [0, 1, 5646, signature.len() - 1] {
         assert_eq!(
             inputs.add_signature(&key, &message, &signature[..length]),
             Err(AggregateError::InvalidSignature)
@@ -45,7 +46,7 @@ fn invalid_signatures_are_rejected_before_proving() {
         inputs.add_signature(&key, &message, &extended),
         Err(AggregateError::InvalidSignature)
     );
-    for offset in [0, 18, 3186, signature.len() - 1] {
+    for offset in [0, 20, 3760, signature.len() - 1] {
         let mut changed = signature;
         changed[offset] ^= 1;
         assert_eq!(
@@ -53,12 +54,16 @@ fn invalid_signatures_are_rejected_before_proving() {
             Err(AggregateError::InvalidSignature)
         );
     }
+    let mut wrong_key = key;
+    wrong_key[39] ^= 1;
+    let mut wrong_message = message;
+    wrong_message[39] ^= 1;
     assert_eq!(
-        inputs.add_signature(&PublicKey::ZERO, &message, signature.as_slice()),
+        inputs.add_signature(&wrong_key, &message, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
-        inputs.add_signature(&key, &Message::ZERO, signature.as_slice()),
+        inputs.add_signature(&key, &wrong_message, signature.as_slice()),
         Err(AggregateError::InvalidSignature)
     );
     assert_eq!(
@@ -124,7 +129,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
             AggregateError::InvalidChild
         );
     }
-    for length in [0, 1, 8, bytes.len() / 2, bytes.len() - 1] {
+    for length in [0, 1, 8, 16, 24, bytes.len() / 2, bytes.len() - 1] {
         assert_eq!(
             Aggregate::from_bytes(expected.clone(), &bytes[..length]).unwrap_err(),
             AggregateError::InvalidChild
@@ -136,7 +141,7 @@ fn reference_proofs_round_trip_merge_and_prune() {
         Aggregate::from_bytes(expected.clone(), &trailing).unwrap_err(),
         AggregateError::InvalidChild
     );
-    for offset in [0, 8, bytes.len() / 2, bytes.len() - 1] {
+    for offset in [0, 8, 16, 24, bytes.len() / 2, bytes.len() - 1] {
         let mut changed = bytes.clone();
         changed[offset] ^= 1;
         assert_eq!(
@@ -196,5 +201,9 @@ fn reference_proofs_round_trip_merge_and_prune() {
         Err(AggregateError::InvalidInput(
             "more than MAX_RECURSIONS children"
         ))
+    );
+    assert_eq!(
+        bounded.prove(None, 1).unwrap_err(),
+        AggregateError::InvalidInput("the node exceeds the size budget")
     );
 }

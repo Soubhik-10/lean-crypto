@@ -21,8 +21,8 @@ fn secret_hashes_bypass_the_enabled_global_cache() {
     assert!(init_keccak_cache(64));
 
     // Prove that feature unification enabled the cache before testing its bypass.
-    // This has the same length as the secret seed-expansion preimage.
-    let probe = [0xa5; 72];
+    // Match the 160-v1 seed-expansion input (public seed, compressed address, secret seed).
+    let probe = [0xa5; 20 + 22 + 32];
     let expected = keccak256_uncached(probe);
     assert_eq!(keccak256(probe), expected);
     assert_eq!(keccak256(probe), expected);

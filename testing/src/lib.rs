@@ -16,7 +16,10 @@ pub use mutations::{check_mutated_fixture, check_wire};
 pub use oracle::{Failure, check_verification, reference_verify};
 
 /// Exact comparison revision; keep synchronized with Cargo.toml.
-pub const REFERENCE_REVISION: &str = "c61a17c4349fc810cb3715cf6d7ae71a871da365";
+pub const REFERENCE_REVISION: &str = "5693a0f899bf77f02e59c567e88c8ac22302555a";
+
+/// A raw signing replay contains a seed followed by one exact message.
+pub const SIGNING_INPUT_BYTES: usize = 32 + lean_sphincs::MESSAGE_BYTES;
 
 /// Hashing backend selected for the implementation under test.
 pub const fn backend() -> &'static str {

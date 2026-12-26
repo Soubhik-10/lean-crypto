@@ -24,7 +24,7 @@ pub use traits::{Signer, Verifier};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Scheme {
-    /// leanSPHINCS.
+    /// Historical leanSPHINCS beta.3 identifier, reserved for existing records.
     LeanSphincs,
     /// ML-DSA-44 (FIPS 204).
     MlDsa44,
@@ -40,4 +40,6 @@ pub enum Scheme {
     EcdsaP384,
     /// ECDSA over P-521 with SHA-512.
     EcdsaP521,
+    /// Standalone leanSPHINCS 160-v1.
+    LeanSphincs160,
 }

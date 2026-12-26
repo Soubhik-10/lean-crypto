@@ -42,7 +42,8 @@ def main():
     for directory in directories:
         base = [directory / "bytecode.bin", directory / "public_input.bin"]
         commands.append(base + [directory / "proof.bin"])
-    sys.path.insert(0, str(reference / "formal/lean_vm/scripts"))
+    scripts = reference / "formal/Proofs/lean_vm/scripts"
+    sys.path.insert(0, str(scripts))
     import proofio
     verdicts = proofio.batch(rust, commands, 10, strict=True)
     assert all(v == "accept" for v in verdicts), verdicts
@@ -53,7 +54,7 @@ def main():
                                 preexec_fn=proofio.limit(10))
         assert result.stdout.strip() == "verification succeeded", result.stdout
     print(f"Accepted {len(commands)} honest cases in Rust and Lean", flush=True)
-    fuzz = load(reference / "formal/lean_vm/scripts/fuzz-verifier.py", "verifier_fuzz")
+    fuzz = load(scripts / "fuzz-verifier.py", "verifier_fuzz")
     log = output / "verifier.tsv"
     invoke(fuzz, [fixtures, "--lean-exe", models / "leanvm-verify", "--rust-exe", rust,
                   "--jobs", args.jobs, "--mutations", args.mutations, "--seed", 1,

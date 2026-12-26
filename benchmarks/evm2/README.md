@@ -1,10 +1,11 @@
 # Signature comparison harness
 
-The standalone suite compares this crate with unmodified leanVM
-[`bindings-v0.23.0-beta.3`](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0-beta.3),
-pinned to `c61a17c4349fc810cb3715cf6d7ae71a871da365`. Both use
-36-byte public keys/messages and 5,646-byte signatures. Setup checks exact
-public-key and deterministic-signature agreement before timing.
+The leanSPHINCS and Keccak references both use leanVM
+[`bindings-v0.26.0`](https://github.com/leanEthereum/leanVM/tree/5693a0f899bf77f02e59c567e88c8ac22302555a).
+The 160-v1 profile uses 40-byte public keys/messages and 6,772-byte signatures.
+Setup checks exact public-key and deterministic-signature agreement before
+timing. The [fixtures](../../crates/sphincs/tests/vectors/v160/README.md)
+retain their [v0.25.0 provenance](https://github.com/leanEthereum/leanVM/tree/9e2be15fa108cebd2b374f20e7e5955af6cacdbf).
 
 ## Full standalone suite
 
@@ -14,7 +15,7 @@ Run from the repository root:
 bash benchmarks/compare.sh sphincs-full plan --passes 2
 bash benchmarks/compare.sh sphincs-full build --passes 2
 bash benchmarks/compare.sh sphincs-full --passes 2 \
-  --session benchmarks/results/sphincs-beta3-full
+  --session benchmarks/results/sphincs-160-v1-full
 ```
 
 Planning and building start no measurements. The final command builds, runs
@@ -55,10 +56,11 @@ manifest and lockfile are isolated from the library workspace.
 
 ## Results and replay
 
-The [current report](../README.md) covers all four configurations and all
-32,736 retained sample batches. It records source/binary hashes, flags,
-resolved Cargo features, iteration counts and timing denominators. No outliers
-are removed. Percentiles describe batch averages, not individual-call latency.
+The [historical beta.3 report](../README.md) covers all four configurations
+and 32,736 retained sample batches for the 144-bit profile. It records source
+and binary hashes, flags, resolved Cargo features, iteration counts and
+timing denominators. All outliers are retained. Percentiles describe batch
+averages.
 
 ```sh
 bash benchmarks/run.sh report \
@@ -76,7 +78,7 @@ cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed --featur
 cargo bench --manifest-path benchmarks/evm2/Cargo.toml --bench codspeed --features v160,asm-keccak
 ```
 
-The `v160_*` cases check leanSPHINCS 160-v1 against leanVM bindings v0.25.0
+The `v160_*` cases check leanSPHINCS 160-v1 against leanVM bindings v0.26.0
 and the pinned 40-byte message and public key vector. `v160_sign` rebuilds
 the key from its seed. `v160_sign_cached` prepares the signing key before
 measurement. Both use the same three inputs. CI tracks simulated results for

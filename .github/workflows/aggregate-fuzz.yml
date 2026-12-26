@@ -63,7 +63,7 @@ jobs:
           if [[ $EVENT_NAME == schedule ]]; then seconds=900; fi
           mkdir -p fuzz/logs
           for target in aggregate_decode aggregate_verify; do
-            cargo +nightly-2026-10-20 fuzz run "$target" --features "$features" -- \
+            cargo +nightly-2026-10-20 fuzz run "$target" "fuzz/corpus/aggregate-v2/$target" --features "$features" -- \
               -max_len=2097152 -max_total_time="$seconds" -timeout=30 -rss_limit_mb=4096 \
               2>&1 | tee "fuzz/logs/$target.log"
           done

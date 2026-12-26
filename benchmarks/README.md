@@ -1,4 +1,8 @@
-# leanSPHINCS beta.3 benchmarks
+# Historical leanSPHINCS beta.3 benchmarks
+
+These measurements use the retired standalone 144-bit profile. They do not
+describe the current 160-v1 implementation. The current benchmark harness uses
+160-v1; no replacement measurements have been collected.
 
 Measured 10 December 2026 using production source
 [`1619000`](https://github.com/Soubhik-10/lean-crypto/commit/1619000a4c36fdde7af30a16dd6119e71ddb06a5)
@@ -77,7 +81,7 @@ No samples or outliers are removed from either retained pass. Operation order
 is randomized within a process; configuration order rotates deterministically.
 
 Hash lengths are `0, 32, 58, 62, 72, 76, 128, 132, 135, 136, 137, 328, 688, 4096`.
-They include current node/encoding/parent preimages, randomizer/message hashing,
+They include beta.3 node/encoding/parent preimages, randomizer/message hashing,
 FORS/WOTS compression and Keccak rate boundaries. The 72-byte row is a generic
 Keccak control, not an isolated SHAKE256 measurement; secret derivation is
 included in signing/key generation. Batched reference hashes are normalized

@@ -9,7 +9,8 @@ fuzz_target!(|data: &[u8]| {
         let program = std::env::var_os("LEAN_AGGREGATE_PROGRAM")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("corpus/aggregate-program.bin")
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("corpus/aggregate-v2/aggregate-program.bin")
             });
         lean_sphincs_testing::aggregate::load_verifier(&program)
     });

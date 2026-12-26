@@ -17,7 +17,11 @@ fn keys_match_the_low_level_api() {
     let signature = Signer::sign(&signer, &message).unwrap();
 
     assert_eq!(format!("{signer:?}"), "SigningKey { .. }");
-    assert_eq!(signer.scheme(), Scheme::LeanSphincs);
+    assert_eq!(signer.scheme(), Scheme::LeanSphincs160);
+    assert_ne!(signer.scheme(), Scheme::LeanSphincs);
+    assert_eq!(public_key.len(), 40);
+    assert_eq!(message.len(), 40);
+    assert_eq!(signature.len(), 6772);
     assert_eq!(key.scheme(), signer.scheme());
     assert_eq!(signer.verifying_key(), key);
     assert_eq!(key.as_ref(), public_key.as_slice());
@@ -26,6 +30,7 @@ fn keys_match_the_low_level_api() {
     assert!(key.verify(&message, signature.as_ref()));
     assert!(!key.verify(&Message::ZERO, signature.as_ref()));
     assert!(!key.verify(&message, &signature[1..]));
+    assert!(!key.verify(&message, &signature[..5646]));
 
     let second = signer.sign(&Message::ZERO).unwrap();
     assert!(key.verify(&Message::ZERO, second.as_ref()));

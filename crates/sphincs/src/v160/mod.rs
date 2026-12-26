@@ -1,13 +1,5 @@
-//! leanSPHINCS 160-v1 from leanVM bindings v0.25.0 at
-//! `9e2be15fa108cebd2b374f20e7e5955af6cacdbf`.
-//!
-//! The caller supplies the exact 40-byte message. The standard profile permits
-//! at most 130,687 signing requests per seed across all devices, including
-//! repeated messages and requests that fail. This module does not count requests.
-//!
-//! A cached signer retains about 40 KiB of public tree nodes inline. Allow
-//! additional stack space for key construction and signing on embedded targets.
-//! The 144-bit source certificate does not cover this parameter set.
+//! leanSPHINCS 160-v1 from leanVM bindings v0.26.0 at
+//! `5693a0f899bf77f02e59c567e88c8ac22302555a`.
 
 #[path = "../fors.rs"]
 mod fors;

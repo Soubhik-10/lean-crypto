@@ -1,21 +1,22 @@
 # Shared verification library
 
-`LeanCrypto` builds with the Lean version in [lean-toolchain](../lean-toolchain).
-The library uses Lean's standard types and has no generated Rust, scheme or
-upstream-model imports. Import [LeanCrypto](../LeanCrypto.lean) or an individual
-module. The audit code is a separate import so executable models need no metaprogramming imports.
+Import `LeanCrypto` or an individual module with the Lean version in
+[lean-toolchain](../lean-toolchain). The library uses standard Lean types and
+does not depend on a scheme's generated Rust names or parameter constants.
 
-## Proof inventory
+| Module | Reusable contracts |
+| --- | --- |
+| `Bytes` | Fixed-width fields, exact parsing, flattening and chunk recovery |
+| `BigEndian` | Byte and bounded-integer encoding round trips |
+| `Hash` | Fixed-output truncation and XOF length, cursor and prefix laws |
+| `Merkle` | Ordered sibling paths and ancestor recovery with parameterized node operations |
+| `OrderedPrefix` | Ordered concatenation and replacement of vector rows |
+| `Signature` | Canonical codecs, typed sign/verify, framing, errors and conditional round trips |
+| `Audit` | Required theorem inventories and transitive assumption checks, including private helpers |
 
-| Original proof or model | Shared part | What stays with the scheme or backend |
-| --- | --- | --- |
-| [Serialization](../RustCrypto/Serialization) and [Merkle](../RustCrypto/Correctness/Merkle.lean) | [Bytes](Bytes.lean) uses `List UInt8` and `Vector UInt8 n`. Exact parsing, flattening and chunk recovery hold for arbitrary widths. Chunk recovery requires a positive width. | Aeneas slice bounds, reader state, Rust failures, counters and field layouts |
-| [Big-endian bridge](../RustCrypto/Common/BigEndian.lean) | [BigEndian](BigEndian.lean) proves both byte and bounded-integer round trips. The bridge specializes these proofs to the pinned definitions. | Digest masks, address words and the [little-endian U64 lane bridge](../RustCrypto/Common/ByteBridge.lean) to EthLib |
-| [FORS signing](../RustCrypto/Fors/Signing/Loop.lean) | [OrderedPrefix](OrderedPrefix.lean) proves ordered concatenation and replacement for arbitrary vector rows. The old `RustCrypto.OrderedPrefix.replace_next` inventory entry moved with its proof. | FORS dimensions, reader positions, opening size and root computation |
-| [SHAKE256](../Implementation/Shake256.lean) and [hashing](../RustCrypto/Hash) | [Hash](Hash.lean) gives fixed-output truncation, XOF length, cursor and slice laws. Each read lemma requests only the property it needs. | The 144-bit model proves length and prefix stability for the pinned sponge. Domain tags, secret offsets, Keccak, SIMD and Rust library models remain local. |
-| [Tree construction](../RustCrypto/Tree/Build) and [recovery](../RustCrypto/Correctness/Trees.lean) | [Merkle](Merkle.lean) takes a leaf function, a way to combine ordered children and a height/index-dependent parent. It proves sibling bounds and path recovery to any ancestor. | Breadth-first rows, XMSS and FORS addressing, cache coverage and release-specific tree heights |
-| [Signing](../RustCrypto/Signing) and [verification](../RustCrypto/Verification) | [Signature](Signature.lean) covers canonical fixed-width codecs, typed sign/verify, exact errors, framed input, conditional round trips and verifier refinement. | Algorithm correctness, success conditions, variant dispatch and translated entry points |
-| [Implementation](../Implementation/Axioms.lean) and [source audit](../RustCrypto/Audit/Source.lean) | [Audit](Audit.lean) checks required theorem names and transitive dependencies. [The runner](../../scripts/check_lean_library.py) supplies reusable missing-contract and injected-assumption controls. | Each consumer owns its inventory, generated names and configuration selection. The source gate still selects scalar, SSE2 or AVX2 contracts per extraction. |
+Scheme proofs supply their own parameters and backend contracts. An adapter
+round trip assumes the supplied backend's correctness; the library does not
+turn that premise into a proof of the backend.
 
 ## SHAKE streams
 
@@ -99,8 +100,8 @@ once. Passing a preframed message to such an API could frame it twice.
 backend input. A claim that the backend rejects a signature on that changed
 input requires a separate backend property. Neither adapter model proves a
 Rust binding, algorithm correctness, unforgeability or constant-time execution.
-The [144-bit certificate](../Current/README.md) applies only to the source and
-parameters it records.
+The [160-v1 source proofs](../V160/README.md) bind the standalone Rust
+implementation to the pinned reference separately.
 
 [SHA-384 and SHA-512](../Adapters/Sha2.lean) model byte-aligned messages
 under [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf),
@@ -148,7 +149,7 @@ key handling, state transitions and candidate selection.
    Register the proof modules in the scheme's build and import them directly in
    its source audit. Pass the exact namespaces and required names to
    `LeanCrypto.audit`. Run `audit_controls` with the same imports and namespace.
-   The [144-bit runner](../../scripts/check_sphincs_source.py) shows how to bind
+   The [160-v1 runner](../../scripts/check_sphincs_v160.py) shows how to bind
    proof inputs, generated bodies and evidence to the same run.
 
 From the repository root, run the standalone proofs and all negative controls.
@@ -160,6 +161,6 @@ python3 -I scripts/check_lean_library.py
 For just the Lean build, run `lake build LeanCrypto Adapters` in `formal`.
 The runner records model hashes, reference Rust file hashes and rejected
 mutations under `formal/.cache/library-evidence/`. The hashes identify the inputs
-for comparison. Only the [source workflow](../../.github/workflows/sphincs-source.yml)
-checks translated 144-bit Rust bodies. See the [144-bit guide](../Current/README.md)
-for the independent model audit and executable comparisons.
+for comparison. The [source workflow](../../.github/workflows/sphincs-source.yml)
+checks translated scalar 160-v1 Rust bodies. The [DSA checker](../Dsa/README.md)
+maintains its own source contracts and assumption audit.

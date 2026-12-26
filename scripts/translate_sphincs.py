@@ -21,6 +21,8 @@ spec.loader.exec_module(extraction)
 
 def load_extraction(source_run, *, v160_scalar=False):
     manifest = json.loads((source_run / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("profile") != "160-v1":
+        raise RuntimeError("extraction uses a different SPHINCS profile")
     if manifest["sources"] != extraction.source_snapshot():
         raise RuntimeError("production source differs from the extraction snapshot")
     if manifest.get("charon_binary", {}).get("sysroot") != "default":
@@ -59,7 +61,7 @@ def inspect_bindings(destination):
             problems.append("unexpected translated crate")
         functions = inventory.get("functions", [])
         local = {f["rust_name"]: f for f in functions if f.get("is_local")}
-        for name in ("lean_sphincs::verify", "lean_sphincs::signing::key_gen", "lean_sphincs::signing::sign"):
+        for name in ("lean_sphincs::v160::verify", "lean_sphincs::v160::signing::key_gen", "lean_sphincs::v160::signing::sign"):
             if name not in local:
                 problems.append("missing public entry point: " + name)
         for name, function in local.items():
@@ -93,6 +95,8 @@ def check_configuration(variant, *, v160):
 def load_translation(destination, *, v160_scalar=False):
     """Bind checked Lean bodies to the current extraction, pins and source bytes."""
     report = json.loads((destination / "report.json").read_text(encoding="utf-8"))
+    if report.get("profile") != "160-v1":
+        raise RuntimeError("translation uses a different SPHINCS profile")
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
     if report["requested_toolchain"] != pin:
         raise RuntimeError("translation toolchain pin changed")
@@ -139,14 +143,14 @@ def main():
     parser.add_argument("--aeneas", type=Path, required=True)
     parser.add_argument("--extraction-run", type=Path, required=True)
     parser.add_argument("--v160-scalar", action="store_true",
-                        help="require exactly the 160-v1 scalar extraction instead of the 144-bit matrix")
+                        help="require exactly the 160-v1 scalar extraction instead of the full matrix")
     args = parser.parse_args()
     aeneas = args.aeneas.resolve(strict=True)
     source_run = args.extraction_run.resolve(strict=True)
     manifest = load_extraction(source_run, v160_scalar=args.v160_scalar)
     variants = manifest["variants"]
-    if args.v160_scalar:
-        check_configuration(variants[0], v160=True)
+    for variant in variants:
+        check_configuration(variant, v160=args.v160_scalar)
     tool_hash = hashlib.sha256(aeneas.read_bytes()).hexdigest()
     tool_version = subprocess.run([str(aeneas), "-version"], text=True, check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
@@ -178,7 +182,7 @@ def main():
         raise RuntimeError("production source changed during translation")
     passed = all(r["translated"] for r in results)
     report = {"scope": "strict Rust-to-Lean translation gate; no correctness proof",
-              "translation_passed": passed, "full_crate_formally_verified": False,
+              "profile": "160-v1", "translation_passed": passed, "full_crate_formally_verified": False,
               "requested_toolchain": json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8")),
               "aeneas_binary": {"sha256": tool_hash, "reported_version": tool_version},
               "extraction_run": source_run.relative_to(ROOT).as_posix(),

@@ -2,7 +2,7 @@
 //! committed states.
 //!
 //! The claim on the output weighs its bits. The VM's weighs its words ([`output_words`]): the 25 lanes, the piece of
-//! its bytes 16 and 17 that `KECCAK`'s truncated output writes, then the value windows.
+//! its bytes 16 to 19, then the value windows a placed write writes.
 //!
 //! A claim is a weighted sum of the bits of one state per segment: the weight of bit `j` of instance `i` of pack `y`
 //! in segment `m` is `eq(point, (y, m)) * weights[j] * mu[i]`. A pack is sixteen consecutive steps.
@@ -12,9 +12,12 @@ use core::ops::{Add, AddAssign};
 
 use super::field::{E, K};
 use super::hash::{KECCAK_PI, KECCAK_RC, KECCAK_RHO, ROUNDS, STATE_LANES};
-use super::layout::{K_BITS, KECCAK_FILL1_COL, KECCAK_FLAG_COL, KECCAK_FLAGS, QKECCAK_SLOTS};
+use super::layout::{
+    K_BITS, KECCAK_FLAG_COL, KECCAK_FLAGS, KECCAK_PART_A_COL, KECCAK_PART_B_COL, QKECCAK_SLOTS,
+    QKECCAK_SPARE,
+};
 use super::multilinear::{dot, eq_eval, eq_kernel, log2_ceil, multilinear_eval, poly_eval};
-use super::transcript::{Transcript, grinding_bits, sumcheck};
+use super::transcript::{Transcript, sumcheck};
 use super::{VerifierError, require};
 
 const PACK_BITS: usize = 4;
@@ -25,8 +28,19 @@ pub const PRODUCT_BITS: usize = 2 * EMBED_BITS - 1;
 pub const BITS: usize = 64 * STATE_LANES;
 /// The variables of the cube a bit position embeds in, `z` low, then the lane.
 pub const LOCAL_BITS: usize = 11;
-/// The lane holding the output's bytes 16 and 17, the piece of `KECCAK`'s truncated output: its low 16 bits.
-pub const PIECE_LANE: usize = 2;
+/// The variables of a lane's index.
+#[cfg(test)]
+pub const LANE_BITS: usize = 5;
+/// The lane holding the value's bytes 16 to 19, the piece: its low 32 bits.
+const PIECE_LANE: usize = 2;
+/// A value's bytes: the output's first 20, lanes 0 and 1 then the piece. A value slot holds them at its bytes 0..20, in
+/// its first cell's two limbs and its second cell's low 32 bits.
+pub const VALUE_BYTES: usize = 20;
+/// The bits of the piece, the value's bytes past its first two limbs.
+const PIECE_BITS: usize = 8 * (VALUE_BYTES - 16);
+/// Under `val`, the value slot `x_s` gives input bytes `VALUE_AT[s]..VALUE_AT[s] + VALUE_BYTES`, one run over both
+/// cells, after a hash's 20-byte parameter and 22-byte address.
+pub const VALUE_AT: [usize; 2] = [42, 42 + VALUE_BYTES];
 
 /// A word's run of bits: `len` bits of `slot` (a lane, or a committed slot of q_keccak) from bit `from`, placed at bit
 /// `to` of the word.
@@ -47,35 +61,41 @@ const fn window(slot: usize, from: usize, len: usize, to: usize) -> Window {
     }
 }
 
-/// The value's windows, its bytes `[s, s + 8)` placed at the same bytes of a word, a byte outside `0..18` zero: the
-/// value is the output's first 18 bytes, lanes 0 and 1 then the piece.
-const fn value_windows(s: isize) -> [Option<Window>; 2] {
-    let (lo, hi) = (8 * s, 8 * s + 64);
+/// The windows of state bytes `[from, to)`, a run over at most two lanes, placed from byte `at` of a word.
+const fn byte_windows(from: usize, to: usize, at: usize) -> [Option<Window>; 2] {
     let mut out = [None; 2];
-    let mut k = 0;
-    // The value's bit ranges: [0, 128) in lanes 0 and 1, [128, 144) in lane 2.
-    let ranges: [(isize, isize); 3] = [(0, 64), (64, 128), (128, 144)];
-    let mut lane = 0;
-    while lane < 3 {
-        let (a, b) = ranges[lane];
-        let (x, y) = (if a > lo { a } else { lo }, if b < hi { b } else { hi });
-        if x < y {
-            out[k] = Some(window(
-                lane,
-                (x - a) as usize,
-                (y - x) as usize,
-                (x - lo) as usize,
-            ));
-            k += 1;
-        }
-        lane += 1;
+    let (mut k, mut b) = (0, from);
+    while b < to {
+        let lane_end = (b / 8 + 1) * 8;
+        let end = if lane_end < to { lane_end } else { to };
+        out[k] = Some(window(
+            b / 8,
+            8 * (b % 8),
+            8 * (end - b),
+            8 * (at + b - from),
+        ));
+        k += 1;
+        b = end;
     }
     out
 }
 
-/// The output words' value windows past the piece, by their byte offset `s`.
-pub const WINDOW_OFFSETS: [isize; 9] = [-6, -4, -2, 2, 4, 6, 10, 12, 14];
-/// The words a claim on the output weighs: its 25 lanes, the piece (its bytes 16 and 17), then the value windows.
+/// The value's windows, its bytes `[s, s + 8)` placed at the same bytes of a word, a byte outside `0..VALUE_BYTES`
+/// zero: the value is the output's first bytes.
+const fn value_windows(s: isize) -> [Option<Window>; 2] {
+    let from = if s > 0 { s } else { 0 };
+    let to = if s + 8 < VALUE_BYTES as isize {
+        s + 8
+    } else {
+        VALUE_BYTES as isize
+    };
+    byte_windows(from as usize, to as usize, (from - s) as usize)
+}
+
+/// The output words' value windows past the piece, by their byte offset `s`: limb `k` of a placed write at byte `o`
+/// is window `8 k - o`, for every even `o` below 16.
+pub const WINDOW_OFFSETS: [isize; 10] = [-6, -4, -2, 2, 4, 6, 10, 12, 14, 18];
+/// The words a claim on the output weighs: its 25 lanes, the piece (its bytes 16 to 19), then the value windows.
 pub const OUTPUT_WORDS: usize = STATE_LANES + 1 + WINDOW_OFFSETS.len();
 /// The output word of value window `s` (`W_s`): `W_0` is lane 0, `W_8` lane 1, `W_16` the piece.
 pub const fn window_word(s: isize) -> usize {
@@ -112,6 +132,16 @@ impl<const N: usize, const M: usize> WordWindows<N, M> {
         self.len[w] += 1;
     }
 
+    const fn push_all(&mut self, w: usize, wins: [Option<Window>; 2]) {
+        let mut k = 0;
+        while k < wins.len() {
+            if let Some(win) = wins[k] {
+                self.push(w, win);
+            }
+            k += 1;
+        }
+    }
+
     fn get(&self, w: usize) -> &[Window] {
         &self.windows[w][..self.len[w]]
     }
@@ -124,16 +154,9 @@ static OUTPUT_WINDOWS: WordWindows<OUTPUT_WORDS, 2> = {
         if w < STATE_LANES {
             t.push(w, window(w, 0, 64, 0));
         } else if w == STATE_LANES {
-            t.push(w, window(PIECE_LANE, 0, 16, 0));
+            t.push(w, window(PIECE_LANE, 0, PIECE_BITS, 0));
         } else {
-            let wins = value_windows(WINDOW_OFFSETS[w - STATE_LANES - 1]);
-            let mut k = 0;
-            while k < wins.len() {
-                if let Some(win) = wins[k] {
-                    t.push(w, win);
-                }
-                k += 1;
-            }
+            t.push_all(w, value_windows(WINDOW_OFFSETS[w - STATE_LANES - 1]));
         }
         w += 1;
     }
@@ -166,70 +189,58 @@ pub fn output_words(output: &[u64; STATE_LANES]) -> [u64; OUTPUT_WORDS] {
     core::array::from_fn(|w| word_of(output_word_windows(w), |l| output[l]))
 }
 
-/// The previous row's words the KECCAK table reads: its 25 lanes, the piece, `W_-2`, `W_6`, `W_14`, by output word.
-pub const PREV_WORDS: [usize; STATE_LANES + 4] = {
-    let mut words = [0; STATE_LANES + 4];
-    let mut l = 0;
-    while l < STATE_LANES {
-        words[l] = l;
-        l += 1;
-    }
-    words[STATE_LANES] = STATE_LANES;
-    words[STATE_LANES + 1] = window_word(-2);
-    words[STATE_LANES + 2] = window_word(6);
-    words[STATE_LANES + 3] = window_word(14);
-    words
+/// q_keccak's slot holding the KECCAK flag word `F`, and the ones holding a placed write's partial fills `part_b` and
+/// `part_a`: the spare slots carry the table's head columns in order.
+pub const FLAG_SLOT: usize = QKECCAK_SLOTS + KECCAK_FLAG_COL;
+pub const PART_B_SLOT: usize = QKECCAK_SLOTS + KECCAK_PART_B_COL;
+pub const PART_A_SLOT: usize = QKECCAK_SLOTS + KECCAK_PART_A_COL;
+/// The input words holding value bytes, as runs `[from, to)` of input bytes no lane holds whole, placed from byte `at`
+/// of the word: the value bytes of the lanes the values start and end in, where their lanes hold them, then the limbs
+/// holding slot `x0`'s value (its first cell's two and its second cell's low one), then `x1`'s, from byte 0.
+const VALUE_WORDS: [(usize, usize, usize); 8] = {
+    let ([x0, x1], end) = (VALUE_AT, VALUE_AT[1] + VALUE_BYTES);
+    [
+        (x0, x0 / 8 * 8 + 8, x0 % 8),
+        (end / 8 * 8, end, 0),
+        (x0, x0 + 8, 0),
+        (x0 + 8, x0 + 16, 0),
+        (x0 + 16, x1, 0),
+        (x1, x1 + 8, 0),
+        (x1 + 8, x1 + 16, 0),
+        (x1 + 16, end, 0),
+    ]
 };
+/// The input words: the flags, bits of `F`, then the value words ([`value_word`]), then `lo16`, `lo32`, `lo48` of
+/// `part_b`, then of `part_a` (a placed write's partial fills).
+pub const INPUT_WORDS: usize = IW_PART_LO + 6;
+/// `lo_(16 b)(part_b)` for `b = 1, 2, 3` at `IW_PART_LO + b - 1`, then `part_a`'s at `IW_PART_LO + 2 + b`.
+pub const IW_PART_LO: usize = KECCAK_FLAGS + VALUE_WORDS.len();
 
-/// The index in [`PREV_WORDS`] of output word `w`.
-pub const fn prev_word(w: usize) -> usize {
-    let mut p = 0;
-    while PREV_WORDS[p] != w {
-        p += 1;
+/// The input word holding input bytes `[from, to)` from its byte `at`, one of the values' runs no lane holds whole.
+pub const fn value_word(from: usize, to: usize, at: usize) -> usize {
+    let mut k = 0;
+    while VALUE_WORDS[k].0 != from || VALUE_WORDS[k].1 != to || VALUE_WORDS[k].2 != at {
+        k += 1;
     }
-    p
+    KECCAK_FLAGS + k
 }
 
-/// q_keccak's slot holding the KECCAK flag word `F`, and the one holding the fill limb `fill1`: the spare slots carry
-/// the table's head columns in order.
-pub const FLAG_SLOT: usize = QKECCAK_SLOTS + KECCAK_FLAG_COL;
-pub const FILL_SLOT: usize = QKECCAK_SLOTS + KECCAK_FILL1_COL;
-/// The flags, each a bit of `F`.
-pub const N_FLAGS: usize = KECCAK_FLAGS;
-/// The input words: the flags, then `lo16(in_2)`, `lo16(in_7)`, `lo32(in_9)`, `Usw(in_3)`, `Vsw(in_4)`, `lo16`, `lo32`
-/// and `lo48` of `fill1`, then bits 16..48 of `in_7`. `Usw` and `Vsw` are the lane read big endian (its bytes
-/// reversed): an address lane's two fields as integers, the first in the high half.
-pub const INPUT_WORDS: usize = N_FLAGS + 9;
-pub const IW_LO16_2: usize = N_FLAGS;
-pub const IW_LO16_7: usize = N_FLAGS + 1;
-pub const IW_LO32_9: usize = N_FLAGS + 2;
-pub const IW_USW_3: usize = N_FLAGS + 3;
-pub const IW_VSW_4: usize = N_FLAGS + 4;
-/// `lo_(2b)(fill1)` for `b = 1, 2, 3`.
-pub const IW_FILL_LO: usize = N_FLAGS + 5;
-/// Bits 16..48 of `in_7`, in place: an encoding's counter.
-pub const IW_MID_7: usize = N_FLAGS + 8;
-
-static INPUT_WINDOWS: WordWindows<INPUT_WORDS, 8> = {
+static INPUT_WINDOWS: WordWindows<INPUT_WORDS, 2> = {
     let mut t = WordWindows::new();
     let mut v = 0;
     while v < INPUT_WORDS {
-        match v {
-            _ if v < N_FLAGS => t.push(v, window(FLAG_SLOT, v, 1, 0)),
-            IW_LO16_2 => t.push(v, window(2, 0, 16, 0)),
-            IW_LO16_7 => t.push(v, window(7, 0, 16, 0)),
-            IW_LO32_9 => t.push(v, window(9, 0, 32, 0)),
-            // The lane read big endian: its bytes reversed.
-            IW_USW_3 | IW_VSW_4 => {
-                let slot = if v == IW_USW_3 { 3 } else { 4 };
-                let mut k = 0;
-                while k < 8 {
-                    t.push(v, window(slot, 8 * k, 8, 8 * (7 - k)));
-                    k += 1;
-                }
-            }
-            IW_MID_7 => t.push(v, window(7, 16, 32, 16)),
-            _ => t.push(v, window(FILL_SLOT, 0, 16 * (v - IW_FILL_LO + 1), 0)),
+        if v < KECCAK_FLAGS {
+            t.push(v, window(FLAG_SLOT, v, 1, 0));
+        } else if v < IW_PART_LO {
+            let (from, to, at) = VALUE_WORDS[v - KECCAK_FLAGS];
+            t.push_all(v, byte_windows(from, to, at));
+        } else {
+            let (slot, b) = if v < IW_PART_LO + 3 {
+                (PART_B_SLOT, v - IW_PART_LO + 1)
+            } else {
+                (PART_A_SLOT, v - IW_PART_LO - 2)
+            };
+            t.push(v, window(slot, 0, 16 * b, 0));
         }
         v += 1;
     }
@@ -241,12 +252,18 @@ pub fn input_word_windows(v: usize) -> &'static [Window] {
     INPUT_WINDOWS.get(v)
 }
 
-/// A row's input words, from its input lanes, its flag word and `fill1`.
+/// A row's input words, from its input lanes, its flag word and its partial fills `part_b` and `part_a`.
 #[cfg(test)]
-pub fn input_words(lanes: &[u64; STATE_LANES], flags: u64, fill1: u64) -> [u64; INPUT_WORDS] {
+pub fn input_words(
+    lanes: &[u64; STATE_LANES],
+    flags: u64,
+    part_b: u64,
+    part_a: u64,
+) -> [u64; INPUT_WORDS] {
     let slot = |s: usize| match s {
         FLAG_SLOT => flags,
-        FILL_SLOT => fill1,
+        PART_B_SLOT => part_b,
+        PART_A_SLOT => part_a,
         _ => lanes[s],
     };
     core::array::from_fn(|v| word_of(input_word_windows(v), slot))
@@ -352,6 +369,18 @@ fn instance_weights(s: E) -> Vec<E> {
         .collect()
 }
 
+/// `x^61`, the first power of `x` of absolute trace one.
+pub const POINT_OFFSET: E = E::new(1 << 61, 0, 0);
+/// `1 / y = 1 + y^2`.
+pub const Y_INV: E = E::new(1, 0, 1);
+
+/// A layer's point `s = (t^2 + t + POINT_OFFSET) / y` from its challenge `t`, a 2-to-1 map. `y s` has absolute trace
+/// one, while `y u` has trace zero for `u` in `K` or `GF(2^96)` (`y` has trace zero to both), which hold every proper
+/// subfield of `E`. So `s` generates `E` and has a power basis.
+pub fn layer_point(t: E) -> E {
+    (t.square() + t + POINT_OFFSET) * Y_INV
+}
+
 /// A claim on the states `step` layers below the committed outputs becomes one on the states a layer further down.
 fn verify_layer(
     transcript: &mut Transcript<'_>,
@@ -388,10 +417,8 @@ fn verify_layer(
         )?;
     }
 
-    // 2] At a random point a pack is one field element, and the polynomial's value a sumcheck claim. The polynomial
-    // has degree PRODUCT_BITS - 1.
-    transcript.grind_check(grinding_bits(PRODUCT_BITS as u128 - 1))?;
-    let s = transcript.sample();
+    // 2] At a random point a pack is one field element, and the polynomial's value a sumcheck claim.
+    let s = layer_point(transcript.sample());
     let mu = instance_weights(s);
     let kappa = mu.iter().sum::<E>();
     let value = poly_eval(&product, s);
@@ -419,9 +446,7 @@ fn verify_layer(
     }
 
     // 5] `t[k] = sum_j eq[j] T[j + k]`: one claim on the state before chi, then on the round's input through the linear map.
-    // Position `j` is `k` columns along from `along(j, 5 - k)`, which moves the lane and keeps `z`. The next claim is
-    // quadratic in beta.
-    transcript.grind_check(grinding_bits(2))?;
+    // Position `j` is `k` columns along from `along(j, 5 - k)`, which moves the lane and keeps `z`.
     let beta = transcript.sample();
     let lane_weights: [E; STATE_LANES] = core::array::from_fn(|lane| {
         let shifted = |k| eq_lane[along(64 * lane, k) / 64];
@@ -455,11 +480,12 @@ fn slot_row(shape: KeccakShape, claim: &Claim, first: usize, count: usize, slots
     row
 }
 
-/// The bit weights of a claim combining the output words by `words`: bit `z` of a word weighs `x^z`.
-pub fn output_weights(words: &[E]) -> Vec<E> {
-    let mut weights = vec![E::ZERO; BITS];
-    for (w, &weight) in words.iter().enumerate().take(OUTPUT_WORDS) {
-        for win in output_word_windows(w) {
+/// The weights per `64 slot + bit` of a claim combining by `words` the words of `windows`: bit `z` of a word weighs
+/// `x^z`.
+fn weights_of(windows: fn(usize) -> &'static [Window], words: &[E], len: usize) -> Vec<E> {
+    let mut weights = vec![E::ZERO; len];
+    for (w, &weight) in words.iter().enumerate() {
+        for win in windows(w) {
             for z in 0..win.len {
                 weights[64 * win.slot + win.from + z] += weight * K(1 << (win.to + z));
             }
@@ -468,25 +494,35 @@ pub fn output_weights(words: &[E]) -> Vec<E> {
     weights
 }
 
+/// The bit weights of a claim combining the output words by `words`.
+pub fn output_weights(words: &[E]) -> Vec<E> {
+    weights_of(
+        output_word_windows,
+        &words[..words.len().min(OUTPUT_WORDS)],
+        BITS,
+    )
+}
+
+/// The weights per slot of q_keccak and bit, `64 slot + bit`, of a claim combining the input words by `rho`.
+pub fn input_weights(rho: &[E]) -> Vec<E> {
+    weights_of(
+        input_word_windows,
+        &rho[..rho.len().min(INPUT_WORDS)],
+        64 * (QKECCAK_SLOTS + QKECCAK_SPARE),
+    )
+}
+
 /// The weight a claim combining the input words by `rho` puts on each slice at the slot point whose eq table is
 /// `slots`.
 pub fn input_slice_weights(rho: &[E], slots: &[E]) -> [E; 64] {
-    let mut row = [E::ZERO; 64];
-    for (v, &weight) in rho.iter().enumerate().take(INPUT_WORDS) {
-        for win in input_word_windows(v) {
-            let scale = weight * slots[win.slot];
-            for z in 0..win.len {
-                row[win.from + z] += scale * K(1 << (win.to + z));
-            }
-        }
-    }
-    row
+    let weights = input_weights(rho);
+    core::array::from_fn(|z| weights.chunks(64).zip(slots).map(|(w, &s)| s * w[z]).sum())
 }
 
 /// The reduction: a claim on every segment's output at `instance`, `depth` layers down to the committed states, then
 /// one opening of them. The last segment's output is the permutation's: `output` weighs its bits (bit `j` is bit
 /// `j % 64` of lane `j / 64`) and `output_value` claims the weighted sum at `instance`. The other segments' outputs are
-/// committed. `inputs` weighs the words defined by [`input_word_windows`] and `input_value` claims their weighted sum at
+/// committed. `inputs` weighs the input words (`input_words`) and `input_value` claims their weighted sum at
 /// `instance`, opened at bit level with the committed states. Returns the opening's point and its 64 slices, the bits
 /// of `q_keccak` there.
 pub(crate) fn verify_keccak(
@@ -507,7 +543,6 @@ pub(crate) fn verify_keccak(
     )?;
     // The first claim, at a random segment, is multilinear in it.
     let segment_bits = log2_ceil(shape.segments() as u64);
-    transcript.grind_check(grinding_bits(segment_bits as u128))?;
     let segment = transcript.samples(segment_bits);
     let point = [&instance[PACK_BITS..], &segment[..]].concat();
     let committed = transcript.next_scalar()?;
@@ -524,7 +559,6 @@ pub(crate) fn verify_keccak(
 
     // Three claims on q_keccak: the inputs' the layers leave, and at `instance` the committed outputs' and the input
     // words'. Batched by the powers of gamma, one sumcheck over the step then the slot, then the 64 slices there.
-    transcript.grind_check(grinding_bits(2))?;
     let gamma = transcript.sample();
     let value = claim.value + gamma * (committed + gamma * input_value);
     let (at, value) = sumcheck(
@@ -561,6 +595,60 @@ pub(crate) fn verify_keccak(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vm::field::{powers, random_e};
+
+    /// `v^(2^n)`.
+    fn frobenius(v: E, n: usize) -> E {
+        (0..n).fold(v, |v, _| v.square())
+    }
+
+    /// The dimension of the span of `elements` over GF(2).
+    fn rank(elements: impl IntoIterator<Item = E>) -> usize {
+        let bit = |v: &[u64; 3], i: usize| v[i / 64] >> (i % 64) & 1 == 1;
+        // `rows[i]`, a reduced row whose highest bit is `i`.
+        let mut rows: Vec<Option<[u64; 3]>> = vec![None; 192];
+        for e in elements {
+            let mut v = [e.c0, e.c1, e.c2];
+            for i in (0..192).rev() {
+                if bit(&v, i) {
+                    match rows[i] {
+                        Some(row) => (0..3).for_each(|k| v[k] ^= row[k]),
+                        None => {
+                            rows[i] = Some(v);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        rows.iter().flatten().count()
+    }
+
+    #[test]
+    fn the_point_constants_have_their_traces() {
+        let trace = |v: E| (0..192).map(|i| frobenius(v, i)).sum::<E>();
+        assert_eq!(trace(POINT_OFFSET), E::ONE);
+        assert!((0..61).all(|k| trace(E::new(1 << k, 0, 0)) == E::ZERO));
+        let y = E::new(0, 1, 0);
+        assert_eq!(y * Y_INV, E::ONE);
+        assert_eq!(y + frobenius(y, 64) + frobenius(y, 128), E::ZERO);
+        assert_eq!(y + frobenius(y, 96), E::ZERO);
+    }
+
+    /// For challenges in `K`, in `GF(2^96)` (norms `u^(2^96 + 1)`) and random ones.
+    #[test]
+    fn layer_points_generate() {
+        let generates = |s: E| rank(powers(s, 192)) == 192;
+        let mut random = random_e(2);
+        let mut challenges = vec![E::ZERO, E::ONE, E::GEN, E::new(0, 1, 0), E::new(0, 0, 1)];
+        for _ in 0..20 {
+            let (u, v) = (random(), random());
+            challenges.extend([E::new(u.c0, 0, 0), u * frobenius(u, 96), v]);
+        }
+        for t in challenges {
+            assert!(generates(layer_point(t)), "{t:?}");
+        }
+    }
 
     fn carryless(a: u64, b: u64) -> u64 {
         (0..64)

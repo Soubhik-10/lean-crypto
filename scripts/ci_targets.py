@@ -30,10 +30,9 @@ FORMAL_ONLY = {
     "scripts/dsa_ml_wrapper.py",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",
     "scripts/check_lean_library.py", "scripts/check_native_sha2.py",
-    "scripts/check_sphincs_spec.py", "scripts/prepare_formal.py",
-    "scripts/run_formal.py", "scripts/test_run_formal.py", "scripts/check_formal_rejection.py",
+    "scripts/check_sphincs_v160.py", "scripts/sphincs_parallel.py",
     "scripts/check_ecdsa.py",
-    "scripts/extract_sphincs.py", "scripts/translate_sphincs.py", "scripts/check_sphincs_source.py",
+    "scripts/extract_sphincs.py", "scripts/translate_sphincs.py",
     "scripts/dsa_slh_wrapper.py",
     "scripts/test_translation.py", "scripts/prepare_rust_runtime.py", "scripts/prepare_batching.py",
     "scripts/check_verifier_reference.py", "scripts/check_verifier_conformance.py",
@@ -43,7 +42,6 @@ SCRIPTS = {
     "check-benchmark-adapters.sh": {"quality", "benchmark_checks"},
     "seed_fuzz.sh": {"security"},
     "seed_aggregate_fuzz.sh": {"aggregate_fuzz"},
-    "sync_vectors.sh": {"security"},
 }
 
 

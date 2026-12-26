@@ -11,7 +11,7 @@ fn reference_input(
     signature: &Signature,
 ) -> Vec<(
     lean_vm::lean_sphincs::LeanSphincsPublicKey,
-    [u8; 36],
+    lean_vm::lean_sphincs::Message,
     lean_vm::lean_sphincs::LeanSphincsSignature,
 )> {
     assert!(lean_sphincs::verify(key, message, signature.as_slice()));

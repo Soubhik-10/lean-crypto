@@ -13,10 +13,10 @@ from ci_targets import (CORE, ADAPTERS, GATES, Snapshot, changed_paths, dependen
 
 def snapshot(extra=None):
     dependencies = {
-        "lean-sphincs": {"sha3", "serde_json", "lean-shake"},
+        "lean-sphincs": {"sha3", "lean-shake", "alloy-primitives"},
         "lean-aggregation": {"lean-sphincs"},
-        "lean-verifier": {"lean-sphincs"},  # Also follow test-only consumers.
-        "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa"},
+        "lean-verifier": {"alloy-primitives", "serde_json"},
+        "lean-crypto": {"lean-sphincs", "lean-ml-dsa", "lean-slh-dsa", "lean-ecdsa"},
         "lean-ml-dsa": {"ml-dsa", "lean-keccak-lanes", "lean-shake"},
         "lean-slh-dsa": {"slh-dsa", "lean-keccak-lanes", "lean-shake"},
         "lean-ecdsa": {"p384", "p521"},
@@ -28,8 +28,8 @@ def snapshot(extra=None):
                        "dependencies": deps, "production": deps,
                        "features": {"v160", "asm-keccak"} if name == "lean-sphincs" else set()}
                 for name, deps in dependencies.items()}
-    packages["lean-verifier"]["production"] = set()
-    packages["lean-sphincs"]["production"] = {"sha3", "lean-shake"}
+    packages["lean-verifier"]["production"] = {"alloy-primitives"}
+    packages["lean-aggregation"]["features"] = {"asm-keccak", "experimental-prover"}
     packages["lean-ecdsa"]["features"] = {"p384", "p521"}
     if extra:
         packages.update(extra)
@@ -37,7 +37,8 @@ def snapshot(extra=None):
         {"name": name, "version": "0.1.0", "dependencies": sorted(deps)}
         for name, deps in dependencies.items()
     ] + [{"name": name, "version": "1.0.0", "source": "registry+test", "checksum": "old"}
-         for name in ("sha3", "serde_json", "ml-dsa", "slh-dsa", "p384", "p521", "wide", "digest", "zeroize")]}
+         for name in ("alloy-primitives", "sha3", "serde_json", "ml-dsa", "slh-dsa",
+                      "p384", "p521", "wide", "digest", "zeroize")]}
     return Snapshot(packages, lock)
 
 
@@ -65,7 +66,8 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(crate=crate):
                 state = snapshot()
                 plan = select([f"crates/{crate}/src/lib.rs"], state, state)
-                self.assertEqual(plan.packages, {f"lean-{crate}"})
+                consumers = {"lean-crypto"} if crate == "ecdsa" else set()
+                self.assertEqual(plan.packages, {f"lean-{crate}"} | consumers)
                 expected = {"quality", "rust", "adapters"}
                 if crate == "ecdsa":
                     expected.add("ecdsa_benchmarks")
@@ -76,7 +78,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_shared_shake_selects_all_native_consumers(self):
         plan = self.plan("crates/shake/src/lib.rs")
-        self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs", "lean-crypto"} <= plan.packages)
+        self.assertTrue({"lean-shake", "lean-ml-dsa", "lean-slh-dsa", "lean-sphincs",
+                         "lean-aggregation", "lean-crypto"} <= plan.packages)
         self.assertTrue({"adapters", "dsa_benchmarks", "security"} <= plan.gates)
 
     def test_facade_only_benchmarks_dsa_inputs(self):
@@ -109,7 +112,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_sphincs_source_includes_all_consumers(self):
         plan = self.plan("crates/sphincs/src/params.rs")
-        self.assertEqual(plan.packages, CORE | {"lean-crypto"})
+        self.assertEqual(plan.packages, {"lean-sphincs", "lean-aggregation", "lean-crypto"})
         self.assertTrue({"security", "aggregate_fuzz", "benchmark_checks", "benchmarks"} <= plan.gates)
         self.assertNotIn("lean-ml-dsa", plan.packages)
 
@@ -127,9 +130,11 @@ class SelectionTests(unittest.TestCase):
                     self.assertIn("-p lean-keccak", plan.outputs(snapshot())["adapter_packages"])
 
     def test_sphincs_vectors_keep_security_checks_without_benchmarks(self):
-        plan = self.plan("crates/sphincs/tests/vectors/known_answer.hex")
-        self.assertIn("security", plan.gates)
-        self.assertNotIn("benchmarks", plan.gates)
+        for fixture in ("known_answer.hex", "v160/known_answer.hex"):
+            plan = self.plan("crates/sphincs/tests/vectors/" + fixture)
+            self.assertIn("lean-aggregation", plan.packages)
+            self.assertIn("security", plan.gates)
+            self.assertNotIn("benchmarks", plan.gates)
 
     def test_verifier_source_selects_consumers(self):
         plan = self.plan("crates/verifier/src/lib.rs")
@@ -140,14 +145,14 @@ class SelectionTests(unittest.TestCase):
     def test_formal_inputs_do_not_expand_push_checks(self):
         paths = ("formal/NewLibrary/Proof.lean", "formal/Dsa/ml-dsa.json", "scripts/check_dsa.py",
                  "scripts/check_native_sha2.py", "scripts/check_verifier_conformance.py",
-                 "scripts/check_sphincs_source.py",
+                 "scripts/check_sphincs_v160.py", "scripts/sphincs_parallel.py",
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
                  ".github/workflows/lean-coverage.yml", "scripts/lean-coverage.sh",
                  "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/contracts.txt",
                  "scripts/check_shake.py")
         self.assertEqual(self.plan(*paths).gates, set())
         self.assertEqual(self.plan(*paths, ".github/workflows/security-tests.yml").gates, {"security"})
-        self.assertEqual(self.plan(*paths, "scripts/sync_vectors.sh").gates, {"security"})
+        self.assertEqual(self.plan(*paths, "scripts/seed_fuzz.sh").gates, {"security"})
         source = "crates/ml-dsa/src/lib.rs"
         self.assertEqual(self.plan(*paths, source), self.plan(source))
 
@@ -197,7 +202,7 @@ class SelectionTests(unittest.TestCase):
             next(item for item in after.lock["package"] if item["name"] == dependency)["checksum"] = "new"
             plan = select(["Cargo.lock"], before, after)
             self.assertEqual("benchmarks" in plan.gates, benchmarked)
-            self.assertIn("lean-verifier", plan.packages)
+            self.assertIn("lean-sphincs" if benchmarked else "lean-verifier", plan.packages)
 
     def test_output_cargo_features_are_package_qualified(self):
         state = snapshot()
@@ -205,7 +210,10 @@ class SelectionTests(unittest.TestCase):
         out = select(["crates/sphincs/src/lib.rs"], state, state).outputs(state)
         self.assertEqual(out["native_features"], "lean-sphincs/v160")
         self.assertEqual(out["assembly_features"],
-                         "lean-crypto/asm-keccak,lean-sphincs/asm-keccak,lean-sphincs/v160")
+                         "lean-aggregation/asm-keccak,lean-crypto/asm-keccak,lean-sphincs/asm-keccak,lean-sphincs/v160")
+        self.assertEqual(out["prover_features"],
+                         "lean-aggregation/asm-keccak,lean-aggregation/experimental-prover,"
+                         "lean-crypto/asm-keccak,lean-sphincs/asm-keccak")
         self.assertNotIn("lean-ml-dsa", out["packages"])
         self.assertEqual(out["adapter_features"], "lean-crypto/ml-dsa,lean-crypto/slh-dsa")
         full = select([], state, state, True).outputs(state)

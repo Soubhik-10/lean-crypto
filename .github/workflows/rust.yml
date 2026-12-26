@@ -174,7 +174,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          # AVX2 assembly also runs the prover. Start it alongside the two paired jobs.
+          # AVX2 assembly also checks the legacy prover feature. Start it with the two paired jobs.
           - { name: SSE2, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64', backends: 'rustcrypto assembly' }
           - { name: AVX2 assembly, runner: ubuntu-24.04, flags: '-C target-cpu=x86-64-v3', backends: assembly }
           - { name: ARM64, runner: ubuntu-24.04-arm, flags: '-C target-cpu=generic', backends: 'rustcrypto assembly' }
@@ -214,7 +214,7 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
-      - name: Check experimental prover across the workspace
+      - name: Check the experimental-prover compatibility feature across the workspace
         if: matrix.name == 'AVX2 assembly' && contains(needs.changes.outputs.prover_features, 'experimental-prover')
         run: |
           read -r -a packages <<< "$PACKAGES"

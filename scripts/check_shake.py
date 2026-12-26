@@ -201,8 +201,8 @@ def consumer_bindings(matrix, ml, slh, v160):
 
     children = [argument(parent, i, ["left", "right"]) for i in ("7", "6")]
 
-    # The v160 module reuses ../hash.rs with its own parameters. Distinguish
-    # the 144-bit instance and require the two inlined reads on one reader.
+    # The root re-exports the v160 implementation. Require both inlined
+    # reads on the same reader at its original module path.
     context = ("v160::hash", "crates/sphincs/src/v160/../hash.rs")
     method(v160, "new(_1: &FixedBytes<40>) -> v160::hash::HashContext",
            "466389e9edb5208889ea048bbaf78fc467eed14b8917fe291a0a84572ad05d3f", site=context)

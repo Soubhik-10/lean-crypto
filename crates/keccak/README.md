@@ -8,8 +8,8 @@ entry through the safe dispatcher.
 
 `lean-sphincs` exposes the experiment through `fast-keccak`. On x86-64 with
 AVX2, AVX-512F and AVX-512VL support, 160-v1 uses the accelerated kernel. Other
-hosts use the existing SIMD fallback. The 144-bit profile retains its existing
-backend. Scalar and direct assembly candidates remain here for comparison.
+hosts use the existing SIMD fallback. Scalar and direct assembly candidates
+remain here for comparison.
 
 See the [hosted Linux results](benchmarks/linux.md) for the ARM64 assembly
 regression, x86-64 dispatch comparison and process-stack measurements.
@@ -72,4 +72,4 @@ Tests compare known answers, every input length through 4,096 bytes, independent
 SIMD lanes, rate-boundary padding and complete signature fixtures. The portable
 fallback is tested directly too. The separate [four-lane proof](../../formal/FastKeccak/README.md) checks
 the extracted round and short-input contracts under explicit assumptions.
-This backend remains outside the 144-bit source certificate.
+The scalar 160-v1 source proof excludes this backend.

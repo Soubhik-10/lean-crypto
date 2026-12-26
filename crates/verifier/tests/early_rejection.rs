@@ -1,8 +1,6 @@
 //! Invalid headers must not allocate the deferred evaluation's weight tables.
 
-use lean_verifier::{
-    AggregateClaims, AggregateProof, B256, BYTECODE_VARIABLES, Verifier, VerifyError,
-};
+use lean_verifier::{AggregateClaims, AggregateProof, B256, DEFERRED_BYTES, Verifier, VerifyError};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
@@ -45,12 +43,11 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn proof(stream: &[(u64, u64)]) -> AggregateProof {
-    let mut bytes = vec![0; (BYTECODE_VARIABLES + 1) * 16];
+fn proof(stream: &[[u64; 3]]) -> AggregateProof {
+    let mut bytes = vec![0; DEFERRED_BYTES];
     bytes[0] = 1; // A nonzero point would allocate two evaluation weight tables.
-    for (low, high) in stream {
-        bytes.extend(low.to_le_bytes());
-        bytes.extend(high.to_le_bytes());
+    for scalar in stream {
+        bytes.extend_from_slice(scalar.map(u64::to_le_bytes).as_flattened());
     }
     AggregateProof::from_bytes(&bytes).unwrap()
 }
@@ -64,20 +61,29 @@ fn hostile_headers_are_rejected_before_deferred_evaluation() {
         ..Default::default()
     };
     let mut cases = Vec::new();
-    let mut header = [(0, 0); 8];
-    header[0] = (1, 0);
-    header[7] = (1, 0);
+    const RATE: usize = 1 + reference_verifier::layout::N_TABLES;
+    let mut header = [[0; 3]; RATE + 1];
+    header[0][0] = 1;
+    header[RATE][0] = 1;
     for length in 0..=header.len() {
         cases.push(proof(&header[..length]));
     }
     for index in 0..header.len() {
-        let mut changed = header;
-        changed[index].1 = 1;
-        cases.push(proof(&changed));
+        for high in [1, 2] {
+            let mut changed = header;
+            changed[index][high] = 1;
+            cases.push(proof(&changed));
+        }
     }
-    for (index, value) in [(0, u64::MAX), (1, u64::MAX), (6, u64::MAX), (7, 0), (7, 5)] {
+    for (index, value) in [
+        (0, u64::MAX),
+        (1, u64::MAX),
+        (RATE - 1, u64::MAX),
+        (RATE, 0),
+        (RATE, lean_vm::MAX_LOG_INV_RATE as u64 + 1),
+    ] {
         let mut changed = header;
-        changed[index].0 = value;
+        changed[index][0] = value;
         cases.push(proof(&changed));
     }
     for proof in cases {

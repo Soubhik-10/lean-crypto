@@ -20,7 +20,7 @@ use std::{
     path::PathBuf,
 };
 
-const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/known_answer.hex");
+const KNOWN_ANSWER: &str = include_str!("../../crates/sphincs/tests/vectors/v160/known_answer.hex");
 const HASH_SIZES: [usize; 14] = [
     0, 32, 58, 62, 72, 76, 128, 132, 135, 136, 137, 328, 688, 4096,
 ];
