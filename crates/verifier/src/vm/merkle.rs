@@ -1,8 +1,7 @@
-//! Merkle hashing, and a query's whole path.
+//! Merkle hashing.
 
 use super::field::K;
 use super::hash::{Digest, keccak_hash};
-use alloc::vec::Vec;
 
 pub fn hash_pair(left: &[u8], right: &[u8]) -> Digest {
     let mut pair = [0u8; 64];
@@ -17,14 +16,4 @@ pub(crate) fn hash_leaf(image: &[K]) -> Digest {
         hash.update(word.to_bytes());
     }
     Digest(hash.finalize().0)
-}
-
-/// The path reconstructed for one query in [`super::Read`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MerklePath {
-    pub leaf_index: u64,
-    /// The whole leaf image, its zero prefix included.
-    pub leaf: Vec<K>,
-    /// Bottom level first.
-    pub siblings: Vec<[u8; 32]>,
 }

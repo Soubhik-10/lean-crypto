@@ -9,7 +9,7 @@
 
 use super::field::{E, K};
 use super::hash::{Digest, STATE_LANES, keccak_f};
-use super::merkle::{MerklePath, hash_leaf, hash_pair};
+use super::merkle::{hash_leaf, hash_pair};
 use super::multilinear::poly_eval;
 use super::{VerifierError, require};
 use alloc::{vec, vec::Vec};
@@ -94,19 +94,10 @@ impl Sponge {
     }
 }
 
-/// What a walk read of the proof: its scalars, and each Merkle opening as one whole path per query, in the order
-/// the verifier sampled them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Read {
-    pub scalars: Vec<E>,
-    pub openings: Vec<Vec<MerklePath>>,
-}
-
 pub struct Transcript<'a> {
     /// The bytes between the cursors.
     proof: &'a [u8],
     sponge: Sponge,
-    read: Read,
     checked: bool, // false for a replay, which walks the proof and checks none of it
 }
 
@@ -120,7 +111,6 @@ impl<'a> Transcript<'a> {
         Self {
             proof,
             sponge: Sponge::new(fiat_shamir_iv, public_input),
-            read: Read::default(),
             checked,
         }
     }
@@ -133,11 +123,6 @@ impl<'a> Transcript<'a> {
 
     pub fn sample(&mut self) -> E {
         self.sponge.sample()
-    }
-
-    /// How many scalars have been read.
-    pub const fn scalars_read(&self) -> usize {
-        self.read.scalars.len()
     }
 
     pub fn samples(&mut self, count: usize) -> Vec<E> {
@@ -170,17 +155,14 @@ impl<'a> Transcript<'a> {
     }
 
     fn next(&mut self) -> Result<E, VerifierError> {
-        let value = E::new(self.word()?.0, self.word()?.0, self.word()?.0);
-        self.read.scalars.push(value);
-        Ok(value)
+        Ok(E::new(self.word()?.0, self.word()?.0, self.word()?.0))
     }
 
-    /// A digest, its four words, observed and recorded as its two halves.
+    /// A digest, its four words observed as two halves.
     pub fn next_digest(&mut self) -> Result<Digest, VerifierError> {
         let digest = Digest(self.bytes()?);
         let (low, high) = digest.halves();
         for half in [low, high] {
-            self.read.scalars.push(half);
             self.sponge.observe(half);
         }
         Ok(digest)
@@ -212,8 +194,8 @@ impl<'a> Transcript<'a> {
     }
 
     /// The leaves at `queries` in a tree of `2^height` leaves, authenticated against `root`: each leaf is
-    /// `leaf_words - row_words` zeros, then the row the proof carries. A replay hashes too, to record the paths. Every
-    /// query is below `2^height`, as sampling makes it: a larger one would open the leaf at its residue.
+    /// `leaf_words - row_words` zeros, then the row the proof carries. Every query is below `2^height`, as sampling
+    /// makes it: a larger one would open the leaf at its residue.
     pub fn merkle(
         &mut self,
         root: Digest,
@@ -222,62 +204,48 @@ impl<'a> Transcript<'a> {
         row_words: usize,
         leaf_words: usize,
     ) -> Result<Vec<Vec<K>>, VerifierError> {
-        let mut positions = queries.to_vec();
-        positions.sort_unstable();
-        positions.dedup();
-        let mut leaves = Vec::with_capacity(positions.len());
-        for position in positions {
-            let mut leaf = vec![K::ZERO; leaf_words - row_words];
+        // The proof carries each distinct leaf once in ascending order. Return rows in query order.
+        let mut order: Vec<_> = (0..queries.len()).collect();
+        order.sort_unstable_by_key(|&i| queries[i]);
+        let mut rows = vec![Vec::new(); queries.len()];
+        let mut nodes = Vec::with_capacity(queries.len());
+        for group in order.chunk_by(|&i, &j| queries[i] == queries[j]) {
+            let mut leaf = Vec::with_capacity(leaf_words);
+            leaf.resize(leaf_words - row_words, K::ZERO);
             let (row, _) = self.back(8 * row_words)?.as_chunks();
             leaf.extend(row.iter().map(|&word| K(u64::from_le_bytes(word))));
-            leaves.push((position, leaf));
-        }
-        // Level by level, ascending, every node the paths climb through beside its sibling, read where no path gives it.
-        let mut nodes: Vec<(u64, Digest)> = leaves
-            .iter()
-            .map(|(q, leaf)| (*q, hash_leaf(leaf)))
-            .collect();
-        let mut levels = Vec::with_capacity(height);
-        for _ in 0..height {
-            let mut level = Vec::with_capacity(2 * nodes.len());
-            let mut rest = nodes.iter().copied().peekable();
-            while let Some((index, node)) = rest.next() {
-                let sibling = match rest.next_if(|&(next, _)| next == index ^ 1) {
-                    Some((_, sibling)) => sibling,
-                    None => Digest(self.back(32)?.try_into().unwrap()),
-                };
-                let pair = [(index, node), (index ^ 1, sibling)];
-                level.extend(if index % 2 == 0 {
-                    pair
-                } else {
-                    [pair[1], pair[0]]
-                });
+            nodes.push((queries[group[0]], hash_leaf(&leaf)));
+            for &i in &group[1..] {
+                rows[i] = leaf.clone();
             }
-            nodes = level
-                .chunks(2)
-                .map(|pair| (pair[0].0 >> 1, hash_pair(&pair[0].1.0, &pair[1].1.0)))
-                .collect();
-            levels.push(level);
+            rows[group[0]] = leaf;
+        }
+        // Fold each level in place. Each parent overwrites an already consumed child.
+        for _ in 0..height {
+            let (mut child, mut parent) = (0, 0);
+            while let Some(&(index, node)) = nodes.get(child) {
+                child += 1;
+                let sibling = match nodes.get(child) {
+                    Some(&(next, sibling)) if next == index ^ 1 => {
+                        child += 1;
+                        sibling
+                    }
+                    _ => Digest(self.back(32)?.try_into().unwrap()),
+                };
+                let digest = if index % 2 == 0 {
+                    hash_pair(&node.0, &sibling.0)
+                } else {
+                    hash_pair(&sibling.0, &node.0)
+                };
+                nodes[parent] = (index >> 1, digest);
+                parent += 1;
+            }
+            nodes.truncate(parent);
         }
         require(
             !self.checked || nodes.iter().all(|&(_, node)| node == root),
             VerifierError::MerkleRootMismatch,
         )?;
-        fn find<T>(nodes: &[(u64, T)], index: u64) -> &T {
-            &nodes[nodes.binary_search_by_key(&index, |node| node.0).unwrap()].1
-        }
-        let path = |&query: &u64| MerklePath {
-            leaf_index: query,
-            leaf: find(&leaves, query).clone(),
-            siblings: levels
-                .iter()
-                .enumerate()
-                .map(|(level, nodes)| find(nodes, query >> level ^ 1).0)
-                .collect(),
-        };
-        let paths: Vec<MerklePath> = queries.iter().map(path).collect();
-        let rows = paths.iter().map(|path| path.leaf.clone()).collect();
-        self.read.openings.push(paths);
         Ok(rows)
     }
 
@@ -303,10 +271,9 @@ impl<'a> Transcript<'a> {
         })
     }
 
-    /// The cursors meet, nothing of the proof left unread: what the walk read.
-    pub fn finish(self) -> Result<Read, VerifierError> {
-        require(self.proof.is_empty(), VerifierError::ProofNotConsumed)?;
-        Ok(self.read)
+    /// The cursors must meet with nothing of the proof left unread.
+    pub const fn finish(self) -> Result<(), VerifierError> {
+        require(self.proof.is_empty(), VerifierError::ProofNotConsumed)
     }
 }
 
@@ -380,18 +347,11 @@ mod tests {
                         row_words,
                         leaf_words,
                     )?;
-                    Ok::<_, VerifierError>((rows, transcript.finish()?))
+                    transcript.finish()?;
+                    Ok::<_, VerifierError>(rows)
                 };
-                let (rows, read) = open(&proof, true).expect("an honest opening");
-                for ((&q, row), path) in queries.iter().zip(&rows).zip(&read.openings[0]) {
-                    let siblings: Vec<_> = (0..height)
-                        .map(|level| levels[level][(q >> level ^ 1) as usize].0)
-                        .collect();
-                    assert_eq!(
-                        (row, path.leaf_index, &path.siblings),
-                        (&leaf(q), q, &siblings)
-                    );
-                }
+                let rows = open(&proof, true).expect("an honest opening");
+                assert_eq!(rows, queries.iter().copied().map(leaf).collect::<Vec<_>>());
                 for at in 0..proof.len() {
                     let mut bad = proof.clone();
                     bad[at] ^= 1;
