@@ -11,6 +11,10 @@ on:
         value: ${{ jobs.select.outputs.public_types }}
       benchmarks:
         value: ${{ jobs.select.outputs.benchmarks }}
+      keccak_benchmarks:
+        value: ${{ jobs.select.outputs.keccak_benchmarks }}
+      shared_shake:
+        value: ${{ jobs.select.outputs.shared_shake }}
       benchmark_checks:
         value: ${{ jobs.select.outputs.benchmark_checks }}
       dsa_benchmarks:
@@ -44,6 +48,8 @@ jobs:
       rust: ${{ steps.plan.outputs.rust }}
       public_types: ${{ steps.plan.outputs.public_types }}
       benchmarks: ${{ steps.plan.outputs.benchmarks }}
+      keccak_benchmarks: ${{ steps.plan.outputs.keccak_benchmarks }}
+      shared_shake: ${{ steps.plan.outputs.shared_shake }}
       benchmark_checks: ${{ steps.plan.outputs.benchmark_checks }}
       dsa_benchmarks: ${{ steps.plan.outputs.dsa_benchmarks }}
       ecdsa_benchmarks: ${{ steps.plan.outputs.ecdsa_benchmarks }}
