@@ -545,6 +545,7 @@ name = "lean-crypto"
 version = "0.1.0"
 dependencies = [
  "chacha20",
+ "lean-ecdsa",
  "lean-ml-dsa",
  "lean-slh-dsa",
  "lean-sphincs",

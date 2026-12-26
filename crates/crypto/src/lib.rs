@@ -8,6 +8,8 @@
 
 #[cfg(any(feature = "ml-dsa", feature = "slh-dsa"))]
 mod dsa;
+#[cfg(any(feature = "p384", feature = "p521"))]
+pub mod ecdsa;
 #[cfg(feature = "ml-dsa")]
 pub use lean_ml_dsa as ml_dsa;
 #[cfg(feature = "slh-dsa")]
@@ -34,4 +36,8 @@ pub enum Scheme {
     SlhDsaShake256f,
     /// SLH-DSA-SHAKE-128s (FIPS 205).
     SlhDsaShake128s,
+    /// ECDSA over P-384 with SHA-384.
+    EcdsaP384,
+    /// ECDSA over P-521 with SHA-512.
+    EcdsaP521,
 }

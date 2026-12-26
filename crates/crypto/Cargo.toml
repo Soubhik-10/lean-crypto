@@ -1,6 +1,6 @@
 [package]
 name = "lean-crypto"
-description = "Typed signing and verification for leanSPHINCS, ML-DSA and SLH-DSA"
+description = "Typed signing and verification for leanSPHINCS, ML-DSA, SLH-DSA and ECDSA"
 
 version.workspace = true
 edition.workspace = true
@@ -19,6 +19,7 @@ all-features = true
 workspace = true
 
 [dependencies]
+lean-ecdsa = { workspace = true, optional = true }
 lean-ml-dsa = { workspace = true, optional = true }
 lean-slh-dsa = { workspace = true, optional = true }
 lean-sphincs = { workspace = true, optional = true }
@@ -30,6 +31,8 @@ slh-dsa-reference = { package = "slh-dsa", version = "=0.2.0", default-features 
 
 [features]
 default = ["sphincs"]
+p384 = ["dep:lean-ecdsa", "lean-ecdsa/p384"]
+p521 = ["dep:lean-ecdsa", "lean-ecdsa/p521"]
 ml-dsa = ["dep:lean-ml-dsa"]
 slh-dsa = ["dep:lean-slh-dsa"]
 sphincs = ["dep:lean-sphincs"]
