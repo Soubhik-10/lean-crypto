@@ -184,6 +184,7 @@ def main():
     report = {"scope": "strict Rust-to-Lean translation gate; no correctness proof",
               "profile": "160-v1", "translation_passed": passed, "full_crate_formally_verified": False,
               "requested_toolchain": json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8")),
+              "translator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               "aeneas_binary": {"sha256": tool_hash, "reported_version": tool_version},
               "extraction_run": source_run.relative_to(ROOT).as_posix(),
               "extraction_manifest_sha256": hashlib.sha256((source_run / "manifest.json").read_bytes()).hexdigest(),

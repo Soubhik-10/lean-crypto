@@ -218,9 +218,8 @@ jobs:
       - name: Check 160-v1 x86 fallback schedules
         if: inputs.v160 && !cancelled() && steps.search.outcome == 'success'
         run: |
-          python3 -I scripts/extract_sphincs.py --v160 --charon "$(command -v charon)" \
-            --target-dir "$RUNNER_TEMP/extraction-targets" | tee "$RUNNER_TEMP/x86.stdout"
-          python3 -I -B formal/V160/check_x86.py "$SCALAR_EVIDENCE" "$(tail -n 1 "$RUNNER_TEMP/x86.stdout")"
+          python3 -I -B formal/V160/check_x86.py "$SCALAR_EVIDENCE" \
+            --translation-run "$SCALAR_TRANSLATION" --target-dir "$RUNNER_TEMP/extraction-targets"
       - name: Save the verification evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -229,6 +228,7 @@ jobs:
           include-hidden-files: true
           path: |
             formal/.cache/extraction-runs/*/manifest.json
+            formal/.cache/extraction-runs/*/*/charon.log
             formal/.cache/translation-runs/*/report.json
             formal/.cache/source-runs/*/evidence.json
             formal/.cache/v160-runs/*/evidence.json
@@ -248,9 +248,9 @@ jobs:
             formal/.cache/v160-runs/*/WrongTag/Facade.log
             formal/.cache/v160-runs/*/DropLast/Facade.log
             formal/.cache/x86-runs/*/*/evidence.json
+            formal/.cache/x86-runs/*/*/result.json
             formal/.cache/x86-runs/*/*/X86Selection.lean
-            formal/.cache/x86-runs/*/*/X86SourceAudit.log
-            formal/.cache/x86-runs/*/*/Reversed.log
+            formal/.cache/x86-runs/*/*/*.log
             ${{ runner.temp }}/sphincs-runtime/stdlib-model/model-manifest.json
           if-no-files-found: warn
           retention-days: 14

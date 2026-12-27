@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("translate_sphincs", ROOT / "scripts/translate_sphincs.py")
 translation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(translation)
+spec = importlib.util.spec_from_file_location("check_x86", ROOT / "formal/V160/check_x86.py")
+x86 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(x86)
 
 
 class TranslationGuards(unittest.TestCase):
@@ -197,6 +200,71 @@ class TranslationGuards(unittest.TestCase):
         self.assertTrue(translation.load_translation(destination, v160_scalar=True)["translation_passed"])
         with self.assertRaisesRegex(RuntimeError, "exactly once"):
             translation.load_translation(destination)
+
+    def test_x86_reuses_original_scalar_tools(self):
+        charon, driver, aeneas = (self.root / name for name in ("charon", "charon-driver", "aeneas"))
+        for tool in (charon, driver, aeneas):
+            tool.write_bytes(tool.name.encode())
+        with patch.object(x86.scalar, "translation", translation), patch.object(
+                subprocess, "check_output", return_value="pinned"):
+            identity = translation.extraction.identity(charon)
+            self.manifest.update(identity)
+            self.scalar_manifest()
+            dest = self.complete_translation_report()
+            report = json.loads((dest / "report.json").read_bytes())
+            report.update(translator_sha256=x86.sha(Path(translation.__file__).read_bytes()),
+                          aeneas_binary={"sha256": x86.sha(aeneas.read_bytes())})
+            data = json.dumps(report).encode()
+            (dest / "report.json").write_bytes(data)
+            parent = {"translation_report_sha256": x86.sha(data), "pins": {"rust": {"sources": report["sources"]}},
+                      "backends": {"scalar": {"bodies": report["results"][0]["generated_sha256"]}}}
+            self.assertEqual(x86.scalar_identity(parent, dest, charon, aeneas), identity)
+            with patch.object(subprocess, "check_output", side_effect=["pinned", "other revision"]):
+                with self.assertRaisesRegex(ValueError, "different scalar revision"):
+                    x86.scalar_identity(parent, dest, charon, aeneas)
+            for tool in (charon, driver, aeneas):
+                with self.subTest(tool=tool.name):
+                    tool.write_bytes(b"other binary")
+                    with self.assertRaisesRegex(ValueError, "different scalar"):
+                        x86.scalar_identity(parent, dest, charon, aeneas)
+                    tool.write_bytes(tool.name.encode())
+
+    def test_x86_profiles_continue_without_partial_coverage(self):
+        for failures in ({"sse2"}, {"sse2", "avx2-asm"}, set()):
+            root = self.root / f"profiles-{len(failures)}"
+            root.mkdir()
+            calls = []
+
+            def check(name, folder):
+                calls.append(name)
+                if name in failures:
+                    raise RuntimeError("local failure")
+                return {"variant": name, "command": ["charon", "--", *translation.extraction.cargo_args(name, True)],
+                        "rustflags": translation.extraction.VARIANTS[name][0]}, {name}
+
+            with patch.object(x86, "record_bindings") as record, patch("sys.stderr"):
+                if failures:
+                    with self.assertRaisesRegex(RuntimeError, ", ".join(n for n in x86.X86 if n in failures)):
+                        x86.run_profiles(root, check, lambda: None)
+                    record.assert_not_called()
+                else:
+                    x86.run_profiles(root, check, lambda: None)
+                    record.assert_called_once_with("V160", set(x86.X86))
+            self.assertEqual(calls, ["sse2", "avx2", "sse2-asm", "avx2-asm"])
+            for name in calls:
+                result = json.loads((root / name / "result.json").read_bytes())
+                self.assertEqual(result["passed"], name not in failures)
+                self.assertEqual((root / name / "failure.log").exists(), name in failures)
+
+    def test_changed_shared_inputs_stop_x86_profiles(self):
+        from unittest.mock import Mock
+
+        check = Mock(side_effect=RuntimeError("extraction failed"))
+        with patch.object(x86, "record_bindings") as record, patch("sys.stderr"):
+            with self.assertRaisesRegex(ValueError, "stale scalar"):
+                x86.run_profiles(self.root, check, Mock(side_effect=ValueError("stale scalar")))
+            self.assertEqual(check.call_count, 1)
+            record.assert_not_called()
 
     def test_mixed_feature_sets_rejected(self):
         self.manifest["variants"][0]["command"].extend(["--features", "v160"])

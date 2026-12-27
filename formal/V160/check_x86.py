@@ -4,13 +4,16 @@
 This is a source-specific translation of the divergent control flow, not a
 whole-crate Aeneas translation. The input is the untouched Charon output.
 """
+import argparse
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
+import traceback
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("search", HERE / "check_search.py")
@@ -304,30 +307,97 @@ def read_scalar(path):
     return evidence
 
 
-def main(path, extraction):
-    parent = read_scalar(path)
-    manifest = scalar.translation.load_extraction(extraction)
-    if manifest["sources"] != parent["pins"]["rust"]["sources"]:
-        raise ValueError("different scalar and x86 source inputs")
-    variants = [v for v in manifest["variants"] if v["variant"] != "scalar"]
+def scalar_identity(parent, translation, charon, aeneas):
+    """Bind fresh extractions to the exact tools and input of the proved scalar run."""
+    report = scalar.translation.load_translation(translation, v160_scalar=True)
+    if (sha((translation / "report.json").read_bytes()) != parent["translation_report_sha256"]
+            or report["results"][0]["generated_sha256"] != parent["backends"]["scalar"]["bodies"]
+            or report["sources"] != parent["pins"]["rust"]["sources"]
+            or report["translator_sha256"] != sha(Path(scalar.translation.__file__).read_bytes())
+            or report["aeneas_binary"]["sha256"] != sha(aeneas.read_bytes())):
+        raise ValueError("different scalar translation or translator")
+    manifest = json.loads((scalar.translation.ROOT / report["extraction_run"] / "manifest.json").read_bytes())
+    identity = scalar.translation.extraction.identity(charon)
+    if any(manifest.get(key) != value for key, value in identity.items()):
+        raise ValueError("different scalar revision, sources or extraction tools")
+    return identity
+
+
+def run_profiles(root, check, validate):
+    """Keep profile failures independent. Shared inputs and the final gate are mandatory."""
+    failures, variants, bindings = [], [], set()
+    for name in X86:
+        folder = root / name
+        folder.mkdir()
+        start = time.monotonic()
+        try:
+            variant, claims = check(name, folder)
+            variants.append(variant)
+            bindings.update(claims)
+        except Exception:
+            failures.append(name)
+            error = traceback.format_exc()
+            (folder / "failure.log").write_text(error, encoding="utf-8")
+            print(name, error, file=sys.stderr, flush=True)
+        result = {"variant": name, "passed": name not in failures, "seconds": time.monotonic() - start}
+        (folder / "result.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
+        if not result["passed"]:
+            validate()
+    if failures:
+        raise RuntimeError("failed x86 profiles: " + ", ".join(failures))
+    validate()
     configurations(variants)
     reject(lambda: configurations(variants[:-1]), "incomplete x86 matrix")
+    record_bindings("V160", bindings)
+
+
+def main(path, matrix=None, *, translation=None, target_dir=None):
+    parent = read_scalar(path)
+    artifacts = {}
+    if matrix:
+        full = scalar.translation.load_extraction(matrix)
+        if full["sources"] != parent["pins"]["rust"]["sources"]:
+            raise ValueError("different scalar and x86 source inputs")
+        variants = {v["variant"]: v for v in full["variants"] if v["variant"] != "scalar"}
+        configurations(list(variants.values()))
+    else:
+        charon = Path(shutil.which("charon")).resolve(strict=True)
+        aeneas = Path(shutil.which("aeneas")).resolve(strict=True)
+        identity = scalar_identity(parent, translation, charon, aeneas)
+
+    def validate():
+        if (read_scalar(path) != parent or
+                (matrix and scalar.translation.load_extraction(matrix) != full) or
+                (not matrix and scalar_identity(parent, translation, charon, aeneas) != identity) or
+                any(sha(file.read_bytes()) != digest for file, digest in artifacts.items())):
+            raise ValueError("source or proof input changed during check")
 
     root = FORMAL / ".cache/x86-runs" / str(time.time_ns())
     root.mkdir(parents=True)
     env = os.environ | {"LEAN_PATH": os.pathsep.join([str(root), str(path.parent), os.environ["LEAN_PATH"]])}
     modules = {name: (HERE / (name + ".lean")).read_bytes()
                for name in ("X86Lanes", "X86Paths", "X86Source", "X86SourceAudit")}
-    bindings = set()
     for name in ("X86Lanes", "X86Paths"):
         compile_proof(root, name, modules[name], env)
-    for variant in variants:
-        name = variant["variant"]
-        folder = root / name
-        folder.mkdir()
-        data = (extraction / name / "lean_sphincs.llbc").read_bytes()
-        if sha(data) != variant["sha256"]:
+
+    def check(name, folder):
+        if matrix:
+            extraction, manifest, variant = matrix, full, variants[name]
+        else:
+            extraction, manifest = scalar.translation.extraction.extract(
+                charon, [name], v160=True, target_dir=target_dir)
+            variant, = manifest["variants"]
+            if variant["variant"] != name or any(manifest.get(k) != v for k, v in identity.items()):
+                raise ValueError("different x86 profile or extraction identity")
+            scalar.translation.check_configuration(variant, v160=True)
+        source = extraction / name / "lean_sphincs.llbc"
+        data = source.read_bytes()
+        metadata = extraction / "manifest.json"
+        manifest_data = metadata.read_bytes()
+        if sha(data) != variant["sha256"] or json.loads(manifest_data) != manifest:
             raise ValueError("stale extraction: " + name)
+        artifacts[source] = variant["sha256"]
+        artifacts[metadata] = sha(manifest_data)
         llbc = json.loads(data)["translated"]
         plan, receipts = lower(llbc, variant)
         binding = selection(name, plan)
@@ -357,7 +427,7 @@ def main(path, extraction):
                             "lane-wise Keccak on the selected SIMD target",
                             "Alloy assembly implements Keccak" if plan[4] else "Alloy implements Keccak"],
             "source": variant, "source_snapshot": manifest["sources"],
-            "manifest": sha((extraction / "manifest.json").read_bytes()),
+            "manifest": artifacts[metadata],
             "scalar": sha(path.read_bytes()), "search": sha((path.parent / "X86Search.json").read_bytes()),
             "checker": sha(Path(__file__).read_bytes()), "translation": sha(binding),
             "lean": parent["lean"], "bodies": receipts,
@@ -365,13 +435,20 @@ def main(path, extraction):
             "rejected": ["missing configuration", "stale binding", "wrong result lane", "reversed lanes"],
         }
         (folder / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
-        bindings.update(row["binding"] for row in receipts.values() if "binding" in row)
         print(name, log.strip(), flush=True)
-    if manifest != scalar.translation.load_extraction(extraction) or read_scalar(path) != parent:
-        raise ValueError("source or proof input changed during check")
-    record_bindings("V160", bindings)
+        return variant, {row["binding"] for row in receipts.values() if "binding" in row}
+
+    run_profiles(root, check, validate)
     print(root)
 
 
 if __name__ == "__main__":
-    main(*(Path(p).resolve(strict=True) for p in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("evidence", type=Path)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("matrix", nargs="?", type=Path, help="existing standalone five-profile extraction")
+    inputs.add_argument("--translation-run", type=Path, help="reuse the verified scalar translation")
+    parser.add_argument("--target-dir", type=Path)
+    args = parser.parse_args()
+    main(args.evidence.resolve(strict=True), args.matrix, translation=args.translation_run,
+         target_dir=args.target_dir)
