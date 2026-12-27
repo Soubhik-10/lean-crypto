@@ -2,7 +2,6 @@ mod inventory;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
-use std::sync::LazyLock;
 
 const CONTRACTS: &str = concat!(
     include_str!("../beta.txt"),
@@ -15,7 +14,7 @@ const CONTRACTS: &str = concat!(
     "\n",
     include_str!("../hashes.txt")
 );
-// A review pins the gate definitions. It is not proof of execution.
+// Only the supplemental hand-reviewed links are tied to this Rust snapshot.
 const REVIEWED: &str = "79003880920df7021ce2f2d6ec6bee70e04fc140";
 const ARCHIVED: &str = "9a020e691541070ba1b95d608400901a8c94a6a6";
 const BETA_AUDIT: &str = "formal/RustCrypto/Audit/Source.lean";
@@ -33,21 +32,11 @@ enum Group {
     KeccakStream,
     FastKeccak,
     SharedShake,
+    Cleanup,
 }
 
-const GROUPS: [Group; 9] = [
-    Group::Beta,
-    Group::V160,
-    Group::Dsa,
-    Group::Ecdsa,
-    Group::Facade,
-    Group::NativeSha2,
-    Group::KeccakStream,
-    Group::FastKeccak,
-    Group::SharedShake,
-];
-
 impl Group {
+    #[cfg(test)]
     fn reviewed(self) -> &'static str {
         match self {
             Self::Beta => ARCHIVED,
@@ -62,6 +51,8 @@ impl Group {
                 "formal/V160/Audit.lean",
                 "formal/V160/FacadeAudit.lean",
                 "formal/V160/X86Audit.lean",
+                "formal/V160/X86SourceAudit.lean",
+                "formal/V160/ProductionAudit.lean",
             ],
             Self::Dsa => &["formal/Dsa/Audit.lean", "formal/Dsa/Native/Audit.lean"],
             Self::Ecdsa => &["formal/Ecdsa/Audit.lean"],
@@ -70,11 +61,12 @@ impl Group {
             Self::KeccakStream => &["formal/KeccakStream/Audit.lean"],
             Self::FastKeccak => &["formal/FastKeccak/Audit.lean"],
             Self::SharedShake => &["formal/SharedShake/Audit.lean"],
+            Self::Cleanup => &["formal/CleanupAudit.lean"],
         }
     }
 
-    fn of(theorem: &str) -> Self {
-        match theorem.split_once('.').unwrap().0 {
+    fn of(theorem: &str) -> Option<Self> {
+        Some(match theorem.split_once('.')?.0 {
             "RustCrypto" | "RustIndex" | "RustParser" => Self::Beta,
             "V160" => Self::V160,
             "Dsa" => Self::Dsa,
@@ -84,7 +76,17 @@ impl Group {
             "KeccakStream" => Self::KeccakStream,
             "FastKeccak" => Self::FastKeccak,
             "SharedShake" => Self::SharedShake,
-            _ => panic!("unknown contract {theorem}"),
+            "Cleanup" => Self::Cleanup,
+            _ => return None,
+        })
+    }
+
+    fn job(self) -> &'static str {
+        match self {
+            Self::V160 => "v160",
+            Self::Ecdsa | Self::Facade | Self::Dsa => "dsa",
+            Self::Beta => "archive",
+            _ => "library",
         }
     }
 }
@@ -92,9 +94,13 @@ impl Group {
 fn gate(group: Group, path: &str) -> bool {
     group.audits().contains(&path)
         || match path {
-            ".github/workflows/formal.yml" | "formal/LeanCrypto/Audit.lean" => true,
+            ".github/workflows/formal.yml"
+            | "formal/LeanCrypto/Audit.lean"
+            | "scripts/lean-coverage/collect.sh" => true,
             ".github/workflows/sphincs-source.yml" => matches!(group, Group::Beta | Group::V160),
             "scripts/check_sphincs_v160.py"
+            | "formal/V160/check_x86.py"
+            | "formal/V160/check_production.py"
             | "formal/V160/check_facade.py"
             | "formal/V160/check_search.py" => group == Group::V160,
             "scripts/check_dsa.py" | "scripts/dsa_mir.py" | "scripts/dsa_native_mir.py" => {
@@ -106,6 +112,7 @@ fn gate(group: Group, path: &str) -> bool {
             "scripts/check_keccak_stream.py" => group == Group::KeccakStream,
             "scripts/check_fast_keccak.py" => group == Group::FastKeccak,
             "scripts/check_shake.py" => group == Group::SharedShake,
+            "scripts/check_cleanup.py" => group == Group::Cleanup,
             _ => group == Group::Dsa && path.starts_with("formal/Dsa/Native/required"),
         }
 }
@@ -141,32 +148,65 @@ fn diff(from: &str, to: &str) -> String {
     ])
 }
 
-// Only the workflow's successful scheduled main run can advance live groups.
-// The archived job checks out a fixed source tree, never the scheduled head.
-fn evidence(sha: &str) -> BTreeMap<Group, &str> {
-    let mut runs = BTreeMap::from([(Group::Beta, ARCHIVED)]);
-    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return runs;
-    }
-    let mut changes = BTreeMap::new();
-    for group in GROUPS {
-        if group == Group::Beta {
-            continue;
-        }
-        let reviewed = group.reviewed();
-        let changed = changes.entry(reviewed).or_insert_with(|| {
-            git_output(&["merge-base", "--is-ancestor", reviewed, sha])
+#[derive(Default)]
+struct Evidence<'a> {
+    sha: &'a str,
+    required: BTreeMap<Group, Names>,
+    bindings: BTreeSet<(Group, String, String)>,
+    changed_sources: Names,
+}
+
+impl<'a> Evidence<'a> {
+    fn read(sha: &'a str, receipts: &str) -> Self {
+        if receipts.is_empty()
+            || sha.len() != 40
+            || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+            || !git_output(&["merge-base", "--is-ancestor", REVIEWED, sha])
                 .status
                 .success()
-                .then(|| diff(reviewed, sha))
-        });
-        if let Some(paths) = changed
-            && status(group, paths) != Status::Review
         {
-            runs.insert(group, sha);
+            return Self::default();
         }
+        let mut proof = Self {
+            sha,
+            ..Self::default()
+        };
+        for path in diff(REVIEWED, sha).split_terminator('\0') {
+            if let Some(path) = path.strip_prefix("crates/") {
+                proof.changed_sources.insert(path.into());
+            }
+        }
+        // Only a trusted scheduled run supplies these rows. Never interpret
+        // arbitrary theorem names as Rust identifiers or infer from file pins.
+        for line in receipts.lines() {
+            let fields: Vec<_> = line.split('\t').collect();
+            let Some(group) = fields.last().and_then(|name| Group::of(name)) else {
+                continue;
+            };
+            if group == Group::Beta || fields[0] != group.job() {
+                continue;
+            }
+            match fields.as_slice() {
+                [_, theorem] => {
+                    proof
+                        .required
+                        .entry(group)
+                        .or_default()
+                        .insert((*theorem).into());
+                }
+                [_, owner, path, name, theorem]
+                    if *owner == format!("{group:?}")
+                        && affected(group, &format!("crates/{path}")) =>
+                {
+                    proof
+                        .bindings
+                        .insert((group, format!("{path}:{name}"), (*theorem).into()));
+                }
+                _ => {}
+            }
+        }
+        proof
     }
-    runs
 }
 
 // Never check out the PR, expand its macros, or invoke its build scripts.
@@ -223,19 +263,19 @@ fn contracts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
         })
 }
 
-// Read the reviewed lists once, never code supplied by a PR. Gate comparisons
-// ensure that the run and the reported revision still use these same lists.
-static REQUIRED: LazyLock<BTreeMap<Group, Names>> = LazyLock::new(|| {
-    GROUPS
-        .into_iter()
-        .map(|group| (group, required(group)))
-        .collect()
-});
-
+// Check historical map integrity in tests only. A source file containing
+// a theorem name is never used as execution evidence.
+#[cfg(test)]
 fn required(group: Group) -> Names {
     let read = |file: &str| git(&["show", &format!("{}:{file}", group.reviewed())]);
     let mut names = Names::new();
     for file in group.audits() {
+        if matches!(
+            *file,
+            "formal/V160/X86SourceAudit.lean" | "formal/V160/ProductionAudit.lean"
+        ) {
+            continue;
+        }
         let audit = read(file);
         let list = if group == Group::Dsa || group == Group::Beta {
             // These audits append conditional lists before calling LeanCrypto.audit.
@@ -303,7 +343,7 @@ fn affected(group: Group, path: &str) -> bool {
             .is_some_and(|p| p.starts_with("/src/") || matches!(p, "/Cargo.toml" | "/build.rs"))
     };
     if path == "scripts/check_lean_library.py" {
-        return !matches!(group, Group::Beta | Group::V160);
+        return group != Group::Beta;
     }
     let bytes = path == "formal/LeanCrypto/Bytes.lean";
     let codecs = bytes || path == "formal/LeanCrypto/BigEndian.lean";
@@ -317,13 +357,32 @@ fn affected(group: Group, path: &str) -> bool {
             "formal/Batching/Bytes.lean" | "formal/Batching/Constants.lean"
         );
     match group {
+        Group::Cleanup => {
+            ["shake", "ml-dsa", "slh-dsa", "ecdsa", "sphincs"]
+                .into_iter()
+                .any(crate_input)
+                || path.starts_with("scripts/cleanup_")
+                || matches!(
+                    path,
+                    "formal/Cleanup.lean"
+                        | "scripts/dsa_native_mir.py"
+                        | "scripts/dsa_slh_wrapper.py"
+                        | "scripts/sphincs_parallel.py"
+                )
+        }
         Group::Ecdsa => {
             codecs
+                || matches!(
+                    path,
+                    "formal/Adapters/Sha2.lean" | "formal/Adapters/Sha2Compression.lean"
+                )
+                || path.starts_with("scripts/ecdsa_")
                 || path.starts_with("formal/Ecdsa/")
                 || (crate_input("ecdsa") && path != "crates/ecdsa/src/sha2.rs")
         }
         Group::Facade => {
-            bytes
+            affected(Group::Ecdsa, path)
+                || path == "scripts/check_ecdsa.py"
                 || path.starts_with("formal/Facade/")
                 || crate_input("ecdsa")
                 || matches!(
@@ -485,27 +544,61 @@ struct Report {
     all: Coverage,
     crates: BTreeMap<String, Coverage>,
     groups: BTreeMap<Group, Status>,
+    automatic: Names,
+    cleanup: Names,
     unmapped: BTreeMap<String, Vec<String>>,
 }
 
-fn report(names: &Names, beta: bool, mut check: impl FnMut(Group) -> Status) -> Report {
+fn report(
+    names: &Names,
+    beta: bool,
+    proof: &Evidence,
+    mut check: impl FnMut(Group) -> Status,
+) -> Report {
     let mut report = Report::default();
     let mut claims = BTreeMap::<String, Status>::new();
-    for (path, name, theorem) in contracts() {
-        let group = Group::of(theorem);
-        // Shared file and function names survive the retirement of the beta.3 signer.
-        if !beta && group == Group::Beta {
-            continue;
-        }
-        let id = format!("{path}:{name}");
-        if !names.contains(&id) || !REQUIRED[&group].contains(theorem) {
-            continue;
+    let mut record = |group, id: &str, theorem: &str, automatic: bool| {
+        if !names.contains(id) || (group == Group::Beta && !beta) {
+            return;
         }
         let state = *report.groups.entry(group).or_insert_with(|| check(group));
+        let state = if group == Group::Beta {
+            state
+        } else if let Some(required) = proof.required.get(&group) {
+            if !required.contains(theorem)
+                || (!automatic
+                    && proof
+                        .changed_sources
+                        .contains(id.rsplit_once(':').unwrap().0))
+            {
+                Status::Review
+            } else {
+                state
+            }
+        } else {
+            Status::Pending
+        };
+        if group == Group::Cleanup {
+            // A normal-return wipe does not establish functional correctness.
+            if state == Status::Covered {
+                report.cleanup.insert(id.into());
+            }
+            return;
+        }
+        if automatic && state == Status::Covered {
+            report.automatic.insert(id.into());
+        }
         claims
-            .entry(id)
+            .entry(id.into())
             .and_modify(|s| *s = (*s).max(state))
             .or_insert(state);
+    };
+    for (group, id, theorem) in &proof.bindings {
+        record(*group, id, theorem, true);
+    }
+    for (path, name, theorem) in contracts() {
+        let group = Group::of(theorem).expect("known map namespace");
+        record(group, &format!("{path}:{name}"), theorem, false);
     }
     for id in names {
         let krate = id.split_once('/').unwrap().0;
@@ -524,18 +617,23 @@ fn report(names: &Names, beta: bool, mut check: impl FnMut(Group) -> Status) -> 
     report
 }
 
-fn compare(rev: &str, evidence: &BTreeMap<Group, &str>, cache: &mut Cache) -> Report {
+fn compare(rev: &str, proof: &Evidence, cache: &mut Cache) -> Report {
     let names = definitions(rev, cache);
     let beta = names.contains("sphincs/src/lib.rs:verify")
         && !git(&["ls-tree", rev, "--", BETA_AUDIT]).is_empty();
-    let mut diffs = BTreeMap::new();
-    report(&names, beta, |group| {
-        let run = evidence.get(&group);
-        let sha = run.copied().unwrap_or_else(|| group.reviewed());
-        let changed = diffs.entry(sha).or_insert_with(|| diff(sha, rev));
-        match status(group, changed) {
-            Status::Covered if run.is_none() => Status::Pending,
-            state => state,
+    let changed = (!proof.required.is_empty()).then(|| diff(proof.sha, rev));
+    report(&names, beta, proof, |group| {
+        if group == Group::Beta {
+            return status(group, &diff(ARCHIVED, rev));
+        }
+        if !proof.required.contains_key(&group) {
+            return Status::Pending;
+        }
+        // Changed inputs can be checked by the next scheduled run. Only a
+        // missing witness or a stale manual source link needs human review.
+        match status(group, changed.as_deref().unwrap()) {
+            Status::Covered => Status::Covered,
+            _ => Status::Pending,
         }
     })
 }
@@ -559,47 +657,57 @@ fn unmapped_files(report: &Report) -> String {
 fn main() {
     let mut args = std::env::args().skip(1);
     let nightly = std::env::var("PROOF_SHA").unwrap_or_default();
-    let evidence = evidence(&nightly);
+    let receipts = std::env::var_os("PROOF_RECEIPTS")
+        .map(|path| std::fs::read_to_string(path).expect("read scheduled coverage receipts"))
+        .unwrap_or_default();
+    let evidence = Evidence::read(&nightly, &receipts);
     let mut cache = Cache::new();
     let base = compare(&args.next().expect("merge base"), &evidence, &mut cache);
     let head = compare(&args.next().expect("PR head"), &evidence, &mut cache);
     let (before, now) = (&base.all, &head.all);
     println!("<!-- lean-coverage-report -->");
     println!("### Rust formal verification coverage\n");
-    print!(
-        "**{} of {} Rust function definitions in scope ({:.1}%)** have at least one source-linked Lean contract. ",
-        now.covered,
-        now.total,
-        now.percent()
-    );
-    if now == before {
-        println!("Coverage is unchanged by this PR.\n");
-    } else {
+    if evidence.required.is_empty() && !head.groups.contains_key(&Group::Beta) {
         println!(
-            "The merge base had {} of {} ({:.1}%).\n",
-            before.covered,
-            before.total,
-            before.percent()
+            "**Coverage unavailable.** No matching scheduled proof artifacts for the {} Rust definitions in scope.\n",
+            now.total
         );
+        println!(
+            "The next scheduled run can publish source bindings and audited theorem names. A revision alone cannot establish coverage."
+        );
+        return;
     }
     println!(
-        "| Crate | Covered / total | Coverage | No mapped proof | Awaiting nightly | Needs map review |"
+        "**{} of {} definitions ({:.1}%)** have current functional evidence. The merge base had {} of {} ({:.1}%).\n",
+        now.covered,
+        now.total,
+        now.percent(),
+        before.covered,
+        before.total,
+        before.percent()
     );
-    println!("| :--- | ---: | ---: | ---: | ---: | ---: |");
+    println!(
+        "Checkers identified {} definitions directly. Reviewed links add {} more with audited witnesses. \
+        Normal-return cleanup covers {} definitions separately.\n",
+        head.automatic.len(),
+        now.covered - head.automatic.len(),
+        head.cleanup.len()
+    );
+    println!("| Crate | Confirmed / total | No link | Awaiting nightly | Review link |");
+    println!("| :--- | ---: | ---: | ---: | ---: |");
     for (krate, c) in &head.crates {
         println!(
-            "| `lean-{krate}` | {} / {} | {:.1}% | {} | {} | {} |",
+            "| `lean-{krate}` | {} / {} | {} | {} | {} |",
             c.covered,
             c.total,
-            c.percent(),
             c.total - c.covered - c.pending - c.review,
             c.pending,
             c.review
         );
     }
     println!();
-    println!("| Proof group | Reviewed gates | Evidence revision | Status |");
-    println!("| :--- | :--- | :--- | :--- |");
+    println!("| Proof group | Required theorems checked | Evidence |");
+    println!("| :--- | ---: | :--- |");
     for (group, state) in &head.groups {
         let name = match group {
             Group::Beta => "leanSPHINCS beta.3",
@@ -611,24 +719,25 @@ fn main() {
             Group::KeccakStream => "Keccak stream and assembly wrapper",
             Group::FastKeccak => "Batched Keccak and dispatch",
             Group::SharedShake => "Shared SHAKE128 / SHAKE256",
+            Group::Cleanup => "Cleanup (separate)",
         };
+        let required = evidence.required.get(group);
         let label = match state {
-            Status::Covered => "Current",
-            Status::Pending => "Awaiting nightly",
-            Status::Review => "Gate changed, review theorem map",
+            Status::Covered => "Inputs match",
+            Status::Pending if required.is_none() => "No successful job receipt",
+            Status::Pending => "Inputs changed since nightly",
+            Status::Review => "Archived gate changed",
         };
-        let run = evidence
-            .get(group)
-            .map_or_else(|| "—".to_string(), |sha| format!("`{sha:.8}`"));
-        println!("| {name} | `{:.8}` | {run} | {label} |", group.reviewed());
+        let count = required.map_or_else(|| "—".to_string(), |names| names.len().to_string());
+        println!("| {name} | {count} | {label} |");
     }
     println!();
-    if nightly.len() == 40 && nightly.bytes().all(|b| b.is_ascii_hexdigit()) {
-        println!("The supplied scheduled main run used `{nightly:.8}`.\n");
+    if !evidence.required.is_empty() {
+        println!("The scheduled main run checked `{nightly:.8}`.\n");
     }
     println!(
         "One source-linked property on one target suffices. Shared definitions count once. \
-        The 160-v1 map distinguishes scalar AArch64, conditional parallel and x86 search results. \
+        The 160-v1 results include scalar AArch64, conditional parallel and selected x86 schedules. \
         DSA includes selected MIR and source checks. ECDSA facade contracts cover delegation. \
         Native SHA-2 and shared SHAKE require their respective features. Keccak wrapper results \
         assume the assembly contract or CPU probe where applicable. Models and tests alone are excluded."
@@ -642,6 +751,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
+
+    static REQUIRED: LazyLock<BTreeMap<Group, Names>> = LazyLock::new(|| {
+        let mut groups = BTreeMap::new();
+        for (_, _, theorem) in contracts() {
+            let group = Group::of(theorem).unwrap();
+            groups.entry(group).or_insert_with(|| required(group));
+        }
+        groups
+    });
+
+    fn simulated() -> Evidence<'static> {
+        Evidence {
+            sha: REVIEWED,
+            required: REQUIRED.clone(),
+            ..Evidence::default()
+        }
+    }
 
     #[test]
     fn reviewed_bindings_exist_in_rust_and_their_own_required_audits() {
@@ -649,7 +776,7 @@ mod tests {
         let mut inventories = BTreeMap::new();
         let mut seen = BTreeSet::new();
         for (path, name, theorem) in contracts() {
-            let group = Group::of(theorem);
+            let group = Group::of(theorem).unwrap();
             let names = inventories
                 .entry(group.reviewed())
                 .or_insert_with(|| definitions(group.reviewed(), &mut cache));
@@ -677,9 +804,9 @@ mod tests {
     fn migration_needs_a_matching_run_even_after_review() {
         let old_run = "f751beeff890e55645951216a1cd095275e35cc3";
         let mut cache = Cache::new();
-        let stale = evidence(old_run);
-        assert_eq!(stale, evidence(""));
-        assert_eq!(stale, evidence(&"0".repeat(40)));
+        let stale = Evidence::read(old_run, "dsa\tDsa.MlDsa44.traits");
+        assert!(stale.required.is_empty());
+        assert!(Evidence::read(REVIEWED, "").required.is_empty());
         let before = compare(REVIEWED, &stale, &mut cache);
         assert_eq!(before.all.total, 342);
         assert_eq!((before.all.covered, before.all.review), (0, 0));
@@ -687,7 +814,7 @@ mod tests {
         assert!(before.groups.values().all(|s| *s == Status::Pending));
 
         // Simulate the next successful run with these exact gates and inputs.
-        let current = evidence(REVIEWED);
+        let current = simulated();
         let after = compare(REVIEWED, &current, &mut cache);
         assert_eq!(after.all.covered, before.all.pending);
         assert_eq!((after.all.review, after.all.pending), (0, 0));
@@ -707,8 +834,32 @@ mod tests {
         assert_eq!(after.unmapped.values().map(Vec::len).sum::<usize>(), 115);
         // The older tree still has different workflow gates.
         let legacy = compare(old_run, &current, &mut cache);
-        assert_eq!(legacy.groups[&Group::V160], Status::Review);
-        assert_eq!(legacy.groups[&Group::Dsa], Status::Review);
+        assert_eq!(legacy.groups[&Group::V160], Status::Pending);
+        assert_eq!(legacy.groups[&Group::Dsa], Status::Pending);
+    }
+
+    #[test]
+    fn new_audited_bodies_require_the_right_job_and_witness() {
+        let sha = "aaf3b17153c2595f9ed7a93d69a96f6d7d9c0cd3";
+        let rows = "v160\tV160.X86.recover_window\n\
+                    v160\tV160\tsphincs/src/wots/core.rs\trecover_window\tV160.X86.recover_window\n\
+                    v160\tV160\tsphincs/src/wots/core.rs\trecover_group\tV160.X86.absent\n\
+                    dsa\tV160\tsphincs/src/wots/core.rs\tread_window\tV160.X86.recover_window\n\
+                    v160\tV160\tshake/src/lib.rs\tdrop\tV160.X86.recover_window\n\
+                    library\tCleanup.shake\n\
+                    library\tCleanup\tshake/src/lib.rs\tdrop\tCleanup.shake";
+        let proof = Evidence::read(sha, rows);
+        let mut cache = Cache::new();
+        let head = compare(sha, &proof, &mut cache);
+        assert_eq!(head.automatic.len(), 1);
+        assert!(
+            head.automatic
+                .contains("sphincs/src/wots/core.rs:recover_window")
+        );
+        assert_eq!(head.all.covered, 1);
+        assert!(head.cleanup.contains("shake/src/lib.rs:drop"));
+        assert!(head.unmapped["shake/src/lib.rs"].contains(&"drop".into()));
+        assert_eq!(compare(REVIEWED, &proof, &mut cache).all.covered, 0);
     }
 
     #[test]
@@ -725,7 +876,8 @@ mod tests {
             "ml-dsa/src/native/polynomial.rs:center".into(),
             "keccak-lanes/src/lib.rs:rotate".into(),
         ]);
-        let check = |changed| report(&names, false, |g| status(g, changed));
+        let proof = simulated();
+        let check = |changed| report(&names, false, &proof, |g| status(g, changed));
         let live = check("");
         assert_eq!((live.all.covered, live.all.total), (8, 9));
         assert_eq!(
@@ -749,6 +901,9 @@ mod tests {
             let changed = check(group.audits()[0]);
             let mut expected = live.groups.clone();
             expected.insert(group, Status::Review);
+            if group == Ecdsa {
+                expected.insert(Facade, Status::Pending);
+            }
             assert_eq!(changed.groups, expected);
         }
         assert_eq!(check("scripts/check_shake.py").all.review, 1);
@@ -766,7 +921,8 @@ mod tests {
             "ml-dsa/src/native/polynomial.rs:center".into(),
             "sphincs/src/removed.rs:take".into(),
         ]);
-        let check = |changed: &str, beta| report(&names, beta, |g| status(g, changed));
+        let proof = simulated();
+        let check = |changed: &str, beta| report(&names, beta, &proof, |g| status(g, changed));
         assert_eq!(check("", true).all.covered, 4);
         assert_eq!(check("formal/V160/Audit.lean", true).all.covered, 4);
         assert_eq!(check("", false).all.covered, 3);

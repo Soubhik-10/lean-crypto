@@ -10,7 +10,7 @@ import shutil
 import time
 import tomllib
 
-from check_lean_library import mutate
+from check_lean_library import mutate, record_bindings
 from dsa_mir import PARAMETERS, bindings
 from dsa_native_mir import ML, SLH, native_bindings
 from dsa_ml_wrapper import checked_wrapper
@@ -102,7 +102,7 @@ def check_inputs():
     return native, lean.strip()
 
 
-def check_native(build, native, compile_module, lean, evidence):
+def check_native(build, native, compile_module, lean, evidence, claims):
     if not any(native.values()):
         return
     variants = []
@@ -119,13 +119,13 @@ def check_native(build, native, compile_module, lean, evidence):
         if family == "ml-dsa":
             from dsa_ml_embedded import embedded
 
-            embedded(ROOT, build, source, evidence)
+            claims.extend(embedded(ROOT, build, source, evidence))
         compile_module(f"Dsa/Native/Rust{suffix}", build)
         if family == "slh-dsa":
             from dsa_slh_wrapper import bindings as slh_bindings
             from dsa_slh_batch import check_batch
 
-            check_batch(ROOT / "crates/slh-dsa")
+            claims.extend(check_batch(ROOT / "crates/slh-dsa"))
             for module in ("LeanCrypto/BigEndian", "LeanCrypto/Merkle",
                            "Dsa/Native/SlhTree", "Dsa/Native/SlhLink", "Dsa/Native/Slh"):
                 compile_module(module)
@@ -151,9 +151,10 @@ def check_native(build, native, compile_module, lean, evidence):
         if family == "ml-dsa":
             from dsa_ml_sampling import sampling
 
-            sampling(ROOT)
+            claims.extend(sampling(ROOT))
             compile_module("Dsa/Native/MlSampling")
     lean("--run", "Dsa/Native/Audit.lean", *variants)
+    record_bindings("Dsa", claims)
 
 
 def check(build, variants, native, evidence):
@@ -191,6 +192,7 @@ def check(build, variants, native, evidence):
         compile_module(module)
     compile_module("Dsa/Rust", build)
     compile_module("Dsa/Native/Parameters")
+    claims = []
     for family in ("Ml", "Slh"):
         if any(v.startswith(family) for v in variants):
             compile_module("Dsa/" + family)
@@ -199,7 +201,8 @@ def check(build, variants, native, evidence):
                 subprocess.run(["cargo", "+1.97.1", "rustc", "--locked", "--lib", "-p",
                                 "lean-ml-dsa", "--", f"--emit=mir={wrapper}"], cwd=ROOT, check=True)
                 src = ROOT / "crates/ml-dsa/src"
-                generated = checked_wrapper(wrapper.read_text(encoding="utf-8"), src)
+                generated = checked_wrapper(wrapper.read_text(encoding="utf-8"), src,
+                                            claims if native["ml-dsa"] else None)
                 (build / "Dsa/RustMlWrapper.lean").write_text(generated, encoding="utf-8")
                 compile_module("Dsa/Native/MlWire")
                 compile_module("Dsa/Native/MlHints")
@@ -210,7 +213,7 @@ def check(build, variants, native, evidence):
     for variant in variants:
         compile_module("Dsa/" + variant)
     lean("--run", "Dsa/Audit.lean", *variants)
-    check_native(build, native, compile_module, lean, evidence)
+    check_native(build, native, compile_module, lean, evidence, claims)
 
     # Rebuild one variant in isolation. Run the unmodified audit with the full inventory.
     variant = variants[0]

@@ -12,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 
 
+def record_bindings(group, bindings):
+    """Stage recognized Rust bodies for the job's final join with the Lean audit."""
+    audit = os.environ.get("LEAN_COVERAGE_AUDIT")
+    if not audit:
+        return
+    with Path(audit).with_name("bindings.jsonl").open("a", encoding="utf-8") as output:
+        for path, name, witness in sorted(set(bindings)):
+            print(json.dumps([group, path, name, witness]), file=output)
+
+
 def check_proof(path, data):
     if re.search(rb"\b(?:sorry|sorryAx|admit|axiom|native_decide|run_cmd)\b|skipKernelTC|ofReduceBool|implemented_by", data):
         raise RuntimeError("unproved model or proof escape: " + str(path))

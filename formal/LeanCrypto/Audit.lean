@@ -25,6 +25,12 @@ public def audit (prefixes required : List Name) : CoreM Nat := do
         unless [`propext, `Classical.choice, `Quot.sound].contains dep do
           throwError "unexpected dependency {dep} in {name}"
       count := count + 1
+  -- Record the actual requirements, including dynamically selected variants.
+  if let some path ← IO.getEnv "LEAN_COVERAGE_AUDIT" then
+    let file : System.FilePath := ⟨path⟩
+    unless file.isAbsolute do throwError "expected an absolute audit output path"
+    IO.FS.withFile file .append fun stream => do
+      for name in required do stream.putStrLn (toString name)
   return count
 
 end LeanCrypto

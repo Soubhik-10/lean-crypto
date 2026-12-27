@@ -12,7 +12,8 @@ separate native comparisons.
 
 ## Rust formal verification coverage
 
-The advisory [report](workflows/lean-coverage.yml) updates one PR comment.
+The advisory [report](workflows/lean-coverage.yml) updates one comment when
+PR CI starts and refreshes all open PRs when the nightly workflow completes.
 It measures the share of Rust function definitions with at least one
 source-linked Lean contract. A property can apply to just one target or one
 execution path. The percentage gives each definition equal weight.
@@ -20,14 +21,25 @@ execution path. The percentage gives each definition equal weight.
 The reporter parses Git blobs under `crates/*/src` without running PR code.
 It excludes `lean-aggregation` and `lean-verifier` from the table and totals.
 It includes private functions, methods with bodies and alternative feature
-implementations. It skips test-only code. Each map row gives the file relative
-to `crates/`, the function name in source order (`sign`, `sign#2`, …) and a
-required Lean theorem. A macro template counts once, as does a definition
-shared between groups. The comments next to each row delimit its claim.
+implementations. It skips test-only code. A macro template counts once, as
+does a definition shared between groups.
+
+The nightly checkers record the Rust definitions they recognize in source,
+MIR or extracted control flow. Each row gives a path relative to `crates/`,
+a function name in source order (`sign`, `sign#2`, …) and a required theorem.
+Lean records the actual required names after checking their declaration
+kinds and transitive assumptions. A successful job publishes the joined data
+as `coverage-v160`, `coverage-dsa` or `coverage-library`. An unrecognized
+witness fails collection. Cleanup evidence counts separately from functional
+contracts because it concerns selected buffers on normal returns.
+
+Reviewed maps supplement the checker output only for unchanged source files
+and witnesses required by the same successful job. The comments in each map
+describe the scope of those links.
 
 * [160-v1](../scripts/lean-coverage/v160.txt) covers scalar AArch64 key
   generation, signing, recovery, verification and facade methods. Parallel
-  signing and x86 search have narrower, conditional claims.
+  signing and x86 control flow have narrower, conditional claims.
 * [DSA](../scripts/lean-coverage/dsa.txt) covers trait delegation, selected
   compiler MIR and matched source operations. The ML-DSA packing and guard
   proofs and SLH-DSA wrapper and buffer proofs retain backend assumptions.
@@ -44,24 +56,21 @@ shared between groups. The comments next to each row delimit its claim.
   with the root verifier and its source audit. Its historical evidence at
   `9a020e6` cannot certify live code.
 
-A reviewed revision pins each group's required names, selectors and workflow
-gates. The reporter considers only the latest successful scheduled run on
-`main` supplied by the workflow. A live group needs a run at or after its
-review with unchanged gates. Until then its evidence column is empty.
-A changed gate on the PR requires map review even after another successful run.
-Changes to other proof inputs await the next matching nightly. The formal
-workflow and shared Lean audit gate all groups. The SPHINCS workflow gates
-both SPHINCS profiles. For shared definitions a current contract takes
-priority, followed by a pending contract, then one requiring review.
-The report lists unmapped names by source file separately from both pending
-and review counts. This list is capped at 40,000 bytes in the PR comment.
+The reporter reads the most recent completed scheduled run on `main`. It
+checks the commit, run, job and attempt against GitHub. It ignores expired
+artifacts, failed jobs, PR runs and manual proof runs. Successful live jobs
+still count if the archived job fails. If no usable artifacts exist, the
+comment reports unavailable coverage. Changes to a group's inputs since that
+run mark its links pending. A missing witness or a changed file in a reviewed
+link needs a fresh checker binding or review. Unmapped names are listed by
+source file up to 40,000 bytes.
 
-Reproduce with `PROOF_SHA=<successful-scheduled-sha> bash scripts/lean-coverage.sh BASE HEAD`.
-When changing a map or gate, review the theorem statements, target and Rust
-bindings, update the group's reviewed revision and run
+To reproduce a report from a full checkout, run the trusted
+[`fetch.sh`](../scripts/lean-coverage/fetch.sh) step with the Actions environment
+and pass its `PROOF_SHA` and `PROOF_RECEIPTS` outputs to
+`bash scripts/lean-coverage.sh BASE HEAD`. The reporter tests run with
 `cargo test --locked --manifest-path scripts/lean-coverage/Cargo.toml`.
-Use a checkout with full history. Only scheduled and manually dispatched
-proof workflows run Lean.
+Only scheduled and manually dispatched proof workflows run Lean.
 
 ## Pushes to main
 
@@ -85,15 +94,19 @@ The executable checks leave the separate Keccak permutation proof unchanged.
 
 ## Formal verification
 
-The [formal workflow](workflows/formal.yml) runs daily at 00:00 UTC on the
+The [formal workflow](workflows/formal.yml) runs daily at 00:17 UTC on the
 default branch. It checks the shared Lean library, DSA proofs, SPHINCS models and
 source, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
 add a comment while that issue is open.
 
 The standalone job checks 160-v1 scalar key generation, signing and verification.
-It also checks the cached parallel signing model. The x86 checks cover only
-the SSE2 and AVX2 search loops.
+It also checks the cached parallel signing model, production configurations,
+facade dispatch, search and selected x86 schedules across SSE2 and AVX2 with
+and without assembly. The x86 checks cover selected control flow and lane
+operations. Whole-crate translation remains limited to the scalar profile.
+Independent checks continue after failures when their prerequisites succeeded.
+Each failed check still fails its job.
 The extraction manifest, translation report, audit logs and negative controls
 record the scope of each run.
 

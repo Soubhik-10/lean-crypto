@@ -1,9 +1,27 @@
 """Recognize the SIMD kernels and scalar tails used by the native SLH proofs."""
+import re
+
 from check_lean_library import mutate
-from dsa_slh_wrapper import require
+from dsa_slh_wrapper import require, tokens
 
 
 def translate(src):
+    claims = []
+
+    def checked(module, witnesses, *operations):
+        require(src[module], *operations)
+        text = tokens(src[module])
+        for witness, operation in zip(witnesses, operations, strict=True):
+            fragment = tokens(operation)
+            if text.count(fragment) != 1:
+                raise ValueError(f"ambiguous SLH batch operation in {module}")
+            functions = re.findall(r"\bfn (\w+)\b", text[:text.index(fragment)])
+            method = functions[-1]
+            ordinal = functions.count(method)
+            if ordinal > 1:
+                method = f"{method}#{ordinal}"
+            claims.append((f"slh-dsa/src/algorithm/{module}.rs", method, "Dsa.Native.Slh." + witness))
+
     # The published width belongs to the same wide::Word as the permutation.
     require(src["lanes"], """
         #[cfg(not(target_feature="avx2"))] pub use wide::u64x2 as Word;
@@ -11,7 +29,7 @@ def translate(src):
         #[cfg(not(target_feature="avx2"))] pub const WIDTH:usize=2;
         #[cfg(target_feature="avx2")] pub const WIDTH:usize=4;
     """)
-    require(src["hash"], """
+    checked("hash", ("Batch.short_hashes", "Batch.short_hashes"), """
         self.short_hashes(addresses,values,None);
     """, """
         const {assert!(N==16 || N==32)};
@@ -51,7 +69,7 @@ def translate(src):
             lanes.zeroize();
         }
     """)
-    require(src["wots"], """
+    checked("wots", ("Batch.tails", "Schedule.leaf_eq", "Schedule.recover_eq"), """
         let tail=chains/WIDTH*WIDTH;
     """, """
         for start in (0..tail).step_by(WIDTH) {
@@ -117,7 +135,7 @@ def translate(src):
         }
         finish(ends)
     """)
-    require(src["fors"], """
+    checked("fors", ("Schedule.grouped_roots", "Schedule.group_eq", "Schedule.cached_leaf"), """
         let paths=paths.as_chunks::<N>().0;
         let read=|lane:usize,level:usize| paths[lane*(height+1)+level];
         let mut nodes=array::from_fn(|lane| read(lane,0));
@@ -165,6 +183,7 @@ def translate(src):
         }
         (tail,paths.remainder())
     """)
+    return claims
 
 
 def check_batch(crate):
@@ -172,7 +191,7 @@ def check_batch(crate):
            for name in ("hash", "wots", "fors")}
     src["algorithm"] = (crate / "src/algorithm.rs").read_text(encoding="utf-8")
     src["lanes"] = (crate.parent / "keccak-lanes/src/lib.rs").read_text(encoding="utf-8")
-    translate(src)
+    claims = translate(src)
     for name, site, replacement in (
         ("hash", "packed.to_array();", "packed.to_array(); lanes.swap(0, 1);"),
         ("hash", "2 * words + 4", "2 * words + 3"),
@@ -187,3 +206,4 @@ def check_batch(crate):
                 raise
             continue
         raise ValueError(f"accepted changed SLH batch operation: {site}")
+    return claims

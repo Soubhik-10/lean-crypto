@@ -13,7 +13,7 @@ def require(source, method, expected):
         raise ValueError("unexpected ECDSA operation: " + method)
 
 
-def table_bindings(point, arith):
+def table_bindings(point, arith, claims=None):
     """Match the table operations. The limb and nonce checks cover window and verify_digest."""
     require(point, "new", """
         let mut i = 0;
@@ -135,6 +135,10 @@ def table_bindings(point, arith):
             usize::from(self.window(bottom, top - bottom + 1) / 2),
         )
     """)
+    if claims is not None and alternate:
+        claims.add(("ecdsa/src/point.rs", "has_signature_x", "Ecdsa.Tables.hasX_iff"))
+        claims.add(("ecdsa/src/arithmetic.rs", "bit", "Ecdsa.Tables.bit_eq"))
+        claims.add(("ecdsa/src/arithmetic.rs", "odd_window", "Ecdsa.Tables.odd_index"))
     return "def alternate : Bool := " + str(alternate).lower()
 
 

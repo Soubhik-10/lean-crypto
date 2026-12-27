@@ -7,7 +7,7 @@ import subprocess
 import time
 import tomllib
 
-from check_lean_library import ROOT, FORMAL, audit_controls, check_proof, reject
+from check_lean_library import ROOT, FORMAL, audit_controls, check_proof, record_bindings, reject
 import cleanup_buffers
 import cleanup_dsa
 import cleanup_mir
@@ -49,6 +49,22 @@ def generate(graphs):
         lines.append(f"  have ok : [{', '.join(names)}].all checked = true := by decide")
         lines.append("  intro s xs t path\n  exact of_checked (List.all_eq_true.mp ok es h) path")
     return "\n".join([*lines, "end Cleanup", ""])
+
+
+def projected_methods(graphs, inputs):
+    """Only normal-return slots in audited frames. Skip ambiguous Rust sites."""
+    for crate, frames in graphs.items():
+        sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in inputs
+                   if path.startswith(f"crates/{crate}/src/") and path.endswith(".rs")}
+        for frame in frames:
+            head = frame["function"].replace("\\", "/")
+            method = head.split("(", 1)[0].rsplit("::", 1)[-1]
+            site = re.search(r"<impl at (crates/[^:]+\.rs):", head)
+            paths = [os.path.normpath(site[1]).replace("\\", "/")] if site else sources
+            matches = [path for path in paths if path in sources
+                       for _ in re.finditer(r"\bfn\s+" + re.escape(method) + r"\b", sources[path])]
+            if len(matches) == 1:
+                yield matches[0].removeprefix("crates/"), method, "Cleanup." + crate.replace("-", "_")
 
 
 def main():
@@ -100,6 +116,7 @@ def main():
     controls.append("access-after-wipe")
     if before != snapshot():
         raise ValueError("cleanup inputs changed during check")
+    record_bindings("Cleanup", projected_methods(graphs, before))
     evidence = dict(rustc=rustc, lean=subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True),
                     features=FEATURES, inputs=before, projection=graphs,
                     rejected=controls + ["missing-wipe", "missing-theorem", "unexpected-assumption"])

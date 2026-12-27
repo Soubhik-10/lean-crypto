@@ -1,5 +1,6 @@
 """Trusted Rust 1.97.1 MIR checks for the two narrow ML-DSA multipliers."""
 
+import re
 import subprocess
 
 from dsa_native_mir import ML, blocks, body, check, tables
@@ -85,12 +86,20 @@ _{n} = BitAnd(move _{n+1}, const 8380417_i32);
 _0 = Add(copy _21, move _{n});"""
 
 
-def methods(mir, host, soft):
+def methods(mir, host, soft, mul_name):
+    claims = []
+
+    def polynomial(method, witness, prefix=""):
+        code = body(mir, "fn " + prefix + method + r"\(")
+        name = mul_name if method == "mul_mod" else method
+        claims.append(("ml-dsa/src/native/polynomial.rs", name, "Dsa.Native.MlEmbedded." + witness))
+        return code
+
     # Host division and its reciprocal initializer already match ml_operations.
-    check(body(mir, r"fn multiply_short\("),
+    check(polynomial("multiply_short", "short_value"),
           loop(0, "copy _1", "copy _2", 3, 1) if soft else "_0 = Mul(copy _1, copy _2);")
-    check(body(mir, r"fn mul_mod\("), product(soft))
-    check(body(mir, r"fn polynomial::<impl at [^>]+>::multiply\("), """
+    check(polynomial("mul_mod", "polynomial_product"), product(soft))
+    check(polynomial("multiply", "twiddle", r"polynomial::<impl at [^>]+>::"), """
 _3 = copy (_1.0: i32);
 _0 = mul_mod(move _3, move _2) -> [return: bb1, unwind unreachable];
 }
@@ -108,7 +117,7 @@ bb1: {""")
                                     loop(5, reciprocal, "copy _6", 19, 1))
         expected = expected.replace("_9 = Mul(copy _10, copy _11);",
                                     loop(9, "copy _10", "copy _11", 29, 4))
-    if blocks(body(mir, div)) != expected:
+    if blocks(polynomial("div_rem", "division")) != expected:
         raise ValueError("different short division")
     params = mir.replace("unwind: bb2];", "unwind continue];").replace(
         "\n    bb2 (cleanup): {\n        resume;\n    }", "")
@@ -122,6 +131,7 @@ bb1: {""")
     pointwise = blocks(body(mir, r"fn polynomial::<impl at [^>]+>::pointwise::\{closure#0\}"))
     if not entry.startswith("bb0: {\n" + arg) or "_0 = mul_mod(move _3, move _5)" not in pointwise:
         raise ValueError("different decomposition or polynomial call")
+    return claims
 
 
 def embedded(root, build, host, evidence):
@@ -129,6 +139,13 @@ def embedded(root, build, host, evidence):
     if 'target_pointer_width="64"' not in cfg.splitlines():
         raise ValueError("expected a 64-bit reference build")
     evidence["ml_targets"] = {"host": cfg.splitlines()}
+    # Both embedded targets select the same alternative definition of mul_mod.
+    src = (root / "crates/ml-dsa/src/native/polynomial.rs").read_text(encoding="utf-8")
+    cfg32, = re.finditer(r'#\[cfg\(not\(target_pointer_width = "64"\)\)\]\s*'
+                         r'#\[inline\]\s*const fn mul_mod\b', src)
+    ordinal = 1 + len(re.findall(r"\bfn mul_mod\b", src[:cfg32.start()]))
+    mul_name = "mul_mod" if ordinal == 1 else f"mul_mod#{ordinal}"
+    claims = set()
     for triple in (ARM, RV):
         cfg = subprocess.check_output(["rustc", "+1.97.1", "--target", triple, "--print", "cfg"], text=True)
         selection(triple, cfg)
@@ -138,14 +155,14 @@ def embedded(root, build, host, evidence):
                         "-p", "lean-ml-dsa", "--target", triple, "--", f"--emit=mir={path}"],
                        cwd=root, check=True)
         mir = path.read_text(encoding="utf-8")
-        methods(mir, host, triple == RV)
+        claims.update(methods(mir, host, triple == RV, mul_name))
         if triple == ARM:
             thumb = cfg
     for name, test in [
         ("missing high product", lambda: methods(mir.replace("_14 = Add(move _15, move _19);",
-                                                             "_14 = move _15;"), host, True)),
+                                                             "_14 = move _15;"), host, True, mul_name)),
         ("short software loop", lambda: methods(mir.replace("Lt(move _5, const 12_i32)",
-                                                           "Lt(move _5, const 11_i32)"), host, True)),
+                                                           "Lt(move _5, const 11_i32)"), host, True, mul_name)),
         ("mislabeled target", lambda: selection(RV, thumb)),
     ]:
         try:
@@ -154,3 +171,4 @@ def embedded(root, build, host, evidence):
             evidence["rejected"].append(name)
         else:
             raise ValueError(f"accepted {name}")
+    return claims

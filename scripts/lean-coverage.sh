@@ -9,5 +9,8 @@ cargo run --quiet --locked --manifest-path scripts/lean-coverage/Cargo.toml -- "
 if [[ -n ${GITHUB_REPOSITORY:-} ]]; then
     root="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
     rev=$(git rev-parse HEAD)
-    printf '\n[Function-to-theorem maps and scope](%s/tree/%s/scripts/lean-coverage) · [Counting rules](%s/blob/%s/.github/ci.md#rust-formal-verification-coverage)\n' "$root" "$rev" "$root" "$rev"
+    if [[ ${PROOF_RUN:-} =~ ^[0-9]+$ ]]; then
+        printf '\n[Scheduled proof run](%s/actions/runs/%s)\n' "$root" "$PROOF_RUN"
+    fi
+    printf '\n[Supplemental maps](%s/tree/%s/scripts/lean-coverage) · [Counting rules](%s/blob/%s/.github/ci.md#rust-formal-verification-coverage)\n' "$root" "$rev" "$root" "$rev"
 fi

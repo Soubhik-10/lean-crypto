@@ -256,7 +256,7 @@ def wire(mir, verify, reject):
         raise ValueError("Changed ML hint or response decoding")
 
 
-def check_verifier(source):
+def check_verifier(source, claims=None):
     """Match the complete verifier tail, including order of updates and both modular branches."""
     def tokens(text):
         return re.findall(r"\w+|\S", re.sub(r"//[^\n]*", "", text))
@@ -313,6 +313,8 @@ def check_verifier(source):
         body, = re.findall(r"^(?:const )?fn " + name + r"<[^\n]+\{\n(.*?)^\}", source, re.M | re.S)
         if tokens(body) != tokens(expected):
             raise ValueError("Changed ML verification operation: " + name)
+        if claims is not None and name in ("decompose", "row_product"):
+            claims.append(("ml-dsa/src/native/algorithm.rs", name, "Dsa.Native.MlVerdict." + name))
     check(source)
     for before, after in (("if low > 0", "if low < 0"),
                           ("expected == challenge_bytes", "expected[..params.challenge_len-1] == "
@@ -762,7 +764,7 @@ def packing(mir):
     return "\n".join(f"  | {w} => ({shapes[w][0]}, {shapes[w][1]})" for w in widths)
 
 
-def transform_schedule(src):
+def transform_schedule(src, claims=None):
     """Bind both polynomial implementations and emit the two unrolled Rust schedules."""
     poly = (src / "native/polynomial.rs").read_text(encoding="utf-8")
     algorithm = (src / "native/algorithm.rs").read_text(encoding="utf-8")
@@ -858,9 +860,15 @@ def transform_schedule(src):
                 }
         """):
             raise ValueError("Changed ML polynomial transform")
-        return widths
+        return widths, block
 
-    forward, inverse = check(poly, algorithm)
+    (forward, inverse), block = check(poly, algorithm)
+    if claims is not None:
+        for name in re.findall(r"\bfn (\w+)", block):
+            if name in ("ntt_layer", "intt_layer", "ntt", "intt", "add_pointwise"):
+                theorem = name + "_eq" if name in ("ntt", "intt") else name
+                claims.append(("ml-dsa/src/native/polynomial.rs", name, "Dsa.Native.MlTransform." + theorem))
+        claims.append(("ml-dsa/src/native/algorithm.rs", "row_product", "Dsa.Native.MlTransform.row_product"))
     for before, after in (("ZETAS[start + i]", "ZETAS[start + i + 1]"),
                           ("ZETAS[end - i]", "ZETAS[end + i]"),
                           ("SCALE.multiply(add_mod(t, *b))", "add_mod(t, *b)"),
@@ -874,7 +882,7 @@ def transform_schedule(src):
     return f"def rustForward : List Nat := {forward}\ndef rustInverse : List Nat := {inverse}"
 
 
-def bindings(mir, src):
+def bindings(mir, src, claims=None):
     mir = mir.replace("\\", "/")
     crate = src / "lib.rs"
     if " ".join(crate.read_text(encoding="utf-8").split()) != (
@@ -882,7 +890,7 @@ def bindings(mir, src):
             "mod native; pub use native::{ Error, MlDsa44, MlDsa65, MlDsaParams, Signature, "
             "SigningKey, VerifyingKey, rand_core, };"):
         raise ValueError("Changed ML-DSA API exposure")
-    check_verifier((src / "native/algorithm.rs").read_text(encoding="utf-8"))
+    check_verifier((src / "native/algorithm.rs").read_text(encoding="utf-8"), claims)
     params = dispatch(mir, (src / "native/mod.rs").read_text(encoding="utf-8"))
     keys(mir)
     signing(mir)
@@ -898,7 +906,7 @@ public import Dsa.Native.MlWire
 namespace Dsa.Ml.Wrapper
 open LeanCrypto Dsa.Native
 
-""" + params + "\n\n" + transform_schedule(src) + """
+""" + params + "\n\n" + transform_schedule(src, claims) + """
 
 def shape : Nat → Nat × Nat
 """ + packing(mir) + """
@@ -1050,8 +1058,8 @@ end Dsa.Ml.Wrapper
 """
 
 
-def checked_wrapper(mir, src):
-    result = bindings(mir, src)
+def checked_wrapper(mir, src, claims=None):
+    result = bindings(mir, src, claims)
     # Mutate the compiler output, independently of the source-manifest pins.
     for checker, before, after in (
         (packing, "pack::group::<10, 4, 5, impl FnMut(usize) ->", "pack::group::<10, 4, 6, impl FnMut(usize) ->"),
