@@ -17,6 +17,27 @@ def rate : Mode → Nat
 
 abbrev State := Fin 200 → UInt8
 
+/-- Common interface for the SHAKE lane implementation and its DSA consumers. -/
+structure Machine (w : Nat) where
+  load : (Fin 8 → UInt8) → UInt64
+  store : UInt64 → Fin 8 → UInt8
+  permute : (Fin w → State) → Fin w → State
+
+structure Contract {w : Nat} (machine : Machine w) (π : State → State) : Prop where
+  little : ∀ bytes k, machine.store (machine.load bytes) k = bytes k
+  project : ∀ states j, machine.permute states j = π (states j)
+
+def laneWidth (avx2 : Bool) : Nat := if avx2 then 4 else 2
+
+def batchWidth (x86_64 sse2 avx2 : Bool) : Option Nat :=
+  if x86_64 && sse2 then some (laneWidth avx2) else none
+
+theorem dispatch (x86_64 sse2 avx2 : Bool) :
+    (batchWidth x86_64 sse2 avx2 = none ↔ x86_64 = false ∨ sse2 = false) ∧
+    (batchWidth x86_64 sse2 avx2 = some 2 ↔ x86_64 ∧ sse2 ∧ !avx2) ∧
+    (batchWidth x86_64 sse2 avx2 = some 4 ↔ x86_64 ∧ sse2 ∧ avx2) := by
+  cases x86_64 <;> cases sse2 <;> cases avx2 <;> decide
+
 structure Absorber where
   state : State
   pos : Nat
@@ -33,6 +54,34 @@ def push (a : Absorber) (b : UInt8) : Absorber :=
   if a.pos + 1 = rate m then ⟨permute s, 0⟩ else ⟨s, a.pos + 1⟩
 
 def update (a : Absorber) (input : Bytes) := input.foldl (push m permute) a
+
+def byte (xs : Bytes) (i : Nat) := xs.getD i 0
+
+/-- Matrix seeds and SLH node inputs fit before the first permutation. -/
+theorem short_update (xs : Bytes) (short : xs.length < rate m) :
+    update m permute initial xs = ⟨fun i => byte xs i.val, xs.length⟩ := by
+  have aux (rev : Bytes) (h : rev.length < rate m) :
+      update m permute initial rev.reverse =
+        ⟨fun i => byte rev.reverse i.val, rev.reverse.length⟩ := by
+    induction rev with
+    | nil => simp [update,initial,byte]
+    | cons b rev ih =>
+      simp only [List.length_cons] at h
+      rw [List.reverse_cons, update, List.foldl_append]
+      unfold update at ih
+      rw [ih (by omega), List.foldl_cons, List.foldl_nil]
+      rw [push, ite_eq_right (by simp; omega)]
+      simp only [List.length_append, List.length_cons, List.length_nil]
+      congr 1
+      funext i
+      simp only [xorAt,byte,List.getD_eq_getElem?_getD,List.getElem?_append,List.getElem?_singleton]
+      by_cases lt : i.val < rev.reverse.length
+      · simp only [lt, Nat.ne_of_lt lt, ↓reduceIte]
+      · rw [List.getElem?_eq_none (Nat.le_of_not_lt lt)]
+        by_cases eq : i.val = rev.reverse.length
+        · simp [eq]
+        · simp only [lt,eq,show i.val - rev.reverse.length ≠ 0 by omega, ↓reduceIte, Option.getD]
+  simpa using aux xs.reverse (by simpa)
 
 theorem cursor (a : Absorber) (h : a.pos < rate m) (input : Bytes) :
     (update m permute a input).pos = (a.pos + input.length) % rate m := by

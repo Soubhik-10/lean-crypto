@@ -105,6 +105,8 @@ def check_inputs():
 def check_native(build, native, compile_module, lean, evidence, claims):
     if not any(native.values()):
         return
+    compile_module("LeanCrypto/Hash")
+    compile_module("LeanCrypto/Shake")
     variants = []
     for family, checked in native.items():
         if not checked:
@@ -132,8 +134,6 @@ def check_native(build, native, compile_module, lean, evidence, claims):
             api = build / "Dsa/Native/RustSlhApi.lean"
             api.write_text(slh_bindings(ROOT / "crates/slh-dsa/src", source), encoding="utf-8")
             compile_module("Dsa/Native/RustSlhApi", build)
-            compile_module("LeanCrypto/Hash")
-            compile_module("LeanCrypto/Shake")
             compile_module("Dsa/Native/SlhSchedule")
             for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
                            "Dsa/Native/SlhEngine", "Dsa/SlhWrapper", "Dsa/Native/SlhEffects",
@@ -154,6 +154,7 @@ def check_native(build, native, compile_module, lean, evidence, claims):
 
             claims.extend(sampling(ROOT))
             compile_module("Dsa/Native/MlSampling")
+            compile_module("Dsa/Native/MlMatrix")
     lean("--run", "Dsa/Native/Audit.lean", *variants)
     record_bindings("Dsa", claims)
 

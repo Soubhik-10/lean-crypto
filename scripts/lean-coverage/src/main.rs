@@ -111,7 +111,7 @@ fn gate(group: Group, path: &str) -> bool {
             "scripts/check_native_sha2.py" => group == Group::NativeSha2,
             "scripts/check_keccak_stream.py" => group == Group::KeccakStream,
             "scripts/check_fast_keccak.py" => group == Group::FastKeccak,
-            "scripts/check_shake.py" => group == Group::SharedShake,
+            "scripts/check_shake.py" | "scripts/keccak_lanes.py" => group == Group::SharedShake,
             "scripts/check_cleanup.py" => group == Group::Cleanup,
             _ => group == Group::Dsa && path.starts_with("formal/Dsa/Native/required"),
         }
@@ -437,8 +437,9 @@ fn affected(group: Group, path: &str) -> bool {
         Group::SharedShake => {
             bytes
                 || permutation
+                || path == "formal/Batching/Constants.lean"
                 || path.starts_with("formal/SharedShake/")
-                || ["shake", "ml-dsa", "slh-dsa", "sphincs"]
+                || ["shake", "keccak-lanes", "ml-dsa", "slh-dsa", "sphincs"]
                     .into_iter()
                     .any(crate_input)
                 || matches!(
@@ -459,7 +460,17 @@ fn affected(group: Group, path: &str) -> bool {
         Group::V160 => {
             crate_input("sphincs")
                 || codecs
-                || permutation
+                || batching
+                || crate_input("keccak-lanes")
+                || matches!(
+                    path,
+                    "crates/keccak/src/lib.rs"
+                        | "crates/keccak/src/batch.rs"
+                        | "formal/FastKeccak/Contracts.lean"
+                        | "formal/FastKeccak/Access.lean"
+                        | "formal/FastKeccak/Dispatch.lean"
+                        | "scripts/check_fast_keccak.py"
+                )
                 || path.starts_with("crates/sphincs/tests/vectors/v160/")
                 || path.starts_with("formal/V160/")
                 || path.starts_with("formal/RustCrypto/")
@@ -887,7 +898,13 @@ mod tests {
         let lanes = check("crates/keccak-lanes/src/lib.rs");
         assert_eq!(lanes.groups[&FastKeccak], Status::Pending);
         assert_eq!(lanes.groups[&Dsa], Status::Pending);
-        assert_eq!(lanes.all.pending, 2);
+        assert_eq!(lanes.groups[&SharedShake], Status::Pending);
+        assert_eq!(lanes.groups[&V160], Status::Pending);
+        assert_eq!(
+            check("scripts/keccak_lanes.py").groups[&SharedShake],
+            Status::Review
+        );
+        assert_eq!(lanes.all.pending, 4);
         let curve = check("crates/ecdsa/src/point.rs");
         assert_eq!(curve.groups[&Ecdsa], Status::Pending);
         assert_eq!(curve.groups[&SharedShake], Status::Covered);

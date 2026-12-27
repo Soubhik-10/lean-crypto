@@ -47,6 +47,19 @@ at a rate boundary. Instantiating the permutation with the pinned EthLib
 Keccak-f[1600] model uses the [independent-lane proof](../Batching/Keccak.lean).
 The fused model requires componentwise operations in the original lane order.
 
+[Lanes](../SharedShake/Lanes.lean) checks the [shared kernel](../../crates/keccak-lanes/src/lib.rs)
+at widths two (SSE2) and four (AVX2). The translator consumes the complete
+module and checks the zero-shift branch, round expressions and loop shape.
+Lean compares the extracted constants and schedule with all 24 reference
+rounds. Projecting any message after little-endian packing, permutation and
+unpacking gives the scalar Keccak result for that message. The checker
+rejects a changed shift, swapped outputs, wrong width, skipped round or
+changed constant independently of source hashes. The proof assumes that
+`wide` implements componentwise shifts and Boolean operations in array
+order, that the CPU and OS support the selected instructions, and that
+Rust integer and byte conversions and compiler lowering preserve those
+semantics.
+
 [Optimized](../SharedShake/Optimized.lean) checks the in-place scalar
 round on arbitrary words, including the scatter map and the tables from
 MIR. The 24-round proof uses the same reference schedule as the other
@@ -101,14 +114,20 @@ production uses of `shared-shake`.
   across a rate boundary. Reading one FORS tree preserves every other
   reader position.
 
-The x86-64 SSE2 matrix and short-node kernels bypass the shared scalar
-backend. A separate release build with `cfg(test)` exposes `Poly::uniform`
-for this check. Its proof says nothing about dispatch to that method.
-The trusted translation summarizes the selected calls, slice operations,
-inlined reader updates and loop control. It assumes the checked target's
-little-endian representation and the digest traits' `chain` and
-`finalize_xof_into` semantics. SIMD implementations, rejection decisions,
-signing and verification remain separate obligations.
+The scalar MIR check exposes `Poly::uniform` with `cfg(test)`. The
+[DSA audit](../Dsa/Native/Audit.lean) separately checks the production
+source guards. On x86-64 with SSE2, ML-DSA uses the shared lane kernel
+for matrix expansion. SLH-DSA uses it for full groups of short nodes
+and parents. Other targets and the remaining short nodes use scalar
+calls. The `shared-shake` feature selects the in-tree scalar reader.
+Without it, the external reader must satisfy the same SHAKE interface.
+
+The two audits share the `LeanCrypto.Shake.Contract` type. The kernel
+proof supplies the word and permutation laws used by the
+[matrix](../Dsa/Native/MlMatrix.lean) and
+[short-hash](../Dsa/Native/SlhBatch.lean) proofs. The translation trusts
+Rust target selection, slice operations, byte grouping, inlined reader
+updates and the digest traits' `chain` and `finalize_xof_into` semantics.
 [Execution tests](../../crates/shake/tests/shake.rs) and
 [timings](../../crates/shake/benchmarks/README.md) provide separate evidence.
 

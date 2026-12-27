@@ -104,9 +104,12 @@ Both must fail the whole-body check independently of source hashes.
   for each challenge sign. Each matrix lane projects to a separate scalar
   stream, including inactive lanes in the last batch. The parameter layouts
   cover both widths and the 16 and 30 matrix positions. Successful sampling
-  assumes enough accepted candidates and positions. The proof trusts the
-  reviewed Rust syntax matcher, byte grouping and little-endian conversions,
-  SHAKE streams and lane-wise permutations with the specified padding.
+  assumes enough accepted candidates and positions.
+* [MlMatrix](MlMatrix.lean) derives the packed SHAKE128 state for rho,
+  column and row. It checks each 168-byte refill against the scalar reader,
+  including the initial permutation. The selected prefix agrees after any
+  number of refills. Unused lanes receive no writes. The source matcher
+  rejects an inverted scalar fallback independently of source pins.
 
 The proof treats SHAKE as a deterministic function on concatenated byte
 slices with the requested output width. Rust slice and array operations,
@@ -144,7 +147,8 @@ change the output lane order, suffix position, refill destination,
 selected secret and its lane before matching, independently of the file pins.
 The trusted lowering interprets slices and loops as ordered operations
 on lists and models temporary arrays by their live entries. The named
-`Batch.Contract` assumes that little-endian word loads and stores round
-trip and that the packed permutation projects to an independent scalar
-permutation per lane. The proof is parametric in that permutation. It
-does not verify the vector library, generated instructions or hardware.
+`Batch.Contract` is the same word and permutation interface used by
+`MlMatrix`. The [lane proof](../../SharedShake/Lanes.lean) supplies it
+for both kernel widths. `selected_eq` covers the seeded scalar calls on
+partial groups and other targets. Rust configuration, byte grouping,
+the vector library, generated instructions and hardware remain trusted.

@@ -7,46 +7,10 @@ public import LeanCrypto.Shake
 namespace Dsa.Native.Slh.Batch
 open LeanCrypto LeanCrypto.Shake
 
-/-- Intrinsics operate on packed words in little-endian order. The
-    permutation acts independently on each serialized 200-byte state. -/
-structure Machine (w : Nat) where
-  load : (Fin 8 → UInt8) → UInt64
-  store : UInt64 → Fin 8 → UInt8
-  permute : (Fin w → State) → Fin w → State
+abbrev Machine := LeanCrypto.Shake.Machine
+abbrev Contract {w : Nat} := @LeanCrypto.Shake.Contract w
 
 variable {w n : Nat} (machine : Machine w) (π : State → State)
-
-structure Contract : Prop where
-  little : ∀ bytes k, machine.store (machine.load bytes) k = bytes k
-  project : ∀ states j, machine.permute states j = π (states j)
-
-def byte (xs : Bytes) (i : Nat) := xs.getD i 0
-
-private theorem short_update (xs : Bytes) (short : xs.length < 136) :
-    update .shake256 π initial xs = ⟨fun i => byte xs i.val, xs.length⟩ := by
-  have aux (rev : Bytes) (h : rev.length < 136) :
-      update .shake256 π initial rev.reverse =
-        ⟨fun i => byte rev.reverse i.val, rev.reverse.length⟩ := by
-    induction rev with
-    | nil =>
-      simp [update,initial,byte]
-    | cons b rev ih =>
-      simp only [List.length_cons] at h
-      rw [List.reverse_cons, update, List.foldl_append]
-      unfold update at ih
-      rw [ih (by omega), List.foldl_cons, List.foldl_nil]
-      rw [push, ite_eq_right (by simp [rate]; omega)]
-      simp only [List.length_append, List.length_cons, List.length_nil]
-      congr 1
-      funext i
-      simp only [xorAt,byte,List.getD_eq_getElem?_getD,List.getElem?_append,List.getElem?_singleton]
-      by_cases lt : i.val < rev.reverse.length
-      · simp only [lt, Nat.ne_of_lt lt, ↓reduceIte]
-      · rw [List.getElem?_eq_none (Nat.le_of_not_lt lt)]
-        by_cases eq : i.val = rev.reverse.length
-        · simp [eq]
-        · simp only [lt,eq,show i.val - rev.reverse.length ≠ 0 by omega, ↓reduceIte, Option.getD]
-  simpa using aux xs.reverse (by simpa)
 
 def rightBytes (right : Option (Field n)) := (right.map Vector.toList).getD []
 
@@ -102,7 +66,7 @@ theorem pack_eq (size : n = 16 ∨ n = 32) (seed : Field n) (addr : Address)
     π (pack machine seed addr left right) =
       finish .shake256 π (update .shake256 π initial (input seed addr left right)) := by
   obtain ⟨len,bound,_⟩ := layout size seed addr left right
-  rw [short_update _ _ (by omega), finish]
+  rw [short_update .shake256 π _ (by simp only [rate]; omega), finish]
   congr 1
   funext i
   simp only [pack, ok.little, lane_byte size, xorAt, rate, Nat.reduceSub, len,
@@ -134,6 +98,26 @@ theorem short_hashes (size : n = 16 ∨ n = 32)
   have small := List.mem_range.mp hi
   simp [byteAt, rate, Nat.div_eq_of_lt (show i < 136 by omega), block,
     Nat.div_add_mod, Nat.mod_eq_of_lt (show i < 200 by omega), Nat.mod_eq_of_lt (show i < 136 by omega)]
+
+omit ok in
+/-- Full groups hash in parallel. One selected lane of a partial group,
+    or any node on the scalar target, uses the seeded reader. -/
+theorem selected_eq (x86 sse avx : Bool) (kernel : Machine (laneWidth avx))
+    (valid : Contract kernel π) (size : n = 16 ∨ n = 32) (active : Nat)
+    (seed : Field n) (addr : Fin (laneWidth avx) → Address)
+    (left : Fin (laneWidth avx) → Field n) (right : Option (Fin (laneWidth avx) → Field n))
+    (j : Fin (laneWidth avx)) :
+    let child := right.map (· j)
+    let parts := [seed.toList, (addr j).bytes, (left j).toList, rightBytes child]
+    let scalar := finish .shake256 π (parts.foldl (update .shake256 π) initial)
+    (if batchWidth x86 sse avx = some active then shortHashes kernel seed addr left right j
+     else (List.range n).map (byteAt .shake256 π scalar)) =
+      output .shake256 π (input seed (addr j) (left j) child) n := by
+  dsimp only
+  split
+  · exact short_hashes kernel π valid size seed addr left right j
+  · simp only [updates, List.flatten_cons, List.flatten_nil, List.append_nil,
+      output, input, List.append_assoc]
 
 omit ok in
 theorem tails (size : n = 16 ∨ n = 32) (width : w = 2 ∨ w = 4) :

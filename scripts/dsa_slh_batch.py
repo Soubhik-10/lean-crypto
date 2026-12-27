@@ -7,6 +7,23 @@ from dsa_slh_wrapper import require, tokens
 
 def translate(src):
     claims = []
+    vector = 'all(target_arch="x86_64",target_feature="sse2")'
+    require(src["hash"], f'#[cfg({vector})] use lean_keccak_lanes::{{WIDTH,Word,permute}};', """
+        #[cfg(feature="shared-shake")] use lean_shake::{ExtendableOutput,Shake256,Update};
+        #[cfg(not(feature="shared-shake"))] use shake::{ExtendableOutput,Shake256,Update};
+    """, f'#[cfg({vector})] #[inline(never)] pub(super) fn short_nodes',
+        f'#[cfg({vector})] #[inline(always)] pub(super) fn short_hashes')
+    tail = f'#[cfg(not({vector}))] let tail=0; #[cfg({vector})] let tail={{'
+    require(src["wots"], tail + "use core::array; use lean_keccak_lanes::WIDTH;",
+            tail + "use lean_keccak_lanes::WIDTH;")
+    require(src["algorithm"], f"#[cfg({vector})] mod fors;",
+            f"#[cfg({vector})] let leaves={{", """
+        #[cfg(test)] let enabled=fors::batched();
+        #[cfg(not(test))] let enabled=true;
+        enabled.then(|| fors::Leaves::new(&hashes, sk_seed, tree, secret))
+    """, f"#[cfg({vector})] if let Some(leaves)=&leaves {{", """
+        roots.update(&leaves.build(self.fors_height,target,selected,auth)); continue;
+    """)
 
     def checked(module, witnesses, *operations):
         require(src[module], *operations)
@@ -175,6 +192,8 @@ def translate(src):
         cache[lane]
     """)
     require(src["algorithm"], """
+        #[cfg(all(target_arch="x86_64",target_feature="sse2"))]
+        let (indices,fors)={ use lean_keccak_lanes::WIDTH;
         let (groups,tail)=indices.as_chunks::<WIDTH>();
         let mut paths=fors.chunks_exact(WIDTH*stride);
         for (group,parts) in groups.iter().zip(&mut paths) {
@@ -182,6 +201,12 @@ def translate(src):
             roots.update(batch.as_flattened());
         }
         (tail,paths.remainder())
+        };
+        for (&target,part) in indices.iter().zip(fors.chunks_exact(stride)) {
+            let (selected,auth)=part.split_at(N);
+            let leaf=hashes.node(tree.position(0,target),selected);
+            roots.update(&hashes.climb(tree,target,leaf,auth));
+        }
     """)
     return claims
 
@@ -193,6 +218,7 @@ def check_batch(crate):
     src["lanes"] = (crate.parent / "keccak-lanes/src/lib.rs").read_text(encoding="utf-8")
     claims = translate(src)
     for name, site, replacement in (
+        ("algorithm", "let enabled = true;", "let enabled = false;"),
         ("hash", "packed.to_array();", "packed.to_array(); lanes.swap(0, 1);"),
         ("hash", "2 * words + 4", "2 * words + 3"),
         ("wots", "nodes[j] = value;", "nodes[0] = value;"),
