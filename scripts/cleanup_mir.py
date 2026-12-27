@@ -43,8 +43,15 @@ TRACK = {
     "sphincs": {
         r"expand_key\(": "secrets", r"top_root\(": "reader",
         r"build_tree\(": "kind", r"sign_batch\(": "readers", r"public_leaf\(": "secrets", r"wots::sign\(": "secrets",
+        r"key_gen\(": "sk_prf", r"signing::.*::from_seed\(": "sk_prf",
+        r"sign_with_limit\(": "sk_prf", r"signing::.*::sign\(": "sk_prf",
+        r"v160::.*::sign_parallel\(": "sk_prf", r"randomizer\(": "input",
+        r"sign_prepared\(": "serialized",
     },
 }
+
+# Explicit normal-path wipes of arrays, including field zero of FixedBytes.
+ARRAYS = {"sk_prf": 32, "input": 112, "serialized": 6772}
 
 
 def locations(head, body, inventory):
@@ -59,6 +66,17 @@ def locations(head, body, inventory):
             continue
         kind = types[n]
         if kind.startswith('&'):
+            continue
+        if name in ARRAYS:
+            width = ARRAYS[name]
+            expected = f"[u8; {width}]" if name == "input" else f"alloy_primitives::FixedBytes<{width}>"
+            if kind != expected:
+                raise ValueError(f"unexpected array owner for {name}: {kind}")
+            if name == "sk_prf":
+                pair, = re.findall(r"(_\d+) = expand_key\(", body)
+                if f"_{n} = copy ({pair}.1: {kind});" not in body:
+                    raise ValueError("wrong expanded PRF slot: " + head)
+            slots[int(n)] = name
             continue
         if name == "kind":
             expected = ("TreeKind", "v160::tree::TreeKind")
@@ -116,6 +134,12 @@ def events(lines, slots):
                 if src and int(src[1]) in slots:
                     continue  # handled at the source of the move
                 yield ("own", n)
+            elif name == "serialized" and line.endswith(f" = copy _{n};"):
+                # Copying into the successful Result intentionally publishes these bytes.
+                tmp = line.split()[0]
+                if lines[:2] != [line, f"_0 = Result::<FixedBytes<6772>, SignError>::Ok(move {tmp});"]:
+                    raise ValueError("unexpected serialized copy")
+                yield ("publish", n)
             elif re.search(rf"\bmove _{n}\b", line):
                 dest = re.fullmatch(rf"_(\d+) = move _{n};", line)
                 if not dest:
@@ -130,6 +154,14 @@ def events(lines, slots):
             else:
                 if re.search(rf"\b_{n}\b", line):
                     yield ("access", n)
+                if name in ARRAYS:
+                    ty = f"[u8; {ARRAYS[name]}]"
+                    place = f"_{n}" if name == "input" else f"(_{n}.0: {ty})"
+                    if line.endswith(f" = &mut {place};") and line == lines[-2] and (
+                            f" = <{ty} as Zeroize>::zeroize(move {line.split()[0]}) -> " in lines[-1]):
+                        yield ("wipe", n)
+                        yield ("retire", n)
+                    continue
                 borrow = re.fullmatch(rf"(_\d+) = &mut _{n};", line)
                 if borrow and re.search(rf" as Zeroize>::zeroize\(move {borrow[1]}\)", lines[-1]):
                     yield ("wipe", n)
@@ -195,6 +227,7 @@ def cleanup_path(pc, cleanup, flags, guards):
 def project(head, body, inventory):
     slots = locations(head, body, inventory)
     guards = {n for n, name in slots.items() if name not in ("bytes", "point", "lanes")
+              and name not in ARRAYS
               and not (name == "product" and head.startswith("arithmetic::"))}
     blocks, cleanup = {}, {}
     for pc, exceptional, block in re.findall(r"^    bb(\d+)( \(cleanup\))?: \{\n(.*?)^    \}", body, re.M | re.S):
@@ -224,14 +257,18 @@ def project(head, body, inventory):
 
     # Infer before/after annotations only. Lean checks every observed transition
     # and all finite concatenations, even across repeated visits to a block.
-    work = [("0", (), ())]
+    # Retain normal lifetimes for the single explicitly cleared v160 array
+    # in each frame. Repeated accesses in the layer loop do not change it.
+    work = [("0", (), (), (), "normal")]
+    returns = set()
     unwind = []
     seen, edges, acquired = set(), set(), set()
     while work:
-        pc, before, state = work.pop()
-        if (pc, before, state) in seen:
+        item = work.pop()
+        if item in seen:
             continue
-        seen.add((pc, before, state))
+        seen.add(item)
+        pc, before, state, history, outcome = item
         ops, succ, changes = transitions[pc]
         flags = dict(state) | changes
         stack = list(before)
@@ -246,14 +283,33 @@ def project(head, body, inventory):
             elif op[0] == "relocate":
                 stack[stack.index(op[1])] = op[2]
                 acquired.add(op[2])
-            elif op[0] in ("retire", "pop", "transfer"):
+            elif op[0] in ("retire", "pop", "transfer", "publish"):
                 stack.remove(op[1])
             elif op[0] == "finish" and stack:
                 raise ValueError(f"return with live owners {stack} in {head}")
         after = tuple(stack)
         if ops:
             edges.add((before, tuple(ops), after))
-        work.extend((s, after, tuple(sorted(flags.items()))) for s in succ)
+        if inventory in ARRAYS:
+            history += tuple(op for op in ops if op[0] != "access")
+            if len(history) > 4:
+                raise ValueError("unexpected repeated array lifetime: " + head)
+            if inventory == "serialized":
+                for line in blocks[pc]:
+                    if line.startswith("_0 = "):
+                        if outcome != "normal":
+                            raise ValueError("overwritten signing result")
+                        if "::from_residual(" in line:
+                            outcome = "randomizer"
+                        elif "::Err(" in line:
+                            outcome = "counter"
+                        elif "::Ok(" in line:
+                            outcome = "success"
+                        else:
+                            raise ValueError("unknown signing result: " + line)
+            if ("finish",) in ops:
+                returns.add((outcome, history))
+        work.extend((s, after, tuple(sorted(flags.items())), history, outcome) for s in succ)
         term = blocks[pc][-1]
         if not guards or "unwind" not in term:
             continue
@@ -293,7 +349,10 @@ def project(head, body, inventory):
         if n in layout:
             raise ValueError("tracked a reference as an owner: " + head)
         layout[n] = "secret" if name in ("secret", "key", "candidate", "scalar", "self") else "scratch"
+        if name == "serialized":
+            layout[n] = "pendingSignature"
     return {"function": head, "layout": layout, "locations": slots, "unwind": unwind,
+            "returns": sorted(returns),
             "draw_aliases": draw[2] if draw else [],
             "edges": sorted(edges), "states": len(seen)}
 
@@ -304,6 +363,9 @@ def extract(crate, mir):
     for pattern, inventory in TRACK[crate].items():
         [(head, body)] = [(h, b) for h, b in methods if re.match(pattern, h)]
         graphs.append(project(head, body, inventory))
+    if crate == "sphincs" and mir.count(" = expand_key(") != sum(
+            inventory == "sk_prf" for inventory in TRACK[crate].values()):
+        raise ValueError("untracked key expansion")
     return graphs
 
 
@@ -343,10 +405,27 @@ def reject_early_return(mir):
     changed, count = re.subn(r"_[0-9]+ = <Point<N> as Zeroize>::zeroize\([^\n]+", "return;", body)
     if count != 1:
         raise ValueError("missing point wipe")
+    reject_live_return(head, changed, TRACK["ecdsa"][r"sign_digest\("])
+
+
+def reject_counter_bypass(mir):
+    """Keep the wipe and the original Err, but jump directly to that Err."""
+    [(head, body)] = re.findall(r"^fn (sign_prepared\([^\n]+) \{\n(.*?)^\}", mir, re.M | re.S)
+    [(wipe, error)] = re.findall(
+        r"^    (bb\d+): \{\n        _\d+ = &mut \(_\d+\.0: \[u8; 6772\]\);\n"
+        r"        _\d+ = <\[u8; 6772\] as Zeroize>::zeroize\(move _\d+\) -> \[return: (bb\d+),",
+        body, re.M)
+    site = f"otherwise: {wipe}];"
+    if body.count(site) != 1:
+        raise ValueError("missing counter cleanup branch")
+    reject_live_return(head, body.replace(site, f"otherwise: {error}];"), "serialized")
+
+
+def reject_live_return(head, changed, inventory):
     try:
-        project(head, changed, TRACK["ecdsa"][r"sign_digest\("])
+        project(head, changed, inventory)
     except ValueError as error:
         if str(error).startswith("return with live owners"):
             return
         raise
-    raise ValueError("accepted return before point cleanup")
+    raise ValueError("accepted return before cleanup: " + head)

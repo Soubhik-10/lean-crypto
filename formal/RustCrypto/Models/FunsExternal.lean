@@ -11,6 +11,17 @@ open lean_sphincs
 
 /-! Concrete standard-library and Alloy interface semantics. Observable formatting
 uses the explicit standard-library model documented in formal/Runtime. -/
+set_option linter.dupNamespace false in
+/-- The current translation uses the byte implementation and arrays of bytes.
+The external zeroize contract concerns the final value of the borrowed slot. -/
+def zeroize.Zeroize.Blanket.zeroize {Z : Type _}
+    (inst : zeroize.DefaultIsZeroes Z) (_ : Z) : Result Z :=
+  inst.coredefaultDefaultInst.default
+
+def Array.Insts.ZeroizeZeroize.zeroize {N : Usize} (_ : zeroize.Zeroize U8)
+    (_ : Aeneas.Std.Array U8 N) : Result (Aeneas.Std.Array U8 N) :=
+  .ok (Aeneas.Std.Array.repeat N 0#u8)
+
 def core.bool.Bool.then_some {T : Type _} (b : Bool) (x : T) : Result (Option T) :=
   .ok (if b then some x else none)
 

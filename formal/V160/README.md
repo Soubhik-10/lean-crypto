@@ -228,7 +228,11 @@ reference expansion of the 74-byte key-derivation input.
 
 The trust boundary includes Lean, Charon and Aeneas, the prepared standard-library
 model, the [external Rust interfaces](../RustCrypto/Models/FunsExternal.lean) for
-Alloy Keccak, SHAKE256 and SIMD, and installed Lean dependencies. The forward
+Alloy Keccak, SHAKE256, SIMD and byte-array zeroization, and installed Lean
+dependencies. The zeroize contract returns an all-zero byte array. The
+signing proofs check returned values and errors. The [cleanup audit](../Cleanup.md)
+checks when named storage is cleared, including discarded signatures. Neither
+result establishes physical erasure of compiler copies. The forward
 oracle uses leanVM's concrete permutation. Coin and inverse answers in
 `Semantics.lean` are unused by these deterministic algorithms. The runner
 checks the reference sources and toolchain version and relies on the caller's

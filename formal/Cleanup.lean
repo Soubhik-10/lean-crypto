@@ -10,11 +10,13 @@ inductive Event where
   | own (n : Nat)
   | relocate (src dst : Nat)
   | transfer (n : Nat)
+  | publish (n : Nat)
   | access (n : Nat)
   | wipe (n : Nat)
   | pop (n : Nat)
   | retire (n : Nat)
   | finish
+  deriving DecidableEq
 
 abbrev Stack := List Nat
 abbrev State := Stack × Option Nat
@@ -24,7 +26,7 @@ def tick (s : State) : Event → Option State
     if s.2.isNone && !s.1.contains n then some (n :: s.1, none) else none
   | .relocate n m =>
     if s.2.isNone && s.1.contains n && !s.1.contains m then some (s.1.replace n m, none) else none
-  | .transfer n =>
+  | .transfer n | .publish n =>
     if s.2.isNone && s.1.contains n then some (s.1.erase n, none) else none
   | .access n =>
     if s.2.isNone && s.1.contains n then some s else none
@@ -70,19 +72,20 @@ structure Edge where
   after : Stack
 
 inductive Role where
-  | borrowed | cache | signature | secret | scratch
+  | borrowed | cache | signature | secret | scratch | pendingSignature
   deriving DecidableEq
 
 abbrev Layout := List (Nat × Role)
 
 def owned (layout : Layout) (n : Nat) : Bool :=
   match layout.lookup n with
-  | some .secret | some .scratch => true
+  | some .secret | some .scratch | some .pendingSignature => true
   | _ => false
 
 def allowed (layout : Layout) : Event → Bool
   | .finish => true
   | .transfer n => layout.lookup n == some .secret
+  | .publish n => layout.lookup n == some .pendingSignature
   | .relocate n m => owned layout n && layout.lookup n == layout.lookup m
   | .own n | .access n | .wipe n | .retire n | .pop n => owned layout n
 
@@ -90,8 +93,18 @@ theorem caller_storage {layout : Layout} {n : Nat}
     (h : layout.lookup n = some .borrowed ∨ layout.lookup n = some .cache ∨
       layout.lookup n = some .signature) :
     allowed layout (.own n) = false ∧ allowed layout (.wipe n) = false ∧
-    allowed layout (.transfer n) = false := by
+    allowed layout (.transfer n) = false ∧ allowed layout (.publish n) = false := by
   rcases h with h | h | h <;> simp [allowed, owned, h]
+
+/-- The signature under construction is locally owned. Only the copy into
+the successful result ends its obligation without a wipe. -/
+inductive ExitKind where
+  | normal | counter | randomizer | success
+  deriving DecidableEq
+
+abbrev Lifetime := Nat × List (ExitKind × List Event)
+
+def cleared (n : Nat) : List Event := [.own n, .wipe n, .retire n, .finish]
 
 structure Frame where
   layout : Layout

@@ -12,6 +12,7 @@ use super::{
 };
 use alloy_primitives::{B256, keccak256_uncached};
 use core::fmt;
+use zeroize::Zeroize;
 
 pub(super) const COUNTER_LIMIT: u64 = 1 << 32;
 
@@ -64,7 +65,8 @@ impl fmt::Debug for SigningKey<'_> {
 impl<'a> SigningKey<'a> {
     /// Borrows a uniformly random secret seed and builds the public tree once.
     pub fn from_seed(seed: &'a B256) -> Self {
-        let (pk_seed, _) = expand_key(seed);
+        let (pk_seed, mut sk_prf) = expand_key(seed);
+        sk_prf.0.zeroize();
         let mut public_key = PublicKey::ZERO;
         let top = build_top(seed, &pk_seed, &mut public_key);
         Self {
@@ -86,14 +88,16 @@ impl<'a> SigningKey<'a> {
     /// Returns the same search exhaustion errors as [`sign`].
     pub fn sign(&self, message: &Message) -> Result<Signature, SignError> {
         // Derive the PRF key on demand so the cache contains only public data.
-        let (pk_seed, sk_prf) = expand_key(self.seed);
+        let (pk_seed, mut sk_prf) = expand_key(self.seed);
+        let initial = randomizer(&sk_prf, &pk_seed, message);
+        sk_prf.0.zeroize();
         sign_prepared(
             self.seed,
             message,
             COUNTER_LIMIT,
             &self.public_key,
             &self.top,
-            randomizer(&sk_prf, &pk_seed, message),
+            initial,
             #[cfg(feature = "v160-parallel")]
             None,
         )
@@ -105,7 +109,8 @@ impl<'a> SigningKey<'a> {
 /// The caller must generate the seed from 32 uniformly random bytes and keep it
 /// secret. This function does not generate randomness or retain the seed.
 pub fn key_gen(secret_seed: &B256) -> PublicKey {
-    let (pk_seed, _) = expand_key(secret_seed);
+    let (pk_seed, mut sk_prf) = expand_key(secret_seed);
+    sk_prf.0.zeroize();
     let mut public_key = PublicKey::ZERO;
     public_key[..NODE_BYTES].copy_from_slice(pk_seed.as_slice());
     let mut address = HashContext::new(&public_key);
@@ -169,7 +174,9 @@ pub(super) fn randomizer(sk_prf: &B256, pk_seed: &Node, message: &Message) -> No
     input[frame_start + 1] = CONTEXT.len() as u8;
     input[frame_start + 2..frame_start + 2 + CONTEXT.len()].copy_from_slice(CONTEXT);
     input[frame_start + 2 + CONTEXT.len()..].copy_from_slice(message.as_slice());
-    truncate(keccak256_uncached(input))
+    let digest = keccak256_uncached(input.as_slice());
+    input.zeroize();
+    truncate(digest)
 }
 
 // Increment the randomizer as a big-endian integer, wrapping at zero.
@@ -230,10 +237,11 @@ fn sign_with_limit(
     message: &Message,
     counter_limit: u64,
 ) -> Result<Signature, SignError> {
-    let (pk_seed, sk_prf) = expand_key(seed);
+    let (pk_seed, mut sk_prf) = expand_key(seed);
     let mut public_key = PublicKey::ZERO;
     let top = build_top(seed, &pk_seed, &mut public_key);
     let initial = randomizer(&sk_prf, &pk_seed, message);
+    sk_prf.0.zeroize();
     sign_prepared(
         seed,
         message,
@@ -278,7 +286,7 @@ pub(super) fn sign_prepared(
         address.set_tree(layer as u32, index);
         let layer_bytes = WOTS_BYTES + height as usize * NODE_BYTES;
         let output = &mut serialized[offset..offset + layer_bytes];
-        wots::sign(
+        if wots::sign(
             &mut address,
             seed,
             leaf,
@@ -286,7 +294,11 @@ pub(super) fn sign_prepared(
             &mut output[..WOTS_BYTES],
             counter_limit,
         )
-        .ok_or(SignError::CounterExhausted { layer: layer as u8 })?;
+        .is_none()
+        {
+            serialized.0.zeroize();
+            return Err(SignError::CounterExhausted { layer: layer as u8 });
+        }
         let mut path = [Node::ZERO; MAX_TREE_HEIGHT];
         if layer == LAYER_HEIGHTS.len() - 1 {
             path = top.path(leaf);

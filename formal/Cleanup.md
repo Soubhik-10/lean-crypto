@@ -23,8 +23,10 @@ block numbers permits extra paths. The proof covers every finite
 concatenation with matching stacks, including arbitrarily many retries.
 Each release consumes a matching wipe immediately before it. Guard drops
 must also match the stack head. Each return requires an empty frame.
-Only a secret owner can transfer out. Borrowed slots, public caches and
-signature outputs have no local cleanup obligation. Reference arguments
+Only a secret owner can transfer out. Publishing a completed signature is
+a separate event, allowed only for locally owned signature storage.
+Borrowed slots, public caches and caller-owned signature outputs have no
+local cleanup obligation. Reference arguments
 are classified from the MIR header and debug names. Field inventories,
 formatting, selected output stores and manual wipes outside the projection
 are checked at the Rust source level in
@@ -57,7 +59,7 @@ state remain external. Other reference chains are outside this alias check.
 | ML-DSA | Expansion guard, eta reader and block, mask buffers, attempt scratch. The inner `w` owns the array while `y_ntt` is being constructed. Its move changes the owner slot for subsequent calls. | Array construction before guard initialization, raw challenge bytes and caller output |
 | SLH-DSA | Imported key until transfer, random bytes, grouped and scalar FORS guards, batched WOTS+ guard | Manually wiped vector lanes, scalar chains and borrowed top-tree storage |
 | P-384 and P-521 | Guarded scalar, private bytes, nonce bytes and per-attempt scalar guards | Manually wiped sampling bytes, projective point and wide product buffers, external nonce state |
-| 160-v1 | Live secret readers, initialized reader array and tree kind | Partial array construction, borrowed key, partial signature and node copies |
+| 160-v1 | Live secret readers, initialized reader array and tree kind | Partial array construction, borrowed key, manual PRF, randomizer and output wipes, node copies |
 | In-tree hashes | SHAKE columns, work and consumed absorber. SHA-2 schedule, working words, round temporary and consumed hash state. | Unguarded intermediate words and exported digests |
 
 The guarantee starts after each tracked local is initialized. It requires
@@ -184,12 +186,37 @@ WOTS+ readers drop locally. The scalar FORS reader moves into the tree
 kind and drops in `build_tree`. This check uses shared SHAKE and the
 parallel feature. Scheduling and feature equivalence are separate claims.
 
-Randomizer exhaustion precedes allocation of the serialized output.
-Counter exhaustion discards the partial output containing FORS and any
-earlier layers. Only success returns the complete 6,772-byte signature.
-The selected secret components are intentional outputs. There is no
-explicit wipe for the discarded partial signature, derived PRF key,
-randomizer input frame, hash context payload or raw node and chain copies.
+Three named results check the normal returns of the explicit array wipes.
+The projection retains each distinct sequence of lifetime events and the
+result constructor, omitting repeated accesses already checked by the
+frame proof. It matches a mutable borrow of the full array to the
+corresponding `Zeroize::zeroize` call.
+
+* `Cleanup.sphincs_prf` covers the five 32-byte `sk_prf` locals.
+  `key_gen` and `SigningKey::from_seed` clear the unused value immediately.
+  `sign_with_limit`, `SigningKey::sign` and `sign_parallel` clear it after
+  deriving the initial randomizer and before entering `sign_prepared`.
+* `Cleanup.sphincs_input` checks the 112-byte randomizer frame. The hash
+  borrows the frame and the caller clears it before returning the node.
+* `Cleanup.sphincs_serialized` distinguishes the three exits. Randomizer
+  exhaustion precedes initialization of `serialized`. A counter error at
+  any layer clears all 6,772 bytes, including FORS and completed layers,
+  before reporting that layer. Only the copy into `Ok` publishes the
+  completed signature. No wipe is required for this successful output.
+
+Controls remove array wipes, change the reported layer and redirect the
+MIR counter failure branch straight to the original error, leaving the
+wipe instruction present but unreachable.
+
+The selected FORS secrets and WOTS+C chain values in successful signatures
+are intentional outputs. The manual wipes do not cover copies in the
+expansion tuple, reader return arrays, randomizer digest or candidate
+nodes. Scalar FORS passes secrets through `tree_leaf` and recursive
+`build_subtree` results. Batched FORS uses per-lane secrets and a values
+array. WOTS+C uses scalar chain inputs and working nodes, or grouped
+values and packed inputs. Those temporaries, the payload in `HashContext`
+and its clones, and the hash implementation's internal copies have no
+separate clearing guarantee here.
 
 ## Hashes
 

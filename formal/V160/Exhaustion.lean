@@ -103,8 +103,7 @@ theorem counter_exhausted (seed : Block 32#usize) (limit : U64) (top : tree.TopT
     rw [← hleaf] at h
     step with wots_exhausted addr seed leaf node w limit hl _ _ _ haddr h as ⟨status,_,_,herr,_⟩
     rw [herr]
-    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    simp only [Option.isNone_none, ↓reduceIte, Array.Insts.ZeroizeZeroize.zeroize, bind_ok]
     step*
   · rfl
 

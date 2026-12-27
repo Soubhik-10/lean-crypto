@@ -162,6 +162,7 @@ def v160(src):
             }
         }""")
     exact(src["signing.rs"], """
+        use zeroize::Zeroize;
         pub(super) const COUNTER_LIMIT:u64=1<<32;
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
         pub enum SignError { RandomizerExhausted, CounterExhausted {layer:u8,}, }""", """
@@ -173,12 +174,17 @@ def v160(src):
         }
         impl<'a> SigningKey<'a> {
             pub fn from_seed(seed:&'a B256)->Self {
-                let (pk_seed,_)=expand_key(seed);
+                let (pk_seed,mut sk_prf)=expand_key(seed);
+                sk_prf.0.zeroize();
                 let mut public_key=PublicKey::ZERO;
                 let top=build_top(seed,&pk_seed,&mut public_key);
                 Self {seed,public_key,top,}
             }
             pub const fn public_key(&self)->PublicKey {self.public_key}""", """
+        pub fn key_gen(secret_seed:&B256)->PublicKey {
+            let (pk_seed,mut sk_prf)=expand_key(secret_seed);
+            sk_prf.0.zeroize();
+            let mut public_key=PublicKey::ZERO;""", """
         pub fn sign(secret_seed:&B256,message:&Message)->Result<Signature,SignError> {
             sign_with_limit(secret_seed,message,COUNTER_LIMIT)
         }
@@ -202,12 +208,20 @@ def v160(src):
             let mut input=[0;32+NODE_BYTES+2+CONTEXT.len()+super::MESSAGE_BYTES];
             input[..32].copy_from_slice(sk_prf.as_slice());
             input[32..32+NODE_BYTES].copy_from_slice(pk_seed.as_slice());
-        """, """
+            let frame_start=32+NODE_BYTES;
+            input[frame_start+1]=CONTEXT.len() as u8;
+            input[frame_start+2..frame_start+2+CONTEXT.len()].copy_from_slice(CONTEXT);
+            input[frame_start+2+CONTEXT.len()..].copy_from_slice(message.as_slice());
+            let digest=keccak256_uncached(input.as_slice());
+            input.zeroize();
+            truncate(digest)
+        }""", """
         fn sign_with_limit(seed:&B256,message:&Message,counter_limit:u64,)->Result<Signature,SignError> {
-            let (pk_seed,sk_prf)=expand_key(seed);
+            let (pk_seed,mut sk_prf)=expand_key(seed);
             let mut public_key=PublicKey::ZERO;
             let top=build_top(seed,&pk_seed,&mut public_key);
             let initial=randomizer(&sk_prf,&pk_seed,message);
+            sk_prf.0.zeroize();
             sign_prepared(seed,message,counter_limit,&public_key,&top,initial,
                 #[cfg(feature="v160-parallel")] None,)
         }
@@ -231,8 +245,10 @@ def v160(src):
                 address.set_tree(layer as u32,index);
                 let layer_bytes=WOTS_BYTES+height as usize*NODE_BYTES;
                 let output=&mut serialized[offset..offset+layer_bytes];
-                wots::sign(&mut address,seed,leaf,&node,&mut output[..WOTS_BYTES],counter_limit,)
-                    .ok_or(SignError::CounterExhausted {layer:layer as u8})?;
+                if wots::sign(&mut address,seed,leaf,&node,&mut output[..WOTS_BYTES],counter_limit,).is_none() {
+                    serialized.0.zeroize();
+                    return Err(SignError::CounterExhausted {layer:layer as u8});
+                }
                 let mut path=[Node::ZERO;MAX_TREE_HEIGHT];
                 if layer==LAYER_HEIGHTS.len()-1 {path=top.path(leaf);}
                 else {
@@ -336,6 +352,8 @@ def check(root: Path) -> list[str]:
         ("v160-surrogate", v160, sphincs, "tree.rs", "surrogates[i] = Node::new(reader.take());",
          "surrogates[i] = Node::from_slice(&seed[..20]);"),
         ("v160-cache", v160, sphincs, "tree.rs", "nodes[1] = root;", "nodes[1] = Node::from_slice(&seed[..20]);"),
-        ("v160-discard", v160, sphincs, "signing.rs", ".ok_or(SignError::CounterExhausted { layer: layer as u8 })?;",
-         ".unwrap_or(());"),
+        ("v160-discard", v160, sphincs, "signing.rs", "serialized.0.zeroize();", ""),
+        ("v160-layer", v160, sphincs, "signing.rs", "layer: layer as u8", "layer: 0"),
+        ("v160-input", v160, sphincs, "signing.rs", "input.zeroize();", ""),
+        ("v160-prf", v160, sphincs, "v160/mod.rs", "sk_prf.0.zeroize();", ""),
     ))

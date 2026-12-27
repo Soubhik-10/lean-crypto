@@ -90,7 +90,7 @@ theorem sign_layer (seed : Block 32#usize) (limit : U64) (top : tree.TopTree)
     step with sign_wots addr seed leaf node w limit hl sk.P _ _ plen (by exact hwl) haddr ws hwots
       as ⟨status,ctx,chunk,hstatus,hctx,hchunk⟩
     rw [hstatus]
-    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+    simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, bind_ok,
       alloy_primitives.bits.fixed.FixedBytes.ZERO, Slice.len, Aeneas.Std.Array.to_slice]
     step as ⟨finalLayer,hfinal⟩
     have lastLayer : finalLayer.val = 2 := by simp [Slice.from_val] at hfinal; omega

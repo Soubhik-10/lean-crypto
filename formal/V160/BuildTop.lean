@@ -170,7 +170,7 @@ theorem standalone_key (seed : Block 32#usize) (sk : Spec.SecretKey)
   unfold signing.key_gen
   step with expand_key as ⟨p,_,hp,_⟩
   rw [hk] at hp
-  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, bind_ok, params.NODE_BYTES,
+  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, Array.Insts.ZeroizeZeroize.zeroize, bind_ok, params.NODE_BYTES,
     alloy_primitives.bits.fixed.FixedBytes.as_slice,
     alloy_primitives.bits.fixed.FixedBytes.Insts.CoreOpsIndexIndexMut.index_mut,
     lean_sphincs.core.ops.index.IndexMutArray, Aeneas.Std.core.ops.index.IndexMutArray]

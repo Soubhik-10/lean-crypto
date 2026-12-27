@@ -33,15 +33,15 @@
       "crates/sphincs/src/lib.rs": "59f0e16530d75fe68c4941c0509167da08a277d55f8300c73cc712cea8b32a07",
       "crates/sphincs/src/params.rs": "bca0b26d97d6e75e6a7e5ce181e93b473a2b5cc3dcaed54517499ea735996037",
       "crates/sphincs/src/signature.rs": "e0165e8b6fdd3e188918db29bf2e14f1d138c71b3b7acb02e87c08cc9c2afcc1",
-      "crates/sphincs/src/signing.rs": "bae9fc7c9a95999fe58bef86ab8f7ffcf1b9b46b78373902a10a1f9a4b7cdea8",
+      "crates/sphincs/src/signing.rs": "24432300d427e06e62636f77b8793642c6a99f217941a015aee931d64709e670",
       "crates/sphincs/src/tree.rs": "4152e6d17c8145659e9d8b2c3e1973d453df45356a419858597c55a1dcf9a2b4",
-      "crates/sphincs/src/v160/mod.rs": "e0466045e237ee03368b7d61bcb857ec47d1673ca1d5824be3c4b73492b88178",
+      "crates/sphincs/src/v160/mod.rs": "76a8d0bb2e34fa5249201836e2078a7542c6c5e03d030e196ddd436b26d43b7f",
       "crates/sphincs/src/v160/params.rs": "b144aa49ab9f4d26c2a6249828fb6364cd98b30ab80cfb83d5e5e72144b21e61",
       "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
       "crates/sphincs/src/wots/core.rs": "2d2f367184bca0ca5fc2b471113b2665cfe8b5cc84ff8a80db58515177b2df8e",
       "Cargo.toml": "6f7cb81b5b93db74f076c3439dbda3b6f4df5e8f2e95631f06cf7af69a6ee3d9",
-      "Cargo.lock": "60a7aaa0ae65991ba2cb7998a2ff61f5e032bea02f266309d9554771d5d348fe",
-      "crates/sphincs/Cargo.toml": "35f7f70492c0cee5ab729100678a15621bb4e8f3252611a6bae52c9ce6a7ecea"
+      "Cargo.lock": "b77d48ceaf84b8f3bc3ed934b10d45487ea80606f8c8680482ee16b584e555c6",
+      "crates/sphincs/Cargo.toml": "9c270070d3090db227e1b3ecb92fe74eb6eec8db4b38b508460c7758829c2a93"
     }
   },
   "vectors": {

@@ -45,7 +45,8 @@ private theorem initial_randomizer (prf : Block 32#usize) (pk : Block 20#usize) 
       out.val = (RustCrypto.digest input).val.take 20 ⦄ := by
   unfold signing.randomizer
   simp only [params.NODE_BYTES, alloy_primitives.bits.fixed.FixedBytes.as_slice,
-    alloy_primitives.utils.keccak256_uncached, Aeneas.Std.Array.Insts.CoreConvertAsRefSlice.as_ref,
+    alloy_primitives.utils.keccak256_uncached, Shared0T.Insts.CoreConvertAsRef.as_ref,
+    Slice.Insts.CoreConvertAsRefSlice.as_ref, Array.Insts.ZeroizeZeroize.zeroize,
     lift, bind_ok, context_length, context_byte]
   step*
   simp_all [List.slice, List.setSlice!, List.take_append, List.drop_append,

@@ -123,7 +123,7 @@ theorem cached_sign (key : signing.SigningKey) (msg : Key)
   step with expand_key as ⟨p,prf,hp',hprf⟩
   step with randomizer_bytes as ⟨rho,hr⟩
   rw [hp', hprf, run_hash] at hr
-  simp only [limit, bind_ok]
+  simp only [limit, Array.Insts.ZeroizeZeroize.zeroize, bind_ok]
   exact sign_prepared key.seed key.public_key msg key.top rho _ (messageOf msg)
     (message_bytes msg) hs hb hp (hk.trans pk) ht hr
 

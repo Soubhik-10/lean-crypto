@@ -43,18 +43,23 @@ def recognize(sources):
         #[cfg(feature = "v160-parallel")] impl SigningKey<'_> {
             pub fn sign_parallel( &self, message: &Message, pool: &ThreadPool, )
                 -> Result<Signature, SignError> {
-                let (pk_seed, sk_prf) = signing::expand_key(self.seed);
+                use zeroize::Zeroize;
+                let (pk_seed, mut sk_prf) = signing::expand_key(self.seed);
+                let initial = signing::randomizer(&sk_prf, &pk_seed, message);
+                sk_prf.0.zeroize();
                 signing::sign_prepared( self.seed, message, signing::COUNTER_LIMIT,
-                    &self.public_key, &self.top, signing::randomizer(&sk_prf, &pk_seed, message),
+                    &self.public_key, &self.top, initial,
                     Some(pool), )
             }
         }
     """))
     once(signing, compact("""
         pub fn sign(&self, message: &Message) -> Result<Signature, SignError> {
-            let (pk_seed, sk_prf) = expand_key(self.seed);
+            let (pk_seed, mut sk_prf) = expand_key(self.seed);
+            let initial = randomizer(&sk_prf, &pk_seed, message);
+            sk_prf.0.zeroize();
             sign_prepared( self.seed, message, COUNTER_LIMIT, &self.public_key, &self.top,
-                randomizer(&sk_prf, &pk_seed, message), #[cfg(feature = "v160-parallel")] None, )
+                initial, #[cfg(feature = "v160-parallel")] None, )
         }
     """))
     once(signing, "initial: Node, " + GATE + " pool: Option<&rayon_core::ThreadPool>, )")
