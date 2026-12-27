@@ -242,7 +242,7 @@ end SharedShake.Rust
 """
 
 
-def consumer_bindings(matrix, ml, slh, v160, claims=None):
+def consumer_methods(claims):
     """Read scalar calls, accepting only the reviewed 1.97.1 control flow."""
     def method(mir, signature, expected, *, site=None, order=None):
         owner = ""
@@ -283,6 +283,11 @@ def consumer_bindings(matrix, ml, slh, v160, claims=None):
         rate, = set(re.findall(r"Shake(?:Reader)?(?:::)?<(\d+)>", code))
         return {"168": ".shake128", "136": ".shake256"}[rate]
 
+    return method, mode
+
+
+def dsa_bindings(matrix, ml, slh, inputs, claims=None):
+    method, mode = consumer_methods(claims)
     poly = ("polynomial", "crates/ml-dsa/src/native/polynomial.rs")
     uniform = method(matrix, "uniform(_1: &[u8; 32], _2: u8, _3: u8) -> polynomial::Poly",
                      "2bd176c71e5ff93b13eb5d292e92578f7460b185889de79f7e2b2d330a2b1bd1",
@@ -313,7 +318,29 @@ def consumer_bindings(matrix, ml, slh, v160, claims=None):
         return args[int(index) - 3]
 
     children = [argument(parent, i, ["left", "right"]) for i in ("7", "6")]
+    return f"""module
+public import SharedShake.Rust
+@[expose] public section
+namespace SharedShake.Rust
+open LeanCrypto LeanCrypto.Shake
 
+def matrixMode : Mode := {mode(uniform)}
+def matrixSuffix (row col : UInt8) : Bytes := [{indices[a]}, {indices[b]}]
+def matrixBlock : Nat := {block128}
+def etaMode : Mode := {mode(seeded + eta)}
+def etaSuffix (nonce : UInt16) : Bytes := [nonce.toUInt8, (nonce >>> 8).toUInt8]
+def etaBlock : Nat := {block256}
+
+def slhMode : Mode := {mode(new + node + parent)}
+def nodeInputs (address value : Bytes) := [address, {argument(node, "5", ["value"])}]
+def parentInputs (address left right : Bytes) := [address, {", ".join(children)}]
+{dsa_calls(inputs, claims)}
+end SharedShake.Rust
+"""
+
+
+def reader_bindings(v160, inputs, claims=None):
+    method, mode = consumer_methods(claims)
     # The root re-exports the v160 implementation. Require both inlined
     # reads on the same reader at its original module path.
     context = ("v160::hash", "crates/sphincs/src/v160/../hash.rs")
@@ -335,17 +362,6 @@ def consumer_bindings(matrix, ml, slh, v160, claims=None):
     size, = re.findall(r"from \(copy _18, const (\d+)_usize\)", reader)
     pk, prf = re.findall(r"_\d+ = \[const 0_u8; (\d+)\];", key)
     return f"""
-def matrixMode : Mode := {mode(uniform)}
-def matrixSuffix (row col : UInt8) : Bytes := [{indices[a]}, {indices[b]}]
-def matrixBlock : Nat := {block128}
-def etaMode : Mode := {mode(seeded + eta)}
-def etaSuffix (nonce : UInt16) : Bytes := [nonce.toUInt8, (nonce >>> 8).toUInt8]
-def etaBlock : Nat := {block256}
-
-def slhMode : Mode := {mode(new + node + parent)}
-def nodeInputs (address value : Bytes) := [address, {argument(node, "5", ["value"])}]
-def parentInputs (address left right : Bytes) := [address, {", ".join(children)}]
-
 def secretMode : Mode := {mode(reader + key)}
 def secretPrefix : Bytes :=
   let zeros : Bytes := List.replicate 82 0
@@ -353,34 +369,44 @@ def secretPrefix : Bytes :=
   let addr := ((pk ++ zeros).take {offset}) ++ [{kind}]
   (addr ++ zeros).take {size}
 def secretWidths : Nat × Nat := ({pk}, {prf})
+{reader_calls(inputs, claims)}
 """
 
 
-def call_sources():
-    files = {
-        "ml": "ml-dsa/src/native/algorithm.rs", "poly": "ml-dsa/src/native/polynomial.rs",
-        "params": "ml-dsa/src/native/mod.rs", "slh": "slh-dsa/src/algorithm.rs",
-        "hash": "slh-dsa/src/algorithm/hash.rs", "wots": "slh-dsa/src/algorithm/wots.rs",
-        "address": "sphincs/src/hash.rs", "vparams": "sphincs/src/v160/params.rs",
-        "chains": "sphincs/src/wots/core.rs", "fors": "sphincs/src/fors.rs", "tree": "sphincs/src/tree.rs",
-    }
+READER_FILES = {
+    "address": "sphincs/src/hash.rs", "vparams": "sphincs/src/v160/params.rs",
+    "chains": "sphincs/src/wots/core.rs", "fors": "sphincs/src/fors.rs", "tree": "sphincs/src/tree.rs",
+}
+DSA_FILES = {
+    "ml": "ml-dsa/src/native/algorithm.rs", "poly": "ml-dsa/src/native/polynomial.rs",
+    "params": "ml-dsa/src/native/mod.rs", "slh": "slh-dsa/src/algorithm.rs",
+    "hash": "slh-dsa/src/algorithm/hash.rs", "wots": "slh-dsa/src/algorithm/wots.rs",
+}
+
+
+def call_sources(files):
     return {k: " ".join(re.sub(r"//[^\n]*", "", (ROOT / "crates" / path).read_text(encoding="utf-8")).split())
-            for k, path in files.items()}, files
+            for k, path in files.items()}
 
 
-def scalar_calls(src, claims=None):
+def scalar_calls(src, files, claims):
     """Lower the reviewed scalar calls, including updates in generic Rust bodies."""
     def require(file, fragment, count=1, *, lemma=None):
         if src[file].count(" ".join(fragment.split())) != count:
             raise ValueError(f"Unexpected SHAKE calls in {file}: {fragment.strip()}")
         if claims is not None and lemma:
             method, = re.findall(r"\bfn (\w+)", fragment)
-            claims.add((file, method, "SharedShake.Consumers." + lemma))
+            claims.add((files[file], method, "SharedShake.Consumers." + lemma))
 
     def capture(file, pattern):
         result, = re.findall(pattern, src[file])
         return result
 
+    return require, capture
+
+
+def dsa_calls(src, claims):
+    require, capture = scalar_calls(src, DSA_FILES, claims)
     require("ml", """fn xof(output: &mut [u8], inputs: &[&[u8]]) {
         let mut state = Shake256::default();
         for part in inputs { state.update(part); } state.finalize_xof().read(output);""", lemma="ml_seed")
@@ -471,6 +497,19 @@ def scalar_calls(src, claims=None):
         sizes.append(f"({n}, {layers}, {height}, {trees}, {bits})")
     wots_pk = capture("wots", r"const WOTS_PK: u32 = (\d+);")
     fors_pk = capture("slh", r"const FORS_ROOTS: u32 = (\d+);")
+    return f"""
+def mlProfile (large : Bool) : Nat × Nat × Nat × Nat × Nat :=
+  if large then {profiles[1]} else {profiles[0]}
+def muArgs (tr context message : Bytes) :=
+  [tr, [{domain}, context.length.toUInt8], {first}, {second}]
+def maskArgs (key random mu : Bytes) := [{mask_parts}]
+def slhProfiles : List (Nat × Nat × Nat × Nat × Nat) := [{", ".join(sizes)}]
+def slhDomains : UInt32 × UInt32 := ({wots_pk}, {fors_pk})
+"""
+
+
+def reader_calls(src, claims=None):
+    require, capture = scalar_calls(src, READER_FILES, claims)
     require("address", """self.0[NODE_BYTES + 9] = domain as u8;
         self.0[NODE_BYTES + 10..NODE_BYTES + 14].copy_from_slice(&key_pair.to_be_bytes());
         self.0[NODE_BYTES + 14..PREFIX_BYTES].fill(0);""")
@@ -501,19 +540,12 @@ def scalar_calls(src, claims=None):
     height = capture("vparams", r"const FORS_HEIGHT: u32 = (\d+);")
     width = capture("vparams", r"const NODE_BYTES: usize = (\d+);")
     return f"""
-def mlProfile (large : Bool) : Nat × Nat × Nat × Nat × Nat :=
-  if large then {profiles[1]} else {profiles[0]}
-def muArgs (tr context message : Bytes) :=
-  [tr, [{domain}, context.length.toUInt8], {first}, {second}]
-def maskArgs (key random mu : Bytes) := [{mask_parts}]
-def slhProfiles : List (Nat × Nat × Nat × Nat × Nat) := [{", ".join(sizes)}]
-def slhDomains : UInt32 × UInt32 := ({wots_pk}, {fors_pk})
 def secretDomains : UInt8 × UInt8 := ({wots_prf}, {fors_prf})
 def secretShape : Nat × Nat := ({height}, {width})
 """
 
 
-def snapshot():
+def snapshot(*, dsa):
     kernel = ROOT / "crates/keccak-lanes/Cargo.toml"
     config = tomllib.loads(kernel.read_text(encoding="utf-8"))
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
@@ -522,16 +554,18 @@ def snapshot():
             or config["package"]["name"] != "lean-keccak-lanes"
             or config.get("lib", {}).get("path", "src/lib.rs") != "src/lib.rs"):
         raise ValueError("Review the shared Keccak lane source")
+    proofs = FORMAL / "SharedShake"
+    modules = sorted(proofs.glob("*.lean")) if dsa else [proofs / "Contracts.lean", proofs / "Optimized.lean"]
     files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "crates/shake/Cargo.toml",
              *sorted((ROOT / "crates/shake/src").rglob("*.rs")),
              FORMAL / "lean-toolchain", FORMAL / "lakefile.toml", FORMAL / "ethlib.json",
              FORMAL / "Batching/Keccak.lean", FORMAL / "Batching/Constants.lean",
              kernel, ROOT / "crates" / LANES, ROOT / "scripts/keccak_lanes.py",
-             *sorted((FORMAL / "SharedShake").glob("*.lean")),
+             *modules,
              *(FORMAL / f"LeanCrypto/{name}.lean" for name in ("Audit", "Bytes", "Hash", "Shake")),
              Path(__file__).resolve(), ROOT / "scripts/check_lean_library.py",
              ROOT / "scripts/dsa_native_mir.py", ROOT / "scripts/prepare_batching.py"]
-    for crate in ("ml-dsa", "slh-dsa", "sphincs"):
+    for crate in (("ml-dsa", "slh-dsa", "sphincs") if dsa else ("sphincs",)):
         root = ROOT / "crates" / crate
         manifest = root / "Cargo.toml"
         config = tomllib.loads(manifest.read_text(encoding="utf-8"))
@@ -551,8 +585,9 @@ def snapshot():
     return hashes
 
 
-def emit_inputs(logs):
-    """Use identical compiler inputs in the library and 160-v1 proofs."""
+def emit_inputs(logs, *, dsa):
+    """Both jobs generate the stream and reader. Only the library consumes DSA."""
+    started = time.monotonic()
     rustc = subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True)
     target, = re.findall(r"^host: (\S+)$", rustc, re.M)
     if not target.startswith("x86_64-"):
@@ -572,15 +607,18 @@ def emit_inputs(logs):
     check_permutation((ROOT / "crates/shake/src/scalar.rs").read_text(encoding="utf-8"))
     source = emit("shake")
     shared = ["shared-shake"]
-    matrix = emit("ml-dsa", shared, scalar=True)
-    ml = emit("ml-dsa", shared)
-    slh = emit("slh-dsa", shared)
-    v160 = emit("sphincs", [*shared, "v160"])
-    return rustc, source, matrix, ml, slh, v160
+    consumers = {}
+    if dsa:
+        consumers["matrix"] = emit("ml-dsa", shared, scalar=True)
+        consumers["ml-dsa"] = emit("ml-dsa", shared)
+        consumers["slh-dsa"] = emit("slh-dsa", shared)
+    consumers["sphincs"] = emit("sphincs", [*shared, "v160"])
+    print(f"SHAKE MIR: {1 + len(consumers)} cargo rustc calls in {time.monotonic() - started:.2f}s")
+    return rustc, source, consumers
 
 
 def main():
-    before = snapshot()
+    before = snapshot(dsa=True)
     lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
     pin = json.loads((FORMAL / "ethlib.json").read_text(encoding="utf-8"))
     if (pin["repository"] != "ethereum/EthLib" or
@@ -589,17 +627,24 @@ def main():
         raise ValueError("Unexpected Lean or EthLib version")
     prepare_modules(pin["repository"], pin, offline=False)
     subprocess.run(["lake", "build", "LeanCrypto", "Batching"], cwd=FORMAL, check=True)
+    check_bindings(before, lean, FORMAL / ".lake/build/lib/lean")
 
+
+def check_bindings(before, lean, library):
     logs = FORMAL / ".cache/library-evidence" / f"shake-{time.time_ns()}"
     (logs / "SharedShake").mkdir(parents=True)
-    rustc, source, matrix, ml, slh, v160 = emit_inputs(logs)
-    inputs, paths = call_sources()
-    claims, calls = set(), set()
-    consumers = consumer_bindings(matrix, ml, slh, v160, claims) + scalar_calls(inputs, calls)
-    claims.update((paths[file], name, theorem) for file, name, theorem in calls)
-    env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")]))
+    rustc, source, mir = emit_inputs(logs, dsa=True)
+    claims = set()
+    reader = call_sources(READER_FILES)
+    consumers = reader_bindings(mir["sphincs"], reader, claims)
+    matrix, ml, slh = mir["matrix"], mir["ml-dsa"], mir["slh-dsa"]
+    inputs = call_sources(DSA_FILES)
+    dsa = dsa_bindings(matrix, ml, slh, inputs, claims)
+    env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(library)]))
     generated = logs / "SharedShake/Rust.lean"
     proof = FORMAL / "SharedShake/Contracts.lean"
+    dsa_generated = logs / "SharedShake/DsaRust.lean"
+    dsa_proof = FORMAL / "SharedShake/Dsa.lean"
     audit = FORMAL / "SharedShake/Audit.lean"
     command = ["lean", "-DwarningAsError=true"]
 
@@ -642,17 +687,21 @@ def main():
         else:
             raise ValueError(f"Accepted changed {name}")
 
+    generated.write_text(bindings(source, consumers, claims), encoding="utf-8")
+    compile_module(generated, logs)
+    compile_module(proof, FORMAL)
+
     # These changes bypass all hashes. Lean checks the recovered argument
     # order. A fresh reader in the loop must fail before a binding is emitted.
     swapped_msg = mutate(inputs["ml"], "&[tr, &[0, len], context, message]",
                          "&[tr, &[0, len], message, context]")
-    wrong = consumer_bindings(matrix, ml, slh, v160) + scalar_calls(inputs | {"ml": swapped_msg})
-    generated.write_text(bindings(source, wrong), encoding="utf-8")
-    compile_module(generated, logs)
-    reject(proof, "msg ++ ctx", logs / "negativeMessageOrder.log", FORMAL, env)
-    reset = mutate(inputs["fors"], "readers[lane].take()", "address.secrets(seed).take()")
+    wrong = dsa_bindings(matrix, ml, slh, inputs | {"ml": swapped_msg})
+    dsa_generated.write_text(wrong, encoding="utf-8")
+    compile_module(dsa_generated, logs)
+    reject(dsa_proof, "msg ++ ctx", logs / "negativeMessageOrder.log", FORMAL, env)
+    reset = mutate(reader["fors"], "readers[lane].take()", "address.secrets(seed).take()")
     try:
-        scalar_calls(inputs | {"fors": reset})
+        reader_calls(reader | {"fors": reset})
     except ValueError as error:
         if not str(error).startswith("Unexpected SHAKE calls in fors:"):
             raise
@@ -662,25 +711,25 @@ def main():
 
     # Let Lean catch reordered update bytes independently of the CFG pin.
     swapped = mutate(matrix, "_12 = [copy _3, copy _2];", "_12 = [copy _2, copy _3];")
-    generated.write_text(bindings(source, consumer_bindings(swapped, ml, slh, v160) + scalar_calls(inputs)), encoding="utf-8")
-    compile_module(generated, logs)
-    reject(proof, "Rust.matrixSuffix row col = [col, row]", logs / "negativeMatrixOrder.log", FORMAL, env)
+    dsa_generated.write_text(dsa_bindings(swapped, ml, slh, inputs), encoding="utf-8")
+    compile_module(dsa_generated, logs)
+    reject(dsa_proof, "Rust.matrixSuffix row col = [col, row]", logs / "negativeMatrixOrder.log", FORMAL, env)
 
-    generated.write_text(bindings(source, consumers, claims), encoding="utf-8")
-    compile_module(generated, logs)
-    compile_module(proof, FORMAL)
+    dsa_generated.write_text(dsa, encoding="utf-8")
+    compile_module(dsa_generated, logs)
+    compile_module(dsa_proof, FORMAL)
     lane_rust, lane_controls = check_lanes(logs, claims, compile_module, env)
     compile_module(FORMAL / "SharedShake/Optimized.lean", FORMAL)
     subprocess.run([*command, "--run", audit], cwd=FORMAL, env=env, check=True)
     audit_controls(audit.read_text(encoding="utf-8"), "SharedShake", logs, FORMAL, env)
-    if before != snapshot():
+    if before != snapshot(dsa=True):
         raise RuntimeError("SHAKE inputs changed during checking")
     record_bindings("SharedShake", claims)
     evidence = {"lean": lean, "rustc": rustc, "sources": before, "mir": digest(source),
                 "bindings": digest(generated.read_text(encoding="utf-8")),
+                "dsa_bindings": digest(dsa_generated.read_text(encoding="utf-8")),
                 "lane_bindings": digest(lane_rust.read_text(encoding="utf-8")),
-                "consumers": {name: digest(mir) for name, mir in [
-                    ("matrix", matrix), ("ml-dsa", ml), ("slh-dsa", slh), ("sphincs", v160)]},
+                "consumers": {name: digest(text) for name, text in mir.items()},
                 "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, optimized loops and scalar, two- and four-lane Keccak-f",
                 "rejected": ["rate", "suffix", "rotation", "matrix input order", "missing contract",
                              "injected assumption", *[c[0] for c in controls]]}

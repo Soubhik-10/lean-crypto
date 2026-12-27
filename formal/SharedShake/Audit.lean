@@ -32,6 +32,6 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`SharedShake.Optimized, `SharedShake.Lanes, `LeanCrypto.Audit]
+  let modules := #[`SharedShake.Optimized, `SharedShake.Lanes, `SharedShake.Dsa, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "SharedShake/Audit.lean", fileMap := default } { env }
