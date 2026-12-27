@@ -11,6 +11,7 @@ import tomllib
 
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 from dsa_native_mir import blocks, body, check
+from keccak_lanes import LANES, check_lanes
 from prepare_batching import prepare_modules
 
 
@@ -513,10 +514,20 @@ def secretShape : Nat × Nat := ({height}, {width})
 
 
 def snapshot():
+    kernel = ROOT / "crates/keccak-lanes/Cargo.toml"
+    config = tomllib.loads(kernel.read_text(encoding="utf-8"))
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
+    target = 'cfg(all(target_arch = "x86_64", target_feature = "sse2"))'
+    if (workspace["dependencies"]["lean-keccak-lanes"].get("path") != "crates/keccak-lanes"
+            or config["package"]["name"] != "lean-keccak-lanes"
+            or config.get("lib", {}).get("path", "src/lib.rs") != "src/lib.rs"):
+        raise ValueError("Review the shared Keccak lane source")
     files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "crates/shake/Cargo.toml",
              *sorted((ROOT / "crates/shake/src").rglob("*.rs")),
              FORMAL / "lean-toolchain", FORMAL / "lakefile.toml", FORMAL / "ethlib.json",
-             FORMAL / "Batching/Keccak.lean", *sorted((FORMAL / "SharedShake").glob("*.lean")),
+             FORMAL / "Batching/Keccak.lean", FORMAL / "Batching/Constants.lean",
+             kernel, ROOT / "crates" / LANES, ROOT / "scripts/keccak_lanes.py",
+             *sorted((FORMAL / "SharedShake").glob("*.lean")),
              *(FORMAL / f"LeanCrypto/{name}.lean" for name in ("Audit", "Bytes", "Hash", "Shake")),
              Path(__file__).resolve(), ROOT / "scripts/check_lean_library.py",
              ROOT / "scripts/dsa_native_mir.py", ROOT / "scripts/prepare_batching.py"]
@@ -528,6 +539,9 @@ def snapshot():
         if (dep.get("path") != "../shake" or dep.get("package", "lean-shake") != "lean-shake"
                 or config["features"]["shared-shake"] != ["dep:lean-shake"]):
             raise ValueError(f"Review shared-shake dependency in {manifest}")
+        if crate in ("ml-dsa", "slh-dsa"):
+            if config["target"][target]["dependencies"]["lean-keccak-lanes"] != {"workspace": True}:
+                raise ValueError(f"Review Keccak lane dependency in {manifest}")
         files.extend([manifest, *sorted((root / "src").rglob("*.rs"))])
     hashes = {}
     for path in files:
@@ -649,6 +663,7 @@ def main():
     generated.write_text(bindings(source, consumers, claims), encoding="utf-8")
     compile_module(generated, logs)
     compile_module(proof, FORMAL)
+    lane_rust, lane_controls = check_lanes(logs, claims, compile_module, env)
     compile_module(FORMAL / "SharedShake/Optimized.lean", FORMAL)
     subprocess.run([*command, "--run", audit], cwd=FORMAL, env=env, check=True)
     audit_controls(audit.read_text(encoding="utf-8"), "SharedShake", logs, FORMAL, env)
@@ -657,12 +672,13 @@ def main():
     record_bindings("SharedShake", claims)
     evidence = {"lean": lean, "rustc": rustc, "sources": before, "mir": digest(source),
                 "bindings": digest(generated.read_text(encoding="utf-8")),
+                "lane_bindings": digest(lane_rust.read_text(encoding="utf-8")),
                 "consumers": {name: digest(mir) for name, mir in [
                     ("matrix", matrix), ("ml-dsa", ml), ("slh-dsa", slh), ("sphincs", v160)]},
-                "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, optimized loops and scalar Keccak-f",
+                "scope": "x86-64 shared-shake scalar calls, cfg(test) matrix, optimized loops and scalar, two- and four-lane Keccak-f",
                 "rejected": ["rate", "suffix", "rotation", "matrix input order", "missing contract",
                              "injected assumption", *[c[0] for c in controls]]}
-    evidence["rejected"].extend(["message order", "reader reset"])
+    evidence["rejected"].extend(["message order", "reader reset", *lane_controls])
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
 

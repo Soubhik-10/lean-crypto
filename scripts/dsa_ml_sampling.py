@@ -2,7 +2,8 @@
 
 import re
 
-from dsa_slh_wrapper import tokens
+from check_lean_library import mutate
+from dsa_slh_wrapper import require, tokens
 
 
 def method(src, name, expected):
@@ -22,6 +23,17 @@ def sampler(module, src, claims):
 
 
 def scalar(poly, claims):
+    require(poly, """
+        #[cfg(all(feature="shared-shake",any(test,not(all(target_arch="x86_64",target_feature="sse2")))))]
+        use lean_shake::Shake128;
+        #[cfg(feature="shared-shake")] use lean_shake::Shake256;
+        #[cfg(all(not(feature="shared-shake"),any(test,not(all(target_arch="x86_64",target_feature="sse2")))))]
+        use shake::Shake128;
+        #[cfg(not(feature="shared-shake"))] use shake::Shake256;
+    """, """
+        #[cfg(any(test,not(all(target_arch="x86_64",target_feature="sse2"))))]
+        pub(crate) fn uniform
+    """)
     checked = sampler("polynomial", poly, claims)
     checked("seeded_xof", "nonce", """
         let mut xof=Shake256::default(); xof.update(seed);
@@ -80,6 +92,7 @@ def scalar(poly, claims):
 
 
 def batches(batch, claims):
+    require(batch, "use lean_keccak_lanes::{WIDTH, Word, permute};")
     if "const RATE: usize = 168;" not in batch:
         raise ValueError("unexpected matrix rate")
     checked = sampler("matrix_batch", batch, claims)
@@ -127,8 +140,10 @@ def sampling(root):
     claims = []
     scalar(poly, claims)
     batches(batch, claims)
-    checked = sampler("algorithm", (src / "algorithm.rs").read_text(encoding="utf-8"), claims)
-    checked("matrix", "address", """
+    require((src / "mod.rs").read_text(encoding="utf-8"),
+            '#[cfg(all(target_arch="x86_64",target_feature="sse2"))] mod matrix_batch;')
+    algorithm = (src / "algorithm.rs").read_text(encoding="utf-8")
+    dispatch = """
         #[cfg(all(target_arch="x86_64",target_feature="sse2"))] {
             let mut matrix=[const{[const{Poly::ZERO};L]};K];
             super::matrix_batch::expand(rho,&mut matrix); matrix
@@ -136,7 +151,19 @@ def sampling(root):
         #[cfg(not(all(target_arch="x86_64",target_feature="sse2")))] {
             array::from_fn(|row|array::from_fn(|col|Poly::uniform(rho,row as u8,col as u8)))
         }
-    """)
+    """
+    method(algorithm, "matrix", dispatch)
+    claims.append(("ml-dsa/src/native/algorithm.rs", "matrix", "Dsa.Native.MlMatrix.selected_eq"))
+    claims.append(("ml-dsa/src/native/matrix_batch.rs", "expand", "Dsa.Native.MlMatrix.matrix_eq"))
+    inverted = mutate(algorithm, '#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]',
+                      '#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]')
+    try:
+        method(inverted, "matrix", dispatch)
+    except ValueError as error:
+        if str(error) != "unexpected ML-DSA sampler matrix":
+            raise
+    else:
+        raise ValueError("accepted inverted scalar matrix guard")
     lanes = (root / "crates/keccak-lanes/src/lib.rs").read_text(encoding="utf-8")
     if (tokens("""
         #[cfg(not(target_feature="avx2"))] pub const WIDTH:usize=2;

@@ -6,6 +6,7 @@ private def audit (variants : List String) : CoreM Unit := do
   let mut required := variants.flatMap fun v =>
     [Name.str (Name.str `Dsa.Native v) "parameters",
      Name.str (Name.str `Dsa.Native v) "core"]
+  required := `LeanCrypto.Shake.dispatch :: `LeanCrypto.Shake.short_update :: required
   for v in variants.filter (·.startsWith "Ml") do
     required := Name.str (Name.str `Dsa.Native v) "embedded" :: required
     required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
@@ -37,6 +38,8 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlSampling.challenge_stream, `Dsa.Native.MlSampling.challenge_bytes,
       `Dsa.Native.MlSampling.address, `Dsa.Native.MlSampling.matrix,
       `Dsa.Native.MlSampling.sampling44, `Dsa.Native.MlSampling.sampling65,
+      `Dsa.Native.MlMatrix.transfer_eq, `Dsa.Native.MlMatrix.pack_eq,
+      `Dsa.Native.MlMatrix.refill_eq, `Dsa.Native.MlMatrix.matrix_eq, `Dsa.Native.MlMatrix.selected_eq,
       `Dsa.Native.MlHints.increasing_iff, `Dsa.Native.MlHints.parse_iff,
       `Dsa.Native.MlHints.canonical_payload,
       `Dsa.Native.MlVerdict.decompose, `Dsa.Native.MlVerdict.correction, `Dsa.Native.MlVerdict.hint,
@@ -96,6 +99,7 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.Fors.recover, `Dsa.Native.Slh.Hypertree.recover,
       `Dsa.Native.Slh.roundtrip,
       `Dsa.Native.Slh.Batch.layout, `Dsa.Native.Slh.Batch.lane_byte, `Dsa.Native.Slh.Batch.pack_eq,
+      `Dsa.Native.Slh.Batch.selected_eq,
       `Dsa.Native.Slh.Batch.short_hashes, `Dsa.Native.Slh.Batch.tails,
       `Dsa.Native.Slh.Schedule.advance_eq, `Dsa.Native.Slh.Schedule.drain_eq,
       `Dsa.Native.Slh.Schedule.refill_eq, `Dsa.Native.Slh.Schedule.window_eq,
@@ -109,6 +113,6 @@ private def audit (variants : List String) : CoreM Unit := do
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
-  let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlSampling :: modules else modules
+  let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlMatrix :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }
