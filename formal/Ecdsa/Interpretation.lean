@@ -210,7 +210,7 @@ def projective : Projective c.A (prime v) where
     simp only [repr, h]
     exact ⟨(c.finite _ _ _ h).1,hz.1,⟨_,field_inverse c.field _ hz⟩,trivial⟩
 
-private theorem unscale {p z i a : Nat} (ha : a < p) (hi : z * i % p = 1) (n : Nat) :
+theorem unscale {p z i a : Nat} (ha : a < p) (hi : z * i % p = 1) (n : Nat) :
     a * z^n % p * i^n % p = a := by
   rw [Nat.mod_mul_mod, Nat.mul_assoc, ← Nat.mul_pow, ← Nat.mul_mod_mod,
     Nat.pow_mod, hi, Nat.one_pow, Nat.mul_mod_mod, Nat.mul_one, Nat.mod_eq_of_lt ha]

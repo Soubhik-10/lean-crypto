@@ -38,6 +38,20 @@ def table_bindings(point, arith, claims=None):
         selected.z.conditional_assign(&self.one, !digit.ct_eq(&0));
         selected
     """)
+    require(arith, "encode_constant", """
+        if self.mersenne {
+            value
+        } else {
+            Self::shift_constant(value, self.modulus, N * 64)
+        }
+    """)
+    require(point, "conditional_select", """
+        Self {
+            x: Uint::conditional_select(&a.x, &b.x, choice),
+            y: Uint::conditional_select(&a.y, &b.y, choice),
+            z: Uint::conditional_select(&a.z, &b.z, choice),
+        }
+    """)
     require(point, "identity", """
         Self {
             x: Uint::ZERO,
