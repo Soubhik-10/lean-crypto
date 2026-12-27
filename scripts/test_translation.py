@@ -188,6 +188,12 @@ class TranslationGuards(unittest.TestCase):
     def test_source_to_body_provenance_accepted(self):
         self.assertTrue(translation.load_translation(self.complete_translation_report())["translation_passed"])
 
+    def test_complete_v160_matrix_accepted(self):
+        for variant in self.manifest["variants"]:
+            variant["command"].extend(["--features", "v160"])
+        self.save()
+        self.assertTrue(translation.load_translation(self.complete_translation_report())["translation_passed"])
+
     def test_retired_or_missing_profile_is_rejected(self):
         self.manifest["profile"] = "retired"
         self.save()

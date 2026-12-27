@@ -32,8 +32,11 @@ def load_extraction(source_run, *, v160_scalar=False):
     required = {"scalar"} if v160_scalar else set(extraction.VARIANTS)
     if len(names) != len(required) or set(names) != required:
         raise RuntimeError("translation gate requires the selected configurations exactly once")
+    # A full matrix can opt into the compatibility feature only as a unit.
+    v160 = v160_scalar or all(v["command"][-2:] == ["--features", "v160"] for v in variants)
     pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
     for variant in variants:
+        check_configuration(variant, v160=v160)
         name = variant["variant"]
         data = (source_run / name / "lean_sphincs.llbc").read_bytes()
         if hashlib.sha256(data).hexdigest() != variant["sha256"]:
@@ -107,8 +110,6 @@ def load_translation(destination, *, v160_scalar=False):
     if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != report["extraction_manifest_sha256"]:
         raise RuntimeError("extraction manifest hash differs")
     manifest = load_extraction(source_run, v160_scalar=v160_scalar)
-    for variant in manifest["variants"]:
-        check_configuration(variant, v160=v160_scalar)
     if report["sources"] != manifest["sources"]:
         raise RuntimeError("translation source snapshot is stale")
     results = report["results"]
@@ -149,8 +150,6 @@ def main():
     source_run = args.extraction_run.resolve(strict=True)
     manifest = load_extraction(source_run, v160_scalar=args.v160_scalar)
     variants = manifest["variants"]
-    for variant in variants:
-        check_configuration(variant, v160=args.v160_scalar)
     tool_hash = hashlib.sha256(aeneas.read_bytes()).hexdigest()
     tool_version = subprocess.run([str(aeneas), "-version"], text=True, check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
