@@ -55,8 +55,16 @@ Matrix entries are canonical NTT-domain polynomials and eta samples are
 canonical coefficient-domain polynomials at the specified nonces. FIPS
 key generation requires those functions to implement the standard
 expansions. The proofs assume normal Rust slice, iterator, array and
-bit-reversal semantics. The identity relating transformed products to
-negacyclic convolution remains a separate premise for signing and verification.
+bit-reversal semantics.
+
+[The layer composition](MlComposition.lean) checks the twiddle relations
+for every pair of butterflies. [The product proof](MlConvolution.lean)
+tracks multiplication by the indeterminate through the layers and sums
+the resulting shifts with their negacyclic signs. [The transform
+instance](MlNative.lean) proves both inverse identities, preservation of
+zero, addition and subtraction, and pointwise agreement with the product.
+Injectivity transfers distributivity and commuting products to the
+coefficient representation.
 
 The matcher also checks message framing, the nonce range, stride and
 exhaustion path, and the verification prefix through hint, length and
@@ -81,7 +89,9 @@ with the final acceptance edge removed. Only the output splits and their
 projections may access the caller buffer on these paths. The release MIR
 trace proof still checks all normal paths through a returned error. Mutation
 controls independently change each rejection comparison, an early write,
-mask input order, the sampling nonce and a cumulative hint count.
+mask input order, the sampling nonce and a cumulative hint count. They also
+replace the selected prepared row and substitute a low part for the high
+part in the signing commitment.
 
 `tests` proves that the accumulated flags reject each norm at or above its
 bound and allow a weight equal to the capacity. `first`, `last` and
@@ -91,13 +101,10 @@ the response packing, total length and canonical hint parsing. `contract`
 derives `SignContract` for both modes with a backend defined by that
 independent search and mathematical digit encoding.
 
-The proof assumes deterministic SHAKE, sampling and polynomial operations,
-including NTT arithmetic, centering, decomposition with width-bounded high
-parts, and the absence of signed overflow for canonical inputs. It assumes
-the prepared key supplies the corresponding matrix and public-key digest.
-The byte codec here models signing output only. Verification, equivalence
-to a separate backend and the generated-key round trip retain their own
-hypotheses. No timing or machine-code claim follows.
+The generic loop takes deterministic primitives. [The native signing
+instance](MlTrial.lean) relates its polynomial operations to the checked
+target operations, proves centering and decomposition on canonical inputs,
+and reads the matrix and scaled rows from the reimported key.
 
 ## Arbitrary-input verification
 
@@ -111,11 +118,10 @@ reviewed Rust bodies. It rejects reversed correction, a missing final byte,
 addition of the public term or substitution of a digest input independently
 of the file pins.
 
-The mathematical product is negacyclic modulo 8,380,417 at degree 256.
-`Transform` requires inverse cancellation, preservation of zero, addition
-and subtraction, and pointwise multiplication of transforms implementing
-that product. The prepared key supplies the NTT-domain matrix corresponding
-to `matrix`, transformed scaled public rows corresponding to `t1`, and the
+For both profiles, `native_verdict` instantiates `Transform` for the checked
+operations modulo 8,380,417 at degree 256. The prepared key supplies the
+NTT-domain matrix corresponding to `matrix`, transformed scaled public
+rows corresponding to `t1`, and the
 64-byte public-key hash. `challenge` models SampleInBall for the selected
 tau. `shake` must model SHAKE256 on the concatenated input with the specified
 output length. The proof uses the same deterministic functions on both
@@ -123,8 +129,24 @@ sides. It assumes normal-return iterator and slice semantics and canonical
 coefficient arithmetic. It proves the decomposition, hint direction and
 wraparound with the checked reciprocal division for both gamma2 values.
 
-The separate `roundtrip` assumes the public-key rounding equation and the
-signer's successful response, commitment, hint equations and coefficient
-bounds. It uses distributivity, zero multiplication and commuting products
-to reconstruct the signed commitment. These hypotheses are independent of
-the arbitrary-input verdict. No timing or machine-code result is inferred.
+## Verification after signing
+
+For both profiles, [`public_roundtrip`](MlRoundtrip.lean) checks exact
+public-key export and import and proves verification of every successful
+deterministic or supplied-randomness signature, with owned or caller-provided
+output. [Key expansion](MlGenerated.lean) derives the public rounding equation
+using the same matrix, scaled rows and digest after reimport. [The selected
+trial](MlSigned.lean) supplies the response and commitment equations, bounds
+and hints. [The codec proof](MlReadback.lean) recovers the challenge,
+responses and hint rows from the actual bytes written.
+
+The theorem uses deterministic SHAKE and sampler functions.
+[`sampled_roundtrip`](MlSampling.lean) derives `SamplerBounds` from successful
+finite eta and challenge streams. Each eta sample is bounded by eta and
+at most tau challenge coefficients are nonzero, each 1 or −1.
+[The product bound](MlBound.lean) derives the corresponding beta bound.
+Matrix and mask samples may be arbitrary canonical
+polynomials for this identity. Standard conformance still requires the
+specified SHAKE and sampling algorithms. The result assumes normal compiler
+and matcher semantics and signed arithmetic without overflow. It makes no
+claim that a trial succeeds, or about timing or machine code.

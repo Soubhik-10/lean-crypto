@@ -3,6 +3,7 @@ module
 public import Dsa.Native.MlWire
 public import Dsa.Native.MlArithmetic
 public import Dsa.Native.RustMl
+public import Dsa.Native.MlRoundtrip
 
 @[expose] public section
 namespace Dsa.Native.MlSampling
@@ -242,5 +243,125 @@ theorem sampling44 : Layout RustMl.MlDsa44 ∧ Samples RustMl.MlDsa44 :=
   sampled _ (by unfold Layout; decide)
 theorem sampling65 : Layout RustMl.MlDsa65 ∧ Samples RustMl.MlDsa65 :=
   sampled _ (by unfold Layout; decide)
+
+private def hit (a : Poly) (k : Fin 256) := a k.val != 0
+private def weight (a : Poly) := (List.finRange 256).countP (hit a)
+
+/-- Moving a selected value before overwriting its old position increases
+    the number of nonzero positions by at most one, even on a collision. -/
+private theorem write_weight (a : Poly) (i j : Fin 256) (s : Nat) :
+    weight (write a i.val j.val s) ≤ weight a + 1 := by
+  let b := write a i.val j.val s
+  have same (l : List (Fin 256)) (hi : i ∉ l) (hj : j ∉ l) :
+      l.countP (hit b) = l.countP (hit a) := by
+    rw [List.countP_eq_length_filter,List.countP_eq_length_filter]
+    apply congrArg List.length
+    apply List.filter_congr
+    intro k hk
+    have ni : k.val ≠ i.val := fun h => hi (Fin.ext h ▸ hk)
+    have nj : k.val ≠ j.val := fun h => hj (Fin.ext h ▸ hk)
+    simp only [hit,b,write,ite_eq_right nj,ite_eq_right ni]
+  have p := List.perm_cons_erase (List.mem_finRange j)
+  have nd := List.nodup_finRange 256
+  unfold weight
+  rw [p.countP_eq (hit b), p.countP_eq (hit a),List.countP_cons,List.countP_cons]
+  by_cases h : i = j
+  · rw [same _ (h ▸ nd.not_mem_erase) nd.not_mem_erase]
+    split <;> omega
+  have ii := nd.mem_erase_iff.mpr ⟨h,List.mem_finRange i⟩
+  have perm := List.perm_cons_erase ii
+  have eq : hit b i = hit a j := by
+    have ne : i.val ≠ j.val := fun e => h (Fin.ext e)
+    simp [hit,b,write,ne]
+  rw [perm.countP_eq (hit b),perm.countP_eq (hit a),List.countP_cons,List.countP_cons,
+    same _ (nd.erase j).not_mem_erase (fun ht => nd.not_mem_erase (List.mem_of_mem_erase ht)),eq]
+  have : (if hit b j then 1 else 0) ≤ 1 := by split <;> decide
+  omega
+
+private def ternary (a : Poly) := ∀ k, a k = 0 ∨ a k = 1 ∨ a k = q-1
+
+private theorem draw_bounds (bytes : List UInt8) (i left signs : Nat) (a result : Poly)
+    (fits : i + left ≤ 256) (small : ternary a)
+    (ok : draw i left signs a bytes = some result) :
+    weight result ≤ weight a + left ∧ ternary result := by
+  induction bytes generalizing i left signs a with
+  | nil =>
+    rw [draw] at ok
+    split at ok
+    · cases ok; exact ⟨by omega,small⟩
+    · cases ok
+  | cons b bs ih =>
+    rw [draw] at ok
+    split at ok
+    · cases ok; exact ⟨by omega,small⟩
+    split at ok
+    · exact ih i left signs a fits small ok
+    have next : ternary (write a i b.toNat signs) := by
+      intro k
+      unfold write
+      split
+      · split <;> simp
+      · dsimp only
+        split <;> exact small _
+    obtain ⟨count,all⟩ := ih _ _ _ _ (by omega) next ok
+    have step := write_weight a ⟨i,by omega⟩ ⟨b.toNat,b.toBitVec.isLt⟩ signs
+    dsimp only at step
+    exact ⟨by omega,all⟩
+
+/-- Finite successful prefixes of the eta and challenge streams. -/
+structure Streams {p : MlParams} (s : MlComposition.Source p) : Prop where
+  eta : ∀ seed nonce, ∃ blocks : List (List UInt8),
+    (blocks.map (·.flatMap nibbles)).foldl (fill (etaWord p.eta)) [] =
+      List.ofFn (fun k => (s.eta seed nonce p.eta k).val)
+  challenge : ∀ bs, ∃ signs rest a,
+    draw (256-p.tau) p.tau signs (fun _ => 0) rest = some a ∧
+      ∀ k, (s.challenge bs p.tau k).val = a k.val
+
+theorem sampler_bounds {p : MlParams} (profile : MlVerdict.Profile p)
+    (s : MlComposition.Source p) (streams : Streams s) : MlComposition.SamplerBounds s := by
+  have layout : Layout p := by
+    rcases profile with rfl|rfl
+    · exact sampling44.1
+    · exact sampling65.1
+  have draws (bs : LeanCrypto.Bytes) :
+      ((List.finRange 256).filter fun k => s.challenge bs p.tau k != 0).length ≤ p.tau ∧
+      ∀ k, MlVerdict.Small (s.challenge bs p.tau k) 1 := by
+    obtain ⟨signs,rest,a,ok,eq⟩ := streams.challenge bs
+    have ht := layout.2.2.1
+    obtain ⟨bound,small⟩ := draw_bounds rest (256-p.tau) p.tau signs (fun _ => 0) a (by omega)
+      (fun _ => Or.inl rfl) ok
+    have empty : weight (fun _ => 0) = 0 := by simp [weight,hit]
+    rw [empty,Nat.zero_add,weight,List.countP_eq_length_filter] at bound
+    constructor
+    · have same : (fun k => s.challenge bs p.tau k != 0) = hit a := by
+        funext k
+        apply Bool.eq_iff_iff.mpr
+        simp [hit, bne_iff_ne, Fin.ext_iff, eq]
+      rw [same]
+      exact bound
+    · intro k
+      have h := small k.val
+      unfold q at h
+      rw [MlVerdict.Small,eq]
+      omega
+  refine ⟨?_, fun bs => (draws bs).1, fun bs => (draws bs).2⟩
+  intro seed nonce k
+  obtain ⟨blocks,h⟩ := streams.eta seed nonce
+  rw [eta_stream _ layout.1] at h
+  have mem : (s.eta seed nonce p.eta k).val ∈
+      List.ofFn (fun j => (s.eta seed nonce p.eta j).val) := List.mem_ofFn.mpr ⟨k,rfl⟩
+  rw [← h] at mem
+  obtain ⟨x,_,hx⟩ := List.mem_filterMap.mp (List.mem_of_mem_take mem)
+  have bounded : ∀ n : Fin 16, (etaSpec p.eta n).getD 0 ≤ p.eta ∨
+      q ≤ (etaSpec p.eta n).getD 0 + p.eta := by
+    rcases layout.1 with e|e <;> rw [e] <;> decide
+  specialize bounded x
+  rw [hx] at bounded
+  exact bounded
+
+theorem sampled_roundtrip {p : MlParams} (profile : MlVerdict.Profile p) :
+    MlComposition.PublicRoundtrip p Streams := by
+  obtain ⟨q,h⟩ := MlComposition.public_roundtrip profile
+  exact ⟨q,fun t s ok => h t s (sampler_bounds profile s ok)⟩
 
 end Dsa.Native.MlSampling

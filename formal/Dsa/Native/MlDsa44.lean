@@ -1,10 +1,6 @@
 module
 
-public import Dsa.Native.MlTransform
-public import Dsa.Native.MlEmbedded
-public import Dsa.Native.MlWire
-public import Dsa.Native.MlHints
-public import Dsa.Native.MlVerdict
+public import Dsa.Native.MlRoundtrip
 
 @[expose] public section
 namespace Dsa.Native.MlDsa44
@@ -29,5 +25,11 @@ theorem core :
 theorem prepared (t : MlTransform.Target) (s : MlTransform.Samplers params)
     (seed : LeanCrypto.Field 32) : MlTransform.Prepared 1312 t s seed :=
   MlTransform.prepared Dsa.Ml.Wrapper.layout44.2 t s seed
+
+theorem native_verdict : MlComposition.Verdict params :=
+  MlComposition.verdict (.inl rfl)
+
+theorem public_roundtrip : MlComposition.PublicRoundtrip params :=
+  MlComposition.public_roundtrip (.inl rfl)
 
 end Dsa.Native.MlDsa44

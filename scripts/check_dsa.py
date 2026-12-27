@@ -144,7 +144,9 @@ def check_native(build, native, compile_module, lean, evidence, claims):
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink",
                            "Dsa/Native/MlEmbedded", "Dsa/Native/MlTransform"):
                 compile_module(module)
-            compile_module("Dsa/Native/MlVerdict")
+            for module in ("MlVerdict", "MlComposition", "MlConvolution", "MlNative", "MlGenerated",
+                           "MlReadback", "MlBound", "MlTrial", "MlSigned", "MlRoundtrip"):
+                compile_module("Dsa/Native/" + module)
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
         variants.extend(checked)

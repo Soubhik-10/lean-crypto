@@ -40,7 +40,7 @@ the respective backend contracts.
 
 | Family | Checked properties | Remaining proof obligations |
 | --- | --- | --- |
-| [ML-DSA-44 and 65](Dsa/Native/ML-DSA.md) | Transform schedules, prepared keys, signing retries and exhaustion, and verification of arbitrary signature bytes under a valid prepared key | Derive the polynomial product, key rounding and successful signing equations used by the round trip [#232](https://github.com/Soubhik-10/lean-crypto/issues/232). |
+| [ML-DSA-44 and 65](Dsa/Native/ML-DSA.md) | Transform and polynomial identities, key reimport, retries, exhaustion, arbitrary-input verification and [verification after successful signing](Dsa/Native/ML-DSA.md#verification-after-signing) | The round trip assumes deterministic hash and sampler functions and successful finite sampling streams. It does not establish that a trial succeeds. |
 | [SLH-DSA-SHAKE-128s, 256s and 256f](Dsa/Native/SLH-DSA.md) | Checked key import, scalar signing, public verification, [cached and caller-buffer signing](Dsa/Native/README.md#shake-slh-dsa) | [#233](https://github.com/Soubhik-10/lean-crypto/issues/233) tracks composition with two- and four-lane schedules. The resulting hash and lane assumptions depend on [#234](https://github.com/Soubhik-10/lean-crypto/issues/234). |
 | [ECDSA P-384 and P-521](Ecdsa/README.md) | Indexed arithmetic, key construction, hedged signing, SEC1 and signature decoding, point tables and the double-scalar verdict | Connect signing and verification on encoded inputs using the same point and arithmetic assumptions [#231](https://github.com/Soubhik-10/lean-crypto/issues/231). |
 
