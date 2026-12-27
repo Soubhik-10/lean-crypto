@@ -4,6 +4,11 @@ open Lean
 
 private def audit : CoreM Unit := do
   let required : List Name := [
+    `Ecdsa.Signing.projection, `Ecdsa.Signing.coordinates, `Ecdsa.Signing.constructed,
+    `Ecdsa.Signing.import_iff, `Ecdsa.Signing.high_mask, `Ecdsa.Signing.generated,
+    `Ecdsa.Signing.key_codec, `Ecdsa.Signing.projected, `Ecdsa.Signing.witness, `Ecdsa.Signing.raw_codec,
+    `Ecdsa.Signing.draws, `Ecdsa.Signing.serialized,
+    `Ecdsa.Signing.accepted, `Ecdsa.Signing.p384, `Ecdsa.Signing.p521,
     `Ecdsa.raw_accept, `Ecdsa.Wire.sign_padding, `Ecdsa.Wire.writer_bound, `Ecdsa.Wire.der_iff,
     `Ecdsa.Wire.signature_iff, `Ecdsa.Wire.both_encodings,
     `Ecdsa.Wire.candidate_square, `Ecdsa.Wire.parity_guard, `Ecdsa.Wire.decompress_iff,
@@ -57,7 +62,7 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P384Arithmetic,
+  let modules := #[`Ecdsa.Signing, `Ecdsa.P384, `Ecdsa.P384Arithmetic,
                    `Ecdsa.P521Arithmetic, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }

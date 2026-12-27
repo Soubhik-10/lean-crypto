@@ -57,6 +57,35 @@ The external `sha2` 0.11.3 backend is assumed to implement that contract.
 The signing equations assume correct affine coordinates, Montgomery
 arithmetic and inverses. No randomness quality or security claim follows.
 
+## Key construction and public signing
+
+[Signing](Signing.lean) relates the masked first byte of each full-width
+draw to reduction modulo the curve bit width. Key generation needs a
+finite prefix with an accepted scalar. Imported keys have exactly the
+exported bytes of a valid scalar. The generator's exact order excludes
+infinity for every accepted scalar, and the affine projection and SEC1
+checks give the corresponding uncompressed public key.
+
+A successful nonce trace gives a pair of nonzero in-range components.
+The proof decodes both fixed-width fields in order, applies the
+double-scalar law and uses `signature_x` to check both scaled candidates
+under cancellation by nonzero Z squared. The result covers
+a message and the same digest supplied to prehash signing with identical
+entropy. The [facade proof](../Facade/Signing.lean) instantiates the
+backend premise for both curves. A failed borrow leaves the RNG alone.
+After a successful signature the next call receives the updated RNG state.
+The facade uses an infallible RNG. Entropy errors belong to the separate
+fallible signing trait. A prefix without a signature makes no claim of
+termination.
+
+The point and scalar operations are interpreted after Montgomery
+decoding. `Signing.Ops` requires the generator order, curve membership,
+double-scalar group law, cancellation, scalar inversion and field facts for SEC1.
+These are explicit dependencies. The Rust method matcher, compiler,
+byte conversions and external nonce and hash contracts remain trusted.
+The source controls vary the scalar mask, inverse power, component order
+and SEC1 tag without consulting source hashes.
+
 ## P-384
 
 The [curve module](P384.lean) checks six limbs, 48-byte scalars, both
