@@ -12,8 +12,13 @@ separate native comparisons.
 
 ## Rust formal verification coverage
 
-The advisory [report](workflows/lean-coverage.yml) updates one comment when
-PR CI starts and refreshes all open PRs when the nightly workflow completes.
+The advisory [report](workflows/lean-coverage.yml) follows open PRs independently
+of Rust CI. A new head, a new base branch, opening, reopening or changing draft
+status triggers a refresh. One queued publisher checks all open PRs after each
+scheduled proof run and every six hours to recover missed events. Manual runs
+on the default branch accept one PR number. These refreshes do not run Lean.
+
+The comment identifies the head, base tip, merge base and refresh time.
 It measures the share of Rust function definitions with at least one
 source-linked Lean contract. A property can apply to just one target or one
 execution path. The percentage gives each definition equal weight.
@@ -29,9 +34,10 @@ MIR or extracted control flow. Each row gives a path relative to `crates/`,
 a function name in source order (`sign`, `sign#2`, …) and a required theorem.
 Lean records the actual required names after checking their declaration
 kinds and transitive assumptions. A successful job publishes the joined data
-as `coverage-v160`, `coverage-dsa` or `coverage-library`. An unrecognized
-witness fails collection. Cleanup evidence counts separately from functional
-contracts because it concerns selected buffers on normal returns.
+as `coverage-v160`, `coverage-dsa` or `coverage-library`. A missing source
+checker output or an unrecognized witness fails collection. Only modules
+owned by a checker can receive its automatic bindings. Changes to other
+dependencies can invalidate its results. Cleanup is counted separately.
 
 Reviewed maps supplement the checker output only for unchanged source files
 and witnesses required by the same successful job. The comments in each map
@@ -50,17 +56,19 @@ describe the scope of those links.
 * [Keccak and SHAKE](../scripts/lean-coverage/hashes.txt) separate scalar
   Keccak and its assembly wrapper, batched Keccak and scalar `shared-shake`.
   The assembly function, CPU feature probe and portable loop lowering are
-  assumptions. The shared lane round has a checked expression correspondence.
-  The lane rotation helper and permutation loop remain unmapped.
+  assumptions. The shared lane checker emits bindings for the rotation helper,
+  round and permutation loop.
 * [Archived beta.3](../scripts/lean-coverage/beta.txt) applies only to old trees
   with the root verifier and its source audit. Its historical evidence at
   `9a020e6` cannot certify live code.
 
 The reporter reads the most recent completed scheduled run on `main`. It
 checks the commit, run, job and attempt against GitHub. It ignores expired
-artifacts, failed jobs, PR runs and manual proof runs. Successful live jobs
-still count if the archived job fails. If no usable artifacts exist, the
-comment reports unavailable coverage. Changes to a group's inputs since that
+artifacts, failed jobs, PR runs and manual proof runs. A failed-job rerun
+retains earlier receipts only for jobs whose execution was retained.
+Each receipt is validated separately. Missing data makes automatic mappings
+unknown for the affected modules. With no usable receipts the comment still
+shows the Rust inventory and its changes. Changes to a group's inputs since that
 run mark its links pending. A missing witness or a changed file in a reviewed
 link needs a fresh checker binding or review. Unmapped names are listed by
 source file up to 40,000 bytes.
@@ -70,7 +78,8 @@ To reproduce a report from a full checkout, run the trusted
 and pass its `PROOF_SHA` and `PROOF_RECEIPTS` outputs to
 `bash scripts/lean-coverage.sh BASE HEAD`. The reporter tests run with
 `cargo test --locked --manifest-path scripts/lean-coverage/Cargo.toml`.
-Only scheduled and manually dispatched proof workflows run Lean.
+The CI selection job also exercises collection, receipt handling and
+publication against local fixtures when the reporter changes.
 
 ## Pushes to main
 
