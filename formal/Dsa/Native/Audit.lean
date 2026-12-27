@@ -72,6 +72,7 @@ private def audit (variants : List String) : CoreM Unit := do
     for v in variants.filter (·.startsWith "Slh") do
       required := Name.str (Name.str `Dsa.Native v) "construction" :: required
       required := Name.str (Name.str `Dsa.Native v) "verifier" :: required
+      required := Name.str (Name.str `Dsa.Native v) "live_verifier" :: required
       required := Name.str (Name.str `Dsa.Native v) "source" :: required
       required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
       required := Name.str (Name.str `Dsa.Native v) "buffers" :: required
@@ -130,7 +131,16 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.Schedule.recover_eq, `Dsa.Native.Slh.Schedule.positions_eq,
       `Dsa.Native.Slh.Schedule.signing_eq, `Dsa.Native.Slh.Schedule.leaf_eq,
       `Dsa.Native.Slh.Schedule.group_eq, `Dsa.Native.Slh.Schedule.cached_leaf,
-      `Dsa.Native.Slh.Schedule.grouped_roots]
+      `Dsa.Native.Slh.Schedule.grouped_roots,
+      `Dsa.Native.Slh.Live.pushed, `Dsa.Native.Slh.Live.compact_eq, `Dsa.Native.Slh.Live.compact_bound,
+      `Dsa.Native.Slh.Live.destinations, `Dsa.Native.Slh.Live.lane_index, `Dsa.Native.Slh.Live.active_next,
+      `Dsa.Native.Slh.Live.issued, `Dsa.Native.Slh.Live.drained, `Dsa.Native.Slh.Live.scanned,
+      `Dsa.Native.Slh.Live.ordered, `Dsa.Native.Slh.Live.packed_eq, `Dsa.Native.Slh.Live.windows_eq,
+      `Dsa.Native.Slh.Live.checksum_tail, `Dsa.Native.Slh.Live.recover_eq,
+      `Dsa.Native.Slh.Live.wire_prefix, `Dsa.Native.Slh.Live.group_bytes, `Dsa.Native.Slh.Live.flat_wire,
+      `Dsa.Native.Slh.Live.stride, `Dsa.Native.Slh.Live.climb_eq, `Dsa.Native.Slh.Live.group_eq,
+      `Dsa.Native.Slh.Live.groups_eq, `Dsa.Native.Slh.Live.layers_eq, `Dsa.Native.Slh.Live.roots_eq,
+      `Dsa.Native.Slh.Live.verify_eq, `Dsa.Native.Slh.Live.selected]
   let count ← LeanCrypto.audit [`Dsa.Native, `Dsa.Ml.Arithmetic, `LeanCrypto] required
   IO.println s!"{variants}: {required.length} required native theorems, {count} declarations audited"
 

@@ -39,11 +39,40 @@ the seed, full address and data in that order. It does not assume a valid
 signature or any property of the result beyond implementing those calls.
 The [source checker](../../../scripts/dsa_slh_wrapper.py) matches the
 Rust verifier and selected release MIR operations. This is a trusted
-translation of slices, loops, casts and calls. Batched scheduling is
-projected to individual chains and paths in wire order. The proof allows
-an arbitrary split between batched and scalar steps within each chain.
-It does not verify the SIMD refill scheduler, lane transport, SHAKE
-implementation or compiler.
+translation of slices, loops, casts and calls. The public predicate is
+independent of the choice of schedule.
+
+## Live verification schedules
+
+[SlhLiveWots](SlhLiveWots.lean) models the 16 nodes and steps, the active
+array and its count. Arrays are functions with bounds proved at their
+uses. The prefix below count contains exactly the unfinished indices
+already scanned, in order. Each full group snapshots that prefix. A lane
+reads its own node and uses the absolute chain index and current step in
+its address. Unique destinations let the model write all nodes and steps
+together, then compact the surviving indices in the original lane order.
+Every full iteration advances the live steps, so fifteen iterations suffice
+before the next refill. Digits at fifteen stay untouched. The remaining
+active prefix finishes with scalar walks. Each window absorbs all sixteen
+endpoints once in signature order, then the scalar tail handles the three
+checksum chains. Without SIMD the scalar path starts at chain zero.
+
+[SlhLiveVerify](SlhLiveVerify.lean) identifies every group of FORS rows
+with its slice of the original signature. The word at
+`lane * (height + 1) + level` is the selected value at level zero or
+the corresponding sibling thereafter. Each lane uses the low bit before
+shifting for its parent address. The grouped roots followed by the scalar
+remainder have the same order as the input paths.
+
+Each profile's `live_verifier` proves the resulting verdict for arbitrary
+input slices, with at least 32-bit indices. The selected two- or four-lane
+path assumes little-endian word round trips and lane-wise projection of
+the permutation. The scalar fallback needs neither assumption. Both use
+the same SHAKE permutation model. The compiler, feature selection,
+intrinsics and Rust slice semantics remain trusted. The daily
+[batch matcher](../../../scripts/dsa_slh_batch.py) rejects a changed
+destination, a double increment on refill and a missing FORS stride word
+independently of the source digests.
 
 ## Checked keys and signing
 

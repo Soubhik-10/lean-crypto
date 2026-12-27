@@ -31,7 +31,7 @@ and [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
 ## SHAKE SLH-DSA
 
 The scheduled DSA job checks each variant's `source`, `verifier`, `prepared`,
-`buffers`, `construction`, `batch` and `batched_signing` theorems alongside
+`buffers`, `construction`, `batch`, `batched_signing` and `live_verifier` theorems alongside
 `parameters` and `core`. Each row uses its own dispatch,
 key sizes, signature layout and digest split. All widths are bytes except
 the tree index.

@@ -14,8 +14,7 @@ def translate(src):
     """, f'#[cfg({vector})] #[inline(never)] pub(super) fn short_nodes',
         f'#[cfg({vector})] #[inline(always)] pub(super) fn short_hashes')
     tail = f'#[cfg(not({vector}))] let tail=0; #[cfg({vector})] let tail={{'
-    require(src["wots"], tail + "use core::array; use lean_keccak_lanes::WIDTH;",
-            tail + "use lean_keccak_lanes::WIDTH;")
+    require(src["wots"], tail + "use core::array; use lean_keccak_lanes::WIDTH;")
     require(src["algorithm"], f"#[cfg({vector})] mod fors;",
             f"#[cfg({vector})] let leaves={{", """
         #[cfg(test)] let enabled=fors::batched();
@@ -86,7 +85,7 @@ def translate(src):
             lanes.zeroize();
         }
     """)
-    checked("wots", ("Batch.tails", "Schedule.leaf_eq", "Schedule.recover_eq"), """
+    checked("wots", ("Batch.tails", "Schedule.leaf_eq", "Live.recover_eq"), """
         let tail=chains/WIDTH*WIDTH;
     """, """
         for start in (0..tail).step_by(WIDTH) {
@@ -121,6 +120,12 @@ def translate(src):
             ends.update(&value);
         }
     """, """
+        let chains=signature.as_chunks::<N>().0;
+        let lengths=digits(msg);
+        let hash=addr.domain(WOTS_HASH,key);
+        let mut ends=self.start(addr.domain(WOTS_PK,key));
+    """ + tail + """
+        use lean_keccak_lanes::WIDTH;
         const WINDOW:usize=16;
         let windows=chains.as_chunks::<WINDOW>().0;
         for (window,mut nodes) in windows.iter().copied().enumerate() {
@@ -152,7 +157,7 @@ def translate(src):
         }
         finish(ends)
     """)
-    checked("fors", ("Schedule.grouped_roots", "Schedule.group_eq", "Schedule.cached_leaf"), """
+    checked("fors", ("Live.group_eq", "Schedule.group_eq", "Schedule.cached_leaf"), """
         let paths=paths.as_chunks::<N>().0;
         let read=|lane:usize,level:usize| paths[lane*(height+1)+level];
         let mut nodes=array::from_fn(|lane| read(lane,0));
@@ -222,6 +227,8 @@ def check_batch(crate):
         ("hash", "packed.to_array();", "packed.to_array(); lanes.swap(0, 1);"),
         ("hash", "2 * words + 4", "2 * words + 3"),
         ("wots", "nodes[j] = value;", "nodes[0] = value;"),
+        ("wots", "active[count] = j;", "active[count] = j; count += 1;"),
+        ("fors", "lane * (height + 1) + level", "lane * height + level"),
         ("fors", "values.get(lane)", "values.get(lane ^ 1)"),
         ("fors", "selected.copy_from_slice(value);", "selected.copy_from_slice(self.seed);"),
     ):
