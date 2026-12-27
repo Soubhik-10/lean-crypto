@@ -7,7 +7,10 @@ use rand_chacha::{
     ChaCha20Rng,
     rand_core::{SeedableRng, TryCryptoRng, TryRng, UnwrapErr},
 };
-use signature::{RandomizedSigner, Verifier, hazmat::RandomizedPrehashSigner};
+use signature::{
+    RandomizedSigner, Verifier,
+    hazmat::{PrehashVerifier, RandomizedPrehashSigner},
+};
 
 // A test-only stream for checking rejection sampling. Never use it for real keys.
 struct Candidates<const N: usize> {
@@ -144,14 +147,26 @@ macro_rules! check_curve {
         ] {
             assert!(curve::SigningKey::from_slice(invalid).is_err());
         }
-        let prehash = [0xa5; 96];
+        let bytes = core::array::from_fn::<_, 96, _>(|i| i as u8);
         let reference = ReferenceKey::from_slice(&one).unwrap();
         let mut reference_rng = rng.clone();
-        let signed = sampled.sign_prehash_with_rng(&mut rng, &prehash).unwrap();
-        let expected: ReferenceSignature = reference
-            .sign_prehash_with_rng(&mut reference_rng, &prehash)
-            .unwrap();
-        assert_eq!(signed.to_bytes().as_slice(), expected.to_bytes().as_slice());
+        let digest = curve::DIGEST_BYTES;
+        for len in (digest - 1..=width + 1).chain([96]) {
+            let prehash = &bytes[..len];
+            let signed = sampled.sign_prehash_with_rng(&mut rng, prehash).unwrap();
+            let expected: ReferenceSignature = reference
+                .sign_prehash_with_rng(&mut reference_rng, prehash)
+                .unwrap();
+            assert_eq!(signed.to_bytes().as_slice(), expected.to_bytes().as_slice());
+            sampled
+                .verifying_key()
+                .verify_prehash(prehash, &signed)
+                .unwrap();
+        }
+        // A one-byte zero prehash has the same integer value as an empty slice.
+        let zero = sampled.sign_prehash_with_rng(&mut rng, &[0]).unwrap();
+        sampled.verifying_key().verify_prehash(&[0], &zero).unwrap();
+        assert!(sampled.verifying_key().verify_prehash(&[], &zero).is_err());
         let random = curve::key_gen(&mut rng).to_bytes();
         let cases = [
             one.to_vec(),

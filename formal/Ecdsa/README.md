@@ -17,6 +17,17 @@ with the Rust prefix and limb loop. P-521 shifts by seven exactly when
 at least 66 bytes were supplied. One conditional subtraction gives the
 residue modulo the curve order.
 
+[Conversion](Conversion.lean) proves that the reversed byte loops read
+and write the big-endian value, including leading zeroes. The proof uses
+the indexed limb buffer. Each byte update touches one in-bounds limb and
+adds disjoint bits. The equality and comparison loops give the scalar
+range predicate. Both overflowing subtraction flags together give the
+indexed borrow, and per-word selection returns the original input on
+underflow. Both the prehash and signing coordinate reductions use this
+result. The checker rejects a reversed index, wrong write shift, lost
+top limb, exchanged selector inputs or missing borrow even if the
+source pins are refreshed.
+
 [Nonce](Nonce.lean) proves the following for each curve.
 
 - The signing trait rejects empty prehashes and lengths of at least 2²⁹ bytes
@@ -51,7 +62,7 @@ the file hashes.
 
 The external equations model `rfc6979` 0.6.0, `hmac` 0.13.0 and
 `crypto-bigint` 0.7.12. Their Rust implementations, trait dispatch,
-fixed-width conversions and RNG fill semantics are trusted. The digest
+external integer conversions and RNG fill semantics are trusted. The digest
 calls use the same incremental SHA-2 contract as the
 [native proofs](../NativeSha2/README.md), with fewer than 2¹²⁸ input bits.
 The external `sha2` 0.11.3 backend is assumed to implement that contract.
@@ -103,6 +114,16 @@ use raw signatures. The DER case first imports a signature with
 `Signature::from_der`. The input is either a message or an exact-width
 digest. `Curve.prehash_eq` relates them when the digest is the message hash.
 
+The [trait results](Public.lean) extend the verdict to arbitrary prehash
+slices. `Trait.verdict` rejects empty input and otherwise uses the truncated,
+reduced scalar without a signing length limit. `Trait.fixed_eq` recovers
+the exact-width verifier. `Trait.sign_eq` and `Trait.guards` relate the
+indexed signing step and the RNG call count to the nonce trace.
+`Trait.accepted` proves that a successful finite trace produces a signature
+accepted on the identical prehash, with either SEC1 encoding and raw or
+DER signature transport. The interoperability test covers one byte,
+47–49 bytes on P-384, 63–67 on P-521 and 96 on each curve.
+
 `p384_roundtrip` and `p521_roundtrip` require two progress witnesses, an
 accepted key draw and a successful finite nonce trace. They derive the
 serialized signature and its acceptance with either SEC1 encoding and
@@ -119,8 +140,9 @@ hash contracts, caller randomness, decoded field operations, Rust lowering
 and compiler remain trusted. Controls bypass the pins to test rehashing a
 supplied digest, dropping a subtraction borrow and accepting failed signature
 or key imports. The signing proof derives the one-subtraction bound from
-the affine x coordinate. Lowering the limb loop to that conditional
-subtraction remains trusted.
+the affine x coordinate. The Rust lowering still assumes the semantics of
+unsigned overflow, casts, slices, iteration and the single-word equality
+and selection operations in `subtle`.
 
 ## P-384
 
