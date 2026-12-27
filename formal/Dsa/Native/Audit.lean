@@ -8,8 +8,17 @@ private def audit (variants : List String) : CoreM Unit := do
      Name.str (Name.str `Dsa.Native v) "core"]
   for v in variants.filter (·.startsWith "Ml") do
     required := Name.str (Name.str `Dsa.Native v) "embedded" :: required
+    required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
   if variants.any (·.startsWith "Ml") then
     required := required ++ [
+      `Dsa.Native.MlTransform.estimate, `Dsa.Native.MlTransform.signed_bounds,
+      `Dsa.Native.MlTransform.table_eq, `Dsa.Native.MlTransform.indices,
+      `Dsa.Native.MlTransform.ntt_layer, `Dsa.Native.MlTransform.intt_layer,
+      `Dsa.Native.MlTransform.inverse_length, `Dsa.Native.MlTransform.final_scale,
+      `Dsa.Native.MlTransform.ntt_eq, `Dsa.Native.MlTransform.intt_eq,
+      `Dsa.Native.MlTransform.add_pointwise, `Dsa.Native.MlTransform.row_product,
+      `Dsa.Native.MlTransform.from_seed, `Dsa.Native.MlTransform.generated_rows,
+      `Dsa.Native.MlTransform.scaled_range, `Dsa.Native.MlTransform.prepared,
       `Dsa.Native.MlLink.error_preserves_output,
       `Dsa.Native.MlLink.canonical_reduces, `Dsa.Native.MlLink.center_correct,
       `Dsa.Native.MlLink.add_correct, `Dsa.Native.MlLink.mul_correct, `Dsa.Native.MlLink.divide44, `Dsa.Native.MlLink.divide65,

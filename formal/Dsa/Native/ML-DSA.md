@@ -36,12 +36,27 @@ budgets against the extracted parameter sets.
 For both variants the dev MIR check covers key construction and import,
 including the 32/64/32 seed split, sampling calls, public row loop, NTT calls
 and the digest input. Lean checks the signed 32-bit rounding arithmetic.
-Given K canonical 256-coefficient rows after the row products, inverse NTT
-and addition of s2, `prepared_public` proves that the emitted key has the
-declared byte width and reimport reproduces the matrix, transformed public
-rows and digest. This equality holds for arbitrary deterministic matrix,
-NTT and XOF functions. Generation of those intermediate rows remains a
-separate assumption.
+[The transform proofs](MlTransform.lean) derive the K canonical rows
+needed by `prepared_public` from the matrix, transformed s1, row product,
+inverse transform and addition of s2. The two `prepared` theorems check
+the declared byte width, the concrete NTT of the scaled Power2Round
+coefficients, and exact reimport of the matrix, transformed rows and digest.
+
+The trusted source matcher checks the Rust butterflies, twiddle table,
+fused inverse scaling and pointwise loops. It emits both layer schedules.
+Lean relates each layer to FIPS 204 Algorithms 41 and 42 over residues
+modulo 8,380,417. It checks the bit-reversed powers of 1753, index bounds,
+64-bit reciprocal arithmetic, both narrow multipliers and the modular
+inverse of 256. The daily audit rejects changes to either twiddle index,
+either final scale or row accumulation independently of file pins.
+
+The key construction takes deterministic SHAKE and sampling functions.
+Matrix entries are canonical NTT-domain polynomials and eta samples are
+canonical coefficient-domain polynomials at the specified nonces. FIPS
+key generation requires those functions to implement the standard
+expansions. The proofs assume normal Rust slice, iterator, array and
+bit-reversal semantics. The identity relating transformed products to
+negacyclic convolution remains a separate premise for signing and verification.
 
 The matcher also checks message framing, the nonce range, stride and
 exhaustion path, and the verification prefix through hint, length and

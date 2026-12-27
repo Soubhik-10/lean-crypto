@@ -1,5 +1,6 @@
 module
 
+public import Dsa.Native.MlTransform
 public import Dsa.Native.MlEmbedded
 public import Dsa.Native.MlWire
 public import Dsa.Native.MlHints
@@ -24,5 +25,9 @@ theorem core :
     params.challengeBytes + 32 * (params.gammaBits + 1) * params.ell + params.omega + params.k = 2420 ∧
     MlLink.DivisionCorrect params :=
   ⟨by decide, by decide, by decide, MlLink.divide44 params (by decide)⟩
+
+theorem prepared (t : MlTransform.Target) (s : MlTransform.Samplers params)
+    (seed : LeanCrypto.Field 32) : MlTransform.Prepared 1312 t s seed :=
+  MlTransform.prepared Dsa.Ml.Wrapper.layout44.2 t s seed
 
 end Dsa.Native.MlDsa44
