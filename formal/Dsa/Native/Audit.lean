@@ -6,6 +6,10 @@ private def audit (variants : List String) : CoreM Unit := do
   let mut required := variants.flatMap fun v =>
     [Name.str (Name.str `Dsa.Native v) "parameters",
      Name.str (Name.str `Dsa.Native v) "core"]
+  required := required ++ [
+    `Dsa.Native.Traits.store_eq, `Dsa.Native.Traits.digest,
+    `Dsa.Native.Traits.ml44, `Dsa.Native.Traits.ml65,
+    `Dsa.Native.Traits.slh128s, `Dsa.Native.Traits.slh256s, `Dsa.Native.Traits.slh256f]
   required := `LeanCrypto.Shake.dispatch :: `LeanCrypto.Shake.short_update :: required
   for v in variants.filter (·.startsWith "Ml") do
     required := Name.str (Name.str `Dsa.Native v) "embedded" :: required
@@ -153,7 +157,7 @@ private def audit (variants : List String) : CoreM Unit := do
 
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
+  let modules := `Dsa.Native.TraitComposition :: `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
   let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlStreams :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }

@@ -152,6 +152,9 @@ def check_native(build, native, compile_module, lean, evidence, claims):
                 compile_module("Dsa/Native/" + module)
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
+        if family == "slh-dsa":
+            # The ML sampler and all three native SLH profiles are now available.
+            compile_module("Dsa/Native/TraitComposition")
         variants.extend(checked)
         if family == "ml-dsa":
             from dsa_ml_sampling import sampling
@@ -161,6 +164,14 @@ def check_native(build, native, compile_module, lean, evidence, claims):
             compile_module("Dsa/Native/MlMatrix")
             compile_module("Dsa/Native/MlStreams")
     lean("--run", "Dsa/Native/Audit.lean", *variants)
+
+    # Both SHAKE-256 profiles have 64-byte public keys. Reusing the wrong
+    # scheme must fail in Lean, independently of the Rust source pins.
+    proof = (FORMAL / "Dsa/Native/TraitComposition.lean").read_text(encoding="utf-8")
+    wrong = build / "WrongProfile.lean"
+    wrong.write_text(mutate(proof, "shake .SlhDsaShake256s", "shake .SlhDsaShake256f"), encoding="utf-8")
+    lean(wrong, reject="Scheme.SlhDsaShake256f verifyingKey")
+    evidence["rejected"].append("wrong native profile")
     record_bindings("Dsa", claims)
 
 
