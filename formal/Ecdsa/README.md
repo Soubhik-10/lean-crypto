@@ -92,8 +92,7 @@ The [curve module](P384.lean) checks six limbs, 48-byte scalars, both
 SHA-384 selections, 49/97-byte SEC1, 96-byte raw signatures, the 384-bit
 nonce container, generator membership and the two actual Montgomery low
 inverses. The digest needs at most one subtraction. The projective test
-has two possible x coordinates below the field prime. Its proof assumes
-cancellation of nonzero Z squared.
+has two possible x coordinates below the field prime.
 
 ### Indexed arithmetic
 
@@ -164,14 +163,40 @@ Montgomery proof. The checker recognizes both constructors and translates
 the reducer condition. Reversing it or changing a cross-word shift
 fails the Lean audit independently of the outer file hashes.
 
-[Window](Window.lean) proves the public double-scalar schedule, including
-the two pending indices, odd-digit selection, every table bound and the
-single doubling per bit. The invariant accounts for a selected window
-until its low bit is reached. The result is specialized to both reduced
-P-521 scalars. The table contract assumes correct point doubling and
-addition of the selected odd multiples. The checker matches the Rust
-loop and extracts its operand order. Controls change that order, the
-P-521 mask and the cross-limb shift.
+## Point tables and verification
+
+[PointCurves](PointCurves.lean) instantiates both curves independently.
+The [source checker](../../scripts/ecdsa_points.py) reads all seven pairs
+in order. It supplies two chains of tangent witnesses and four chord
+slopes computed from the generator alone. [CombTable](CombTable.lean)
+checks every equation, coordinate bound, chain length and endpoint in
+Lean. This gives the three columns and their four sums. Starting from
+infinity, the scanned table selects the corresponding multiple for
+each digit, including zero. [Point](Point.lean) assembles the rows.
+
+[Tables](Tables.lean) relates the indexed shifts, masks and cross-limb
+reads to bit slices. It derives the eight odd multiples for each public
+table by successive addition of twice the input. The two addition paths
+cover infinity, equality and opposite points. [Window](Window.lean)
+tracks the pending index for each scalar until its low bit, including
+partial windows. The resulting sum holds for arbitrary group inputs.
+
+[Verdict](Verdict.lean) cancels Z squared using an inverse, rejects
+infinity, and checks the carry and field bound before comparing r + n.
+For any validated key and in-range signature, the returned boolean is
+true exactly when the affine sum is finite with x mod n equal to r.
+The affine predicate quantifies over the scalar inverse. It makes no
+assumption about key generation or how the signature was produced.
+
+The group law, canonical affine coordinates, their correspondence with
+projective representatives and decoded field operations are inputs
+(`Tables.Group`, `Tables.Affine`, `Tables.Projective`). The model starts
+at the scalar returned by `digest_scalar` and requires scalar inversion
+to be correct on nonzero in-range values. Rust recognition and lowering
+of array operations, integer loops and conditional assignments are trusted.
+Swapping complete comb entries or skipping the second representative
+changes the generated Lean input and fails the proof even with refreshed
+file pins.
 
 ## Wire acceptance
 
@@ -215,7 +240,7 @@ check. Both controls run independently of the outer file hashes.
 | Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | External library correspondence, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
 | Wire | Both curves have byte-level acceptance and round-trip contracts for public keys and signatures. | The checker trusts Rust slice, integer and field operations, including Montgomery representation, exponentiation and the low-bit operation. The external ASN.1 and field assumptions are above. |
 | Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | Both curves use the indexed model with external primality and Rust operation assumptions described above. |
-| Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, field arithmetic and scalar inverses remain assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
+| Points | Concrete comb tables, public windows, projective rejection and affine verification for both curves. | Group, representation and arithmetic assumptions are detailed above. |
 
 [Jacobian](Jacobian.lean) checks the straight-line Rust coordinate operations
 for both curves. The checker translates each add, subtract, multiply and square
