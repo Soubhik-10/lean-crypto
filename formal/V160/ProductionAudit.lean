@@ -3,6 +3,7 @@ import all V160.Production
 import all V160.ProductionLanes
 import all V160.Reader
 import all V160.ProductionFors
+import all V160.ForsEncoding
 import all SharedShake.Optimized
 import all SharedShake.Contracts
 import all SharedShake.Rust
@@ -31,6 +32,8 @@ run_cmd do
     `V160.Production.shared_key, `V160.Production.shared_sign,
     `V160.Production.Fors.merge, `V160.Production.Fors.stack, `V160.Production.Fors.tree,
     `V160.Production.Fors.node_bytes, `V160.Production.Fors.hash_bytes, `V160.Production.Fors.opening,
+    `V160.Production.Fors.encode_eq, `V160.Production.Fors.encoded_length,
+    `V160.Production.Fors.grouped_eq, `V160.Production.Fors.shared_entries,
     `FastKeccak.call_contracts, `FastKeccak.native_exception, `FastKeccak.kernel_bytes,
     `FastKeccak.portable_node, `FastKeccak.lane_order, `FastKeccak.fallback_layout,
     `V160.Production.widths, `V160.Production.node_lane, `V160.Production.parent_lane,
