@@ -11,8 +11,8 @@ import time
 import tomllib
 
 from ecdsa_limbs import arithmetic_bindings
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
 from ecdsa_points import PAIR, require, table, table_bindings, witnesses
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 
 PINS = {
     "p521.rs": "15de31fe9e9ea248f36dec033b0ea4cf93de1eb51922be78187fe56dfd6e1d76",
@@ -38,12 +38,20 @@ def one(pattern, text):
     return result
 
 
-def nonce_bindings(api, point):
+def nonce_bindings(api, point, claims=None):
     """Recognize both retry loops and lower the arguments supplied to KGenerator."""
-    def require(method, expected, source=api):
+    def require(method, expected, source=api, *, lemma=None):
         _, body = one(r"(?m)^( *)(?:pub(?:\(crate\))? )?fn " + method + r"\b[^{]+\{(.*?)^\1\}", source)
         if body.split() != expected.split():
             raise ValueError("unexpected nonce operation: " + method)
+        if claims is not None and lemma:
+            # Resolve names shared by free functions and different macro impls.
+            file = "point" if method in ("affine_x", "to_affine", "affine_with") else "api"
+            prefix = api[:api.index(source)] if file == "api" else ""
+            position = len(re.findall(r"\bfn " + method + r"\b", prefix)) + 1
+            ident = method if position == 1 else f"{method}#{position}"
+            witness = lemma if "." in lemma else "Nonce." + lemma
+            claims.add((f"ecdsa/src/{file}.rs", ident, "Ecdsa." + witness))
 
     require("random_scalar", """
         loop {
@@ -54,11 +62,11 @@ def nonce_bindings(api, point):
             bytes.zeroize();
             if valid_scalar(&candidate.0, curve) { return candidate; }
         }
-    """)
+    """, lemma="Signing.high_mask")
     require("key_gen", """
         SigningKey::from_scalar(api::random_scalar(&CURVE, rng))
             .expect("nonzero scalar on a prime-order curve")
-    """)
+    """, lemma="Signing.generated")
     require("from_scalar", """
         let mut point = CURVE.mul_generator(scalar.0);
         let affine = point.to_affine(&CURVE);
@@ -66,23 +74,23 @@ def nonce_bindings(api, point):
         let (x, y) = affine.ok_or_else(Error::new)?;
         let point = CURVE.point_from_affine(x, y).ok_or_else(Error::new)?;
         Ok(Self { scalar, public: VerifyingKey { point, x, y }, })
-    """)
+    """, lemma="Signing.constructed")
     require("from_slice", """
         if bytes.len() != SECRET_KEY_BYTES { return Err(Error::new()); }
         let scalar = Secret(Uint::from_be_bytes(bytes));
         if !api::valid_scalar(&scalar.0, &CURVE) { return Err(Error::new()); }
         Self::from_scalar(scalar)
-    """, api.split("impl SigningKey {", 1)[1])
+    """, api.split("impl SigningKey {", 1)[1], lemma="Signing.import_iff")
     require("as_bytes", "&self.bytes[..self.len]",
             api.split("impl EncodedPoint {", 1)[1].split("impl AsRef", 1)[0])
-    require("affine_x", "self.affine_with(curve, |x, _, _| x)", point)
+    require("affine_x", "self.affine_with(curve, |x, _, _| x)", point, lemma="Signing.projection")
     require("to_affine", """
         self.affine_with(curve, |x, inverse, inverse_squared| {
             let f = &curve.field;
             let y = f.from_mont(f.mul(f.mul(self.y, inverse_squared), inverse));
             (x, y)
         })
-    """, point)
+    """, point, lemma="Signing.coordinates")
     require("affine_with", """
         let f = &curve.field;
         let inverse = f.invert(self.z);
@@ -90,7 +98,7 @@ def nonce_bindings(api, point):
         let x = f.from_mont(f.mul(self.x, inverse_squared));
         let result = finish(x, inverse, inverse_squared);
         if bool::from(self.z.ct_eq(&Uint::ZERO)) { None } else { Some(result) }
-    """, re.sub(r"//[^\n]*", "", point))
+    """, re.sub(r"//[^\n]*", "", point), lemma="Signing.coordinates")
     require("digest_scalar", """
         let digest = &digest[..digest.len().min(curve.bytes)];
         let mut value: Uint<N> = Uint::from_be_bytes(digest);
@@ -104,7 +112,7 @@ def nonce_bindings(api, point):
             }
         }
         reduce_once(value, curve.order.modulus)
-    """)
+    """, lemma="digest_scalar")
     require("sign_digest", """
         let order = &curve.order;
         let e = Secret(order.to_mont(digest_scalar(curve, digest)));
@@ -122,7 +130,7 @@ def nonce_bindings(api, point):
             let s = order.from_mont(order.mul(inverse.0, sum.0));
             if bool::from(!r.ct_eq(&Uint::ZERO) & !s.ct_eq(&Uint::ZERO)) { return Ok((r, s)); }
         }
-    """)
+    """, lemma="sign_step")
     require("verify_digest", """
         let order = &curve.order;
         let inverse = order.invert(order.to_mont(s));
@@ -130,12 +138,12 @@ def nonce_bindings(api, point):
         let u = order.from_mont(order.mul(e, inverse));
         let v = order.from_mont(order.mul(order.to_mont(r), inverse));
         curve .generator() .mul_add_public(u, point, v, curve) .has_signature_x(r, curve)
-    """)
+    """, lemma="Tables.verify_iff")
     require("to_bytes", """
         let mut bytes = [0; SECRET_KEY_BYTES];
         self.scalar.0.write_be_bytes(&mut bytes);
         bytes
-    """, api.split("impl SigningKey {", 1)[1])
+    """, api.split("impl SigningKey {", 1)[1], lemma="arguments")
     require("verify_prehash", """
         if digest.is_empty() { return Err(Error::new()); }
         let r = Uint::from_be_bytes(&signature.0[..SECRET_KEY_BYTES]);
@@ -143,9 +151,9 @@ def nonce_bindings(api, point):
         if api::verify_digest(&CURVE, &self.point, digest, r, s) {
             Ok(())
         } else { Err(Error::new()) }
-    """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1])
-    require("sign_prehash", "key.sign_prehash_with_rng(rng, digest)")
-    require("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))")
+    """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1], lemma="verify_trait")
+    require("sign_prehash", "key.sign_prehash_with_rng(rng, digest)", lemma="fixed_sign")
+    require("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))", lemma="message_sign")
     args = one(r"KGenerator::<\$hash, _>::new\((.*?),\s*\);", api)
     require("sign_prehash_with_rng", """
         if digest.is_empty() { return Err(Error::new()); }
@@ -165,7 +173,7 @@ def nonce_bindings(api, point):
         r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);
         s.write_be_bytes(&mut raw[SECRET_KEY_BYTES..]);
         Ok(Signature(raw))
-    """.replace("ARGS", args.strip()))
+    """.replace("ARGS", args.strip()), lemma="hedged")
     fields = {"private.as_ref()": "secret", "digest": "input", "entropy.as_ref()": "_entropy",
               "&order": "modulus", "&[]": "[]"}
     values = [fields[arg.strip()] for arg in args.split(",")]
@@ -174,10 +182,22 @@ def nonce_bindings(api, point):
             + ", ".join(values) + ")")
 
 
-def calls(source):
+def calls(source, claims=None):
     # Group the duplicate names by their receiver. Parse only the reviewed macro.
     macro = source.split("macro_rules! curve_api {", 1)[1]
     methods = re.findall(r"^( +)(?:pub )?fn (\w+)[^{]*\{(.*?)^\1\}", macro, re.S | re.M)
+
+    def matched(name, test, lemma, error):
+        candidates = [" ".join(b.split()) for _, n, b in methods if n == name]
+        matches = [(i, b) for i, b in enumerate(candidates, 1) if test(b)]
+        if len(matches) != 1:
+            raise ValueError(error + name)
+        (position, body), = matches
+        if claims is not None:
+            ident = name if position == 1 else f"{name}#{position}"
+            claims.add(("ecdsa/src/api.rs", ident, "Ecdsa." + lemma))
+        return body
+
     # Match the SEC1 wrappers, DER reader calls, right-aligned copies and scalar checks.
     for method, expected in {
         "from_sec1_bytes": """
@@ -221,8 +241,9 @@ def calls(source):
         """,
         "to_der": "api::DerSignature::new(&self.0[..SECRET_KEY_BYTES], &self.0[SECRET_KEY_BYTES..])",
     }.items():
-        if sum(n == method and b.split() == expected.split() for _, n, b in methods) != 1:
-            raise ValueError("unexpected wire wrapper: " + method)
+        lemma = {"from_sec1_bytes": "Wire.sec1_iff", "to_sec1_point": "Wire.sec1_roundtrip",
+                 "from_der": "Wire.der_iff", "from_slice": "raw_accept", "to_der": "Wire.signature_iff"}[method]
+        matched(method, lambda body: body == " ".join(expected.split()), lemma, "unexpected wire wrapper: ")
     routes = []
     for name, token in (("sign", "key.try_sign_with_rng(rng, message)"),
                         ("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))"),
@@ -232,7 +253,7 @@ def calls(source):
                         ("verify_prehash", "verify_prehash(&key, digest, &signature).is_ok()"),
                         ("verify_prehash", "api::verify_digest(&CURVE, &self.point, digest, r, s)"),
                         ("sign_prehash_with_rng", "api::sign_digest(&CURVE, &self.scalar, digest,")):
-        body, = [" ".join(b.split()) for _, n, b in methods if n == name and token in " ".join(b.split())]
+        body = matched(name, lambda body: token in body, "P384.source", "unexpected digest route: ")
         routes.append(body.count("::digest("))
         if "&key," in token:
             if not (body.index("Signature::from_slice(signature)") <
@@ -324,7 +345,7 @@ def wire_bindings(api, point):
     return "def negateOnMismatch : Bool := " + str(choice == "!=").lower()
 
 
-def point_formulas(point):
+def point_formulas(point, claims=None):
     """Translate the straight-line coordinates before exceptional selection."""
     result = ["variable {F : Type} [Lean.Grind.CommRing F]"]
     for method, inputs, output, stop in [
@@ -356,13 +377,16 @@ def point_formulas(point):
             args[name] = name
             result.append(f"  let {name} := {value}")
         result.append(f"  ({output})")
+        if claims is not None:
+            lemma = "double_affine" if method == "double" else "add_affine"
+            claims.add(("ecdsa/src/point.rs", method, "Ecdsa." + lemma))
     return result
 
 
-def translate(src):
+def translate(src, claims=None):
     api, arith, point = (src[name + ".rs"] for name in ("api", "arithmetic", "point"))
-    generator = nonce_bindings(api, point)
-    routes = calls(api)
+    generator = nonce_bindings(api, point, claims)
+    routes = calls(api, claims)
     carry = one(r"take\(2 \* N \+ (\d+)\)", arith)
     top = one(r"Choice::from\(\(product\[2 \* N\] \| \(borrow \^ (\d+)\)\)", arith)
     for operation in ("return self.reduce_mersenne(product)", "self.add(low, high)",
@@ -370,7 +394,7 @@ def translate(src):
                       "borrow = 1 - (difference >> 64)", "let factor = product[i].wrapping_mul(self.low_inverse)"):
         if operation not in " ".join(arith.split()):
             raise ValueError("unsupported operation: " + operation)
-    out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point), wire_bindings(api, point),
+    out = ["import Std", "namespace Ecdsa.Rust", *point_formulas(point, claims), wire_bindings(api, point),
            f"def routes : List Nat := {routes}",
            f"def carryWords : Nat := {carry}", f"def borrowXor : Nat := {top}"]
     out.append(generator)
@@ -388,11 +412,11 @@ def translate(src):
         "result = result.add_public(&tables[index][next.1], curve); } } } result"
     ):
         raise ValueError("unexpected public double-scalar schedule")
-    out.append(table_bindings(point, arith))
+    out.append(table_bindings(point, arith, claims))
     out.append(f"def publicOrder : Bool := {str((first, second) == ('a', 'b')).lower()}")
     mask = one(r"low\.0\[N - 1\] &= (0x[0-9a-f]+);", arith)
     right, left = one(r"\(product\[i \+ N - 1\] >> (\d+)\) \| \(product\[i \+ N\] << (\d+)\)", arith)
-    out.append(arithmetic_bindings(arith, carry, mask, right, left))
+    out.append(arithmetic_bindings(arith, carry, mask, right, left, claims))
     out += [f"def fieldMask : Nat := {mask}", f"def foldRight : Nat := {right}",
             f"def foldLeft : Nat := {left}"]
     for family in ("p384", "p521"):
@@ -538,7 +562,8 @@ def main():
             compile_module(FORMAL / "Ecdsa/Prehash.lean", FORMAL)
             diagnostic = "++ entropy"
         reject(FORMAL / "Ecdsa" / (module + ".lean"), diagnostic, logs / (name + ".log"), FORMAL, env)
-    rust.write_text(translate(sources), encoding="utf-8")
+    claims = set()
+    rust.write_text(translate(sources, claims), encoding="utf-8")
     compile_module(rust, logs)
     compile_module(jacobian, FORMAL)
     compile_module(sec1, FORMAL)
@@ -548,6 +573,7 @@ def main():
     result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "Ecdsa", logs, FORMAL, env)
+    record_bindings("Ecdsa", claims)
     report = {
         "scope": "ECDSA source contracts with trusted Rust lowering, ASN.1 and field operations",
         "point_assumptions": ["Ecdsa.Tables.Group", "Ecdsa.Tables.Affine", "Ecdsa.Tables.Projective",

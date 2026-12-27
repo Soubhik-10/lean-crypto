@@ -9,7 +9,7 @@ import subprocess
 import time
 import tomllib
 
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 from dsa_native_mir import blocks, body, check
 from prepare_batching import prepare_modules
 
@@ -104,15 +104,17 @@ def check_permutation(source):
         raise ValueError("unexpected scalar SHAKE permutation")
 
 
-def bindings(mir, consumers=""):
+def bindings(mir, consumers="", claims=None):
     """Recognize just the reviewed basic blocks. Lean checks both transfer sizes."""
-    def method(signature):
+    def method(signature, lemma=None):
         # Select a unique definition, even when a trait and an inherent method
         # would otherwise have the same printed MIR signature.
         suffix = re.escape(signature) + r"(?= \{)"
         site, = re.findall(r"^fn <impl at ([^>\n]+)>::" + suffix, mir, re.M)
         if not site.replace("\\", "/").startswith("crates/shake/src/lib.rs:"):
             raise ValueError(f"Unexpected SHAKE implementation site: {site}")
+        if claims is not None and lemma:
+            claims.add(("shake/src/lib.rs", signature.split("(", 1)[0], "SharedShake." + lemma))
         return body(mir, re.escape(f"fn <impl at {site}>::") + suffix)
 
     def rate(name):
@@ -129,14 +131,14 @@ def bindings(mir, consumers=""):
         check(init, "_0 = [" + ", ".join(f"const {v}_{ty}" for v in values) + "];")
         return ", ".join(values)
 
-    check(method("default() -> Shake<RATE>"), """
+    check(method("default() -> Shake<RATE>", "stream"), """
 _1 = [const 0_u64; 25];
 _0 = Shake::<RATE> { state: move _1, pos: const 0_usize };
 """)
     for ty in ("Shake", "ShakeReader"):
         check(method(f"clone(_1: &{ty}<RATE>) -> {ty}<RATE>"), "_0 = copy (*_1);")
 
-    final = blocks(method("finalize_xof(_1: Shake<RATE>) -> ShakeReader<RATE>"))
+    final = blocks(method("finalize_xof(_1: Shake<RATE>) -> ShakeReader<RATE>", "finalize_eq"))
     suffix, = re.findall(r"_2 = Shl\(const (\d+)_u64, move _3\);", final)
     marker, = re.findall(r"\[_9\], const (\d+)_u64\);", final)
     # Both data-dependent lane accesses and all exits must match, including
@@ -188,6 +190,10 @@ resume;
     for name, (instructions, expected) in loops.items():
         if digest(instructions) != expected:
             raise ValueError(f"Review {name} basic blocks and its Lean summary:\n{instructions}")
+        if claims is not None:
+            lemma = {"update": "absorbFast_eq", "read": "readFast_eq", "permute": "permutation"}[name]
+            path = "shake/src/scalar.rs" if name == "permute" else "shake/src/lib.rs"
+            claims.add((path, name, "SharedShake.Optimized." + lemma))
 
     def increments(name):
         return re.findall(r"\(\(\*_1\).1: usize\) = Add\(copy \(\(\*_1\).1: usize\), const (\d+)_usize\);",
@@ -235,7 +241,7 @@ end SharedShake.Rust
 """
 
 
-def consumer_bindings(matrix, ml, slh, v160):
+def consumer_bindings(matrix, ml, slh, v160, claims=None):
     """Read scalar calls, accepting only the reviewed 1.97.1 control flow."""
     def method(mir, signature, expected, *, site=None, order=None):
         owner = ""
@@ -251,6 +257,25 @@ def consumer_bindings(matrix, ml, slh, v160):
         shape = re.sub(r"_12 = \[copy _[23], copy _[23]\];", order, code) if order else code
         if digest(shape) != expected:
             raise ValueError(f"Review SHAKE consumer {signature}:\n{code}")
+        if claims is not None and site:
+            method_name = signature.split("(", 1)[0]
+            if namespace == "polynomial":
+                lemma = "ml_refills"
+            elif namespace == "algorithm::hash":
+                lemma = "slh_parent" if method_name == "parent" else "slh_node"
+                if method_name == "new":
+                    # Resolve Hashes::new relative to Address::new by its MIR site.
+                    line = int(head.replace("\\", "/").split(f"<impl at {path}:", 1)[1].split(":", 1)[0])
+                    before = (ROOT / path).read_text(encoding="utf-8").splitlines()[:line - 1]
+                    position = 1 + len(re.findall(r"\bfn new\b", "\n".join(before)))
+                    if position > 1:
+                        method_name += f"#{position}"
+            elif namespace == "v160::hash":
+                lemma = "v160_prefix" if method_name in ("new", "set_domain") else "v160_secrets"
+            else:
+                raise ValueError(f"Unknown consumer namespace: {namespace}")
+            file = os.path.normpath(path).replace("\\", "/").removeprefix("crates/")
+            claims.add((file, method_name, "SharedShake." + lemma))
         return code
 
     def mode(code):
@@ -339,21 +364,25 @@ def call_sources():
         "chains": "sphincs/src/wots/core.rs", "fors": "sphincs/src/fors.rs", "tree": "sphincs/src/tree.rs",
     }
     return {k: " ".join(re.sub(r"//[^\n]*", "", (ROOT / "crates" / path).read_text(encoding="utf-8")).split())
-            for k, path in files.items()}
+            for k, path in files.items()}, files
 
 
-def scalar_calls(src):
+def scalar_calls(src, claims=None):
     """Lower the reviewed scalar calls, including updates in generic Rust bodies."""
-    def require(file, fragment, count=1):
+    def require(file, fragment, count=1, *, lemma=None):
         if src[file].count(" ".join(fragment.split())) != count:
             raise ValueError(f"Unexpected SHAKE calls in {file}: {fragment.strip()}")
+        if claims is not None and lemma:
+            method, = re.findall(r"\bfn (\w+)", fragment)
+            claims.add((file, method, "SharedShake.Consumers." + lemma))
 
     def capture(file, pattern):
         result, = re.findall(pattern, src[file])
         return result
 
-    require("ml", """let mut state = Shake256::default();
-        for part in inputs { state.update(part); } state.finalize_xof().read(output);""")
+    require("ml", """fn xof(output: &mut [u8], inputs: &[&[u8]]) {
+        let mut state = Shake256::default();
+        for part in inputs { state.update(part); } state.finalize_xof().read(output);""", lemma="ml_seed")
     require("ml", """let mut expanded = Zeroizing::new([0u8; 128]);
         xof(&mut expanded[..], &[seed, &[K as u8, L as u8]]);
         let (rho, rest) = expanded.split_at(32); let (rho_prime, k) = rest.split_at(64);""")
@@ -373,9 +402,10 @@ def scalar_calls(src):
     mask_parts = ", ".join(args[x] for x in mask.split(", "))
     require("ml", "for nonce in (0..=usize::from(u16::MAX) + 1 - L).step_by(L) {")
     require("ml", "Poly::sample_mask(&mask_seed, (nonce + i) as u16, params.gamma1)")
-    require("poly", """let bits = gamma1.ilog2() + 1; let mask = (1u32 << bits) - 1;
+    require("poly", """fn sample_mask(seed: &[u8; 64], nonce: u16, gamma1: i32) -> Self {
+        let bits = gamma1.ilog2() + 1; let mask = (1u32 << bits) - 1;
         let mut packed = Zeroizing::new([0; 640]); let bytes = &mut packed[..32 * bits as usize];
-        seeded_xof(seed, nonce).read(bytes);""")
+        seeded_xof(seed, nonce).read(bytes);""", lemma="ml_mask")
     require("ml", "let mut digest = Shake256::default(); digest.update(&mu);", 2)
     require("ml", "let packed = &mut packed[..N * w1_bits / 8];", 2)
     require("ml", "for (i, row) in self.matrix.iter().enumerate() {")
@@ -390,11 +420,12 @@ def scalar_calls(src):
     require("ml", "((Q - 1) / (2 * GAMMA2) - 1).ilog2() as usize + 1")
     require("ml", "let mut c_ntt = Poly::challenge(challenge_bytes, params.tau);")
     require("ml", "let mut c_ntt = Zeroizing::new(Poly::challenge(trial_challenge, params.tau));")
-    require("poly", """let mut xof = Shake256::default(); xof.update(seed);
+    require("poly", """fn challenge(seed: &[u8], tau: usize) -> Self {
+        let mut xof = Shake256::default(); xof.update(seed);
         let mut reader = xof.finalize_xof(); let mut signs = [0; 8];
         reader.read(&mut signs); let mut signs = u64::from_le_bytes(signs);
         let mut poly = Self::ZERO; let mut byte = [0]; for i in (N - tau)..N {
-        reader.read(&mut byte); while usize::from(byte[0]) > i { reader.read(&mut byte); }""")
+        reader.read(&mut byte); while usize::from(byte[0]) > i { reader.read(&mut byte); }""", lemma="ml_challenge")
     profiles = []
     for variant in ("44", "65"):
         k, l, gamma = capture("params", rf"native_params!\(MlDsa{variant}, U\d+, U\d+, "
@@ -403,8 +434,10 @@ def scalar_calls(src):
                               r"gamma1: 1 << (\d+), omega: \d+, challenge_len: (\d+),")
         profiles.append(f"({k}, {l}, {power}, {int(gamma)}, {size})")
 
-    require("hash", """let mut hash = Shake256::default(); hash.update(first); hash.update(second);
-        hash.update(&[0, ctx.len() as u8]); hash.update(ctx); hash.update(msg); hash.finalize_xof_into(out);""")
+    require("hash", """fn message(first: &[u8], second: &[u8], msg: &[u8], ctx: &[u8], out: &mut [u8]) {
+        let mut hash = Shake256::default(); hash.update(first); hash.update(second);
+        hash.update(&[0, ctx.len() as u8]); hash.update(ctx); hash.update(msg); hash.finalize_xof_into(out);""",
+            lemma="slh_message")
     require("slh", "hash::message(prf, random, msg, ctx, r); let mut path = self.indices(r, pk, msg, ctx);")
     require("slh", """let size = md_bytes + tree_bytes + self.xmss_height.div_ceil(8);
         let mut digest = [0; 49]; hash::message(r, pk, msg, ctx, &mut digest[..size]);""")
@@ -445,8 +478,9 @@ def scalar_calls(src):
     require("address", """let mut hasher = Shake256::default(); hasher.update(&self.0[..PREFIX_BYTES]);
         hasher.update(seed.as_slice()); SecretReader(hasher.finalize_xof())""")
     require("address", "let mut bytes = [0; N]; self.0.read(&mut bytes); bytes")
-    require("chains", """address.set_domain(WOTS_PRF, key_pair); address.set_position(0, 0);
-        let secrets = address.secrets(seed); address.set_domain(WOTS_CHAIN, key_pair); secrets""")
+    require("chains", """fn chain_secrets(address: &mut HashContext, seed: &B256, key_pair: u32) -> SecretReader {
+        address.set_domain(WOTS_PRF, key_pair); address.set_position(0, 0);
+        let secrets = address.secrets(seed); address.set_domain(WOTS_CHAIN, key_pair); secrets""", lemma="wots_take")
     require("chains", "address.secrets(seed)", 1)
     require("chains", "let mut secrets = chain_secrets(address, seed, key_pair);", 2)
     require("chains", "while lane < WIDTH { values[lane] = Node::new(secrets.take()); lane += 1; }")
@@ -539,8 +573,10 @@ def main():
     ml = emit("ml-dsa", shared)
     slh = emit("slh-dsa", shared)
     v160 = emit("sphincs", [*shared, "v160"])
-    inputs = call_sources()
-    consumers = consumer_bindings(matrix, ml, slh, v160) + scalar_calls(inputs)
+    inputs, paths = call_sources()
+    claims, calls = set(), set()
+    consumers = consumer_bindings(matrix, ml, slh, v160, claims) + scalar_calls(inputs, calls)
+    claims.update((paths[file], name, theorem) for file, name, theorem in calls)
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")]))
     generated = logs / "SharedShake/Rust.lean"
     proof = FORMAL / "SharedShake/Contracts.lean"
@@ -610,7 +646,7 @@ def main():
     compile_module(generated, logs)
     reject(proof, "Rust.matrixSuffix row col = [col, row]", logs / "negativeMatrixOrder.log", FORMAL, env)
 
-    generated.write_text(bindings(source, consumers), encoding="utf-8")
+    generated.write_text(bindings(source, consumers, claims), encoding="utf-8")
     compile_module(generated, logs)
     compile_module(proof, FORMAL)
     compile_module(FORMAL / "SharedShake/Optimized.lean", FORMAL)
@@ -618,6 +654,7 @@ def main():
     audit_controls(audit.read_text(encoding="utf-8"), "SharedShake", logs, FORMAL, env)
     if before != snapshot():
         raise RuntimeError("SHAKE inputs changed during checking")
+    record_bindings("SharedShake", claims)
     evidence = {"lean": lean, "rustc": rustc, "sources": before, "mir": digest(source),
                 "bindings": digest(generated.read_text(encoding="utf-8")),
                 "consumers": {name: digest(mir) for name, mir in [

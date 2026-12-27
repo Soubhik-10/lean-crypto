@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 from prepare_batching import prepare_modules
 
 PINS = {
@@ -21,20 +21,26 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def require(source, fragment):
-    if " ".join(source.split()).count(" ".join(fragment.split())) != 1:
-        raise ValueError("unsupported Keccak operation: " + fragment.strip())
+def translate(src, claims=None):
+    def require(source, fragment, witness=None):
+        if " ".join(source.split()).count(" ".join(fragment.split())) != 1:
+            raise ValueError("unsupported Keccak operation: " + fragment.strip())
+        if witness and claims is not None:
+            file, theorem = witness
+            method, = re.findall(r"\bfn (\w+)", fragment)
+            claims.add(("keccak/src/" + file, method, "KeccakStream." + theorem))
 
-
-def translate(src):
     lib, asm, scalar = (src[p] for p in ("lib.rs", "asm.rs", "scalar.rs"))
-    require(lib, "pub fn keccak256(input: impl AsRef<[u8]>) -> [u8; 32] { hash_with(input.as_ref(), scalar::permute) }")
-    require(lib, 'pub fn keccak256_asm(input: impl AsRef<[u8]>) -> [u8; 32] { asm::hash(input.as_ref()) }')
+    require(lib, "pub fn keccak256(input: impl AsRef<[u8]>) -> [u8; 32] { hash_with(input.as_ref(), scalar::permute) }",
+            ("lib.rs", "scalar"))
+    require(lib, 'pub fn keccak256_asm(input: impl AsRef<[u8]>) -> [u8; 32] { asm::hash(input.as_ref()) }',
+            ("lib.rs", "asm_eq"))
     rate, = re.findall(r"const RATE: usize = (\d+);", lib)
     asm_rate, = re.findall(r"const RATE: usize = (\d+);", asm)
     suffix, = re.findall(r"last\[tail.len\(\) % 8\] = (\d+);", lib)
     asm_suffix, = re.findall(r"block\[remaining\] = (0x[0-9a-f]+);", asm)
     require(lib, """
+        fn hash_with(input: &[u8], permute: impl Fn(&mut [u64; 25])) -> [u8; 32] {
         let mut state = [0u64; 25];
         let mut blocks = input.chunks_exact(RATE);
         for block in &mut blocks {
@@ -59,8 +65,9 @@ def translate(src):
             *bytes = lane.to_le_bytes();
         }
         output
-    """.replace("SUFFIX", suffix))
+    """.replace("SUFFIX", suffix), ("lib.rs", "scalar"))
     require(re.sub(r"//[^\n]*", "", asm), """
+        pub(crate) fn hash(input: &[u8]) -> [u8; 32] {
         let mut state = [0u64; 25];
         let remaining = if input.len() >= RATE {
             sha3_asm::sha3_absorb(&mut state, input, RATE)
@@ -76,10 +83,11 @@ def translate(src):
             bytes.copy_from_slice(&lane.to_le_bytes());
         }
         output
-    """.replace("SUFFIX", asm_suffix))
+    """.replace("SUFFIX", asm_suffix), ("asm.rs", "asm_eq"))
     constants = re.findall(r"(0x[0-9a-f]{16}),", scalar)
     require(scalar, "for rc in ROUND_CONSTANTS {")
-    require(scalar, "let [ " + ", ".join(f"mut a{i}" for i in range(25)) + ", ] = *state;")
+    require(scalar, "pub(crate) fn permute(state: &mut [u64; 25]) { let [ " +
+            ", ".join(f"mut a{i}" for i in range(25)) + ", ] = *state;", ("scalar.rs", "permute_eq"))
     require(scalar, "*state = [ " + ", ".join(f"a{i}" for i in range(25)) + ", ];")
     require(scalar, "($d:ident; $($lane:ident),+) => { $($lane ^= $d;)+ };")
     require(scalar, "let next = $lane; $lane = previous.rotate_left($rotation); previous = next;")
@@ -152,8 +160,8 @@ def main():
     for p in inputs:
         check_proof(p, p.read_bytes())
 
-    def generate(src):
-        rust.write_text(translate(src), encoding="utf-8")
+    def generate(src, claims=None):
+        rust.write_text(translate(src, claims), encoding="utf-8")
         subprocess.run([*cmd, "-R", logs, "-o", rust.with_suffix(".olean"), rust],
                        cwd=FORMAL, env=env, check=True)
 
@@ -181,12 +189,14 @@ def main():
             raise ValueError("accepted " + name)
         generate(changed)
         reject(proof, diagnostic, log, FORMAL, env)
-    generate(sources)
+    claims = set()
+    generate(sources, claims)
     subprocess.run([*cmd, "-R", FORMAL, "-o", folder / "Contracts.olean", proof],
                    cwd=FORMAL, env=env, check=True)
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "KeccakStream", logs, FORMAL, env)
+    record_bindings("KeccakStream", claims)
     evidence = {
         "scope": "arbitrary input, scalar Rust and assembly wrapper under AssemblyContract",
         "rust": PINS, "reference": pin["revision"], "audit": result.strip(),

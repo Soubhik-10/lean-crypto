@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 from prepare_batching import prepare_modules
 
 KERNEL = "crates/sphincs/src/hash/avx512.rs"
@@ -35,6 +35,7 @@ def require(source, fragment, diagnostic):
     code = re.sub(r"//[^\n]*", "", source)
     if " ".join(code.split()).count(" ".join(fragment.split())) != 1:
         raise ValueError(diagnostic)
+    return re.findall(r"\bfn (\w+)", fragment)
 
 
 def check_access(source, rate, order, suffix, final, last):
@@ -43,7 +44,7 @@ def check_access(source, rate, order, suffix, final, last):
     if re.findall(r"_mm256_(loadu|storeu)_si256\s*\(", source) != ["loadu", "loadu", "storeu"]:
         raise ValueError("unexpected vector accesses")
     values = " ".join(f"u64::from_le_bytes(inputs[{i}].as_chunks::<8>().0[word])," for i in order)
-    require(source, """
+    kernel, = require(source, """
         #[target_feature(enable = "avx2,avx512f,avx512vl")]
         #[inline]
         pub(crate) unsafe fn hash<const N: usize>(inputs: [[u8; N]; 4]) -> [[u8; 32]; 4] {
@@ -92,9 +93,10 @@ def check_access(source, rate, order, suffix, final, last):
             }
         }
     """.replace("LAST", last), "unexpected vector store")
+    return kernel
 
 
-def translate(sources):
+def translate(sources, claims=None):
     """Lower the pinned scalar expressions in each component of the vector round."""
     source = sources[KERNEL]
     dispatch = sources[DISPATCH]
@@ -126,7 +128,7 @@ def translate(sources):
     for path in (dispatch, facade):
         require(path, 'cpufeatures::new!(avx512_available, "avx2", "avx512f", "avx512vl");',
                 "missing detector feature")
-    require(dispatch, """
+    guards = require(dispatch, """
         pub(super) const fn wide_batches(node_bytes: usize) -> bool {
             node_bytes == NODE && !cfg!(all(
                 target_feature = "avx2", target_feature = "avx512f", target_feature = "avx512vl"
@@ -145,7 +147,7 @@ def translate(sources):
                 f"output[start..start + {name}::WIDTH].copy_from_slice(&hashes); "
                 f"start += {name}::WIDTH; }} output")
 
-    require(fast, """
+    signing, = require(fast, """
         pub(crate) const WIDTH: usize = if dispatch::wide_batches(NODE_BYTES) { 4 } else { fallback::WIDTH };
         #[inline(always)]
         #[allow(unsafe_code)]
@@ -172,7 +174,7 @@ def translate(sources):
             Node::new(bytes)
         })
     """, "unexpected portable node truncation")
-    require(facade, """
+    probe, batch, portable = require(facade, """
         pub fn batch_uses_avx512() -> bool { avx512_available::get() }
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         #[inline(always)]
@@ -210,7 +212,7 @@ def translate(sources):
     final, = numbers(r"state\[(\d+)\] = _mm256_or_si256", 1)
     order = numbers(r"from_le_bytes\(inputs\[(\d+)\]", 4)
 
-    check_access(source, rate, order, suffix, final, last)
+    kernel = check_access(source, rate, order, suffix, final, last)
 
     # The independent crate uses the same scalar operands with wide::Word.
     # Check that both spellings give the same round before sharing its proof.
@@ -256,6 +258,20 @@ def translate(sources):
     row = [f"(b{a} ^^^ (~~~b{b} &&& b{c}))" for a, b, c in triples]
     row[0] += " ^^^ rc"
     lines.append("let out : Vector UInt64 25 := #v[" + ", ".join(row) + "]")
+    if claims is not None:
+        # Only the round has checked lane operands. The surrounding portable
+        # loop and the detector's implementation remain assumptions.
+        lane_round, = re.findall(r"fn (\w+)\([^{}]+\) \{\s+let c0 = state\[0\]", lanes)
+        claims.update((DISPATCH.removeprefix("crates/"), name, "FastKeccak.feature_guard")
+                      for name in guards)
+        claims.update([
+            (KERNEL.removeprefix("crates/"), kernel, "FastKeccak.kernel_bytes"),
+            (LANES.removeprefix("crates/"), lane_round, "FastKeccak.fused"),
+            ("sphincs/src/hash/fast_batch.rs", signing, "FastKeccak.call_contracts"),
+            ("keccak/src/lib.rs", probe, "FastKeccak.feature_guard"),
+            ("keccak/src/lib.rs", batch, "FastKeccak.call_contracts"),
+            ("keccak/src/lib.rs", portable, "FastKeccak.fallback_correct"),
+        ])
     return f"""module
 public import Batching.Keccak
 @[expose] public section
@@ -344,13 +360,15 @@ def main():
         rust.write_text(translate(changed), encoding="utf-8")
         compile_module(rust, logs)
         reject(proofs[0], diagnostic, logs / f"{name}.log", FORMAL, env)
-    rust.write_text(translate(sources), encoding="utf-8")
+    claims = set()
+    rust.write_text(translate(sources, claims), encoding="utf-8")
     compile_module(rust, logs)
     for proof in proofs:
         compile_module(proof, FORMAL)
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "FastKeccak", logs, FORMAL, env)
+    record_bindings("FastKeccak", claims)
     evidence = {
         "scope": "four-lane short-input accesses and dispatch under intrinsic and detector assumptions",
         "rust": PINS, "reference": pin["revision"], "audit": result.strip(),

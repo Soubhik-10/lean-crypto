@@ -11,7 +11,7 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 
 PROOFS = FORMAL / "NativeSha2"
 SRC = ROOT / "crates/ecdsa/src"
@@ -86,7 +86,8 @@ def check_flow(code, fields, slot, threshold, rhs, t0, t1, assignments):
             }
         }
     """ % fields
-    if one(r"impl State \{ (.*?) \} macro_rules! hash", code) != " ".join(state.split()):
+    actual = one(r"impl State \{ (.*?) \} macro_rules! hash", code)
+    if actual != " ".join(state.split()):
         raise ValueError("unexpected State control flow")
     writes = " ".join(f"v[{i}] = {value};" for i, value in assignments)
     compression = f"""
@@ -105,9 +106,10 @@ def check_flow(code, fields, slot, threshold, rhs, t0, t1, assignments):
             *word = word.wrapping_add(*value);
         }}
     """
-    body = one(r"fn compress\(state: &mut \[u64; 8\], block: &\[u8; 128\]\) \{ (.*?) \} const fn small0", code)
+    name, body = one(r"fn (compress)\(state: &mut \[u64; 8\], block: &\[u8; 128\]\) \{ (.*?) \} const fn small0", code)
     if body != " ".join(compression.split()):
         raise ValueError("unexpected compression control flow")
+    return [*re.findall(r"\bfn (\w+)", actual), name]
 
 
 def check_manifest(manifest):
@@ -119,13 +121,19 @@ def check_manifest(manifest):
         raise ValueError("review ECDSA library and native-sha2 feature selection")
 
 
-def translate(src):
+def translate(src, claims=None):
     code = " ".join(src["sha2"].split("#[cfg(test)]")[0].split())
+    methods = {}
     # Check the digest trait and message/prehash routes used at the proof boundary.
     for call in ("fn default() -> Self { Self(State::new($iv)) }",
                  "fn update(&mut self, data: &[u8]) { self.0.update(data); }",
                  "fn finalize_into(mut self, out: &mut Output<Self>) { self.0.finish(out); }"):
         one(re.escape(call), code)
+        method, = re.findall(r"\bfn (\w+)", call)
+        # The digest trait follows the State implementation in the file.
+        methods["update#2" if method == "update" else method] = {
+            "default": "start_eq", "update": "updates_valid", "finalize_into": "finish_eq",
+        }[method]
     api = " ".join(src["api"].split())
     for call in ("{ self.sign_prehash_with_rng(rng, &<$hash>::digest(message)) }",
                  "{ signature::hazmat::PrehashVerifier::verify_prehash( self, &<$hash>::digest(message), signature, ) }",
@@ -151,6 +159,7 @@ def translate(src):
     out.append(f"def k : List UInt64 := [{constants}]")
     for name in ("small0", "small1", "big0", "big1"):
         rhs = one(r"const fn " + name + r"\(x: u64\) -> u64 \{ ([^}]+) \}", code)
+        methods[name] = "schedule_eq" if name.startswith("small") else "step_eq"
         rhs = re.sub(r"x\.rotate_right\((\d+)\)", r"(rotr x \1)", rhs)
         out.append(f"def {name} (x : UInt64) := {expression(rhs)}")
     slot = one(r"let j = ([^;]+);", code)
@@ -168,7 +177,10 @@ def translate(src):
         out.append(f"def {field} : {ty} := {fields[field]}")
     t0, t1 = one(r"let t = Zeroizing::new\(\[ ([^,]+), ([^,]+), \]\);", code)
     assignments = re.findall(r"v\[(\d)\] = ([^;]+);", code)
-    check_flow(code, fields, slot, threshold, rhs, t0, t1, assignments)
+    checked = check_flow(code, fields, slot, threshold, rhs, t0, t1, assignments)
+    if claims is not None:
+        methods.update(zip(checked, ("start_eq", "update_valid", "finish_eq", "compress_eq"), strict=True))
+        claims.update(("ecdsa/src/sha2.rs", name, "NativeSha2." + lemma) for name, lemma in methods.items())
     rhs = re.sub(r"w\[([^]]+)\]", r"w (\1)", rhs)
     out.append(f"def scheduled (w : Nat → UInt64) (i : Nat) :=\n"
                f"  let j := slot i\n  if i ≥ {threshold} then {expression(rhs)} else w j")
@@ -259,10 +271,12 @@ def main():
         build(modified, logs / name, (module, error))
     if before != snapshot():
         raise RuntimeError("SHA-2 inputs changed during checking")
+    claims = set()
     evidence = {"scope": "ECDSA native-sha2, byte-aligned inputs with bit length below 2^128",
                 "lean": version, "python": sys.version, "inputs": before,
-                "translation": sha(translate(src)),
+                "translation": sha(translate(src, claims)),
                 "rejected": ["missing contract", "injected assumption", "refill branch", *(c[0] for c in controls)]}
+    record_bindings("NativeSha2", claims)
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")
 

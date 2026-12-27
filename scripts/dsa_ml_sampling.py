@@ -14,12 +14,20 @@ def method(src, name, expected):
         raise ValueError(f"unexpected ML-DSA sampler {name}")
 
 
-def scalar(poly):
-    method(poly, "seeded_xof", """
+def sampler(module, src, claims):
+    def checked(name, theorem, expected):
+        method(src, name, expected)
+        claims.append((f"ml-dsa/src/native/{module}.rs", name, "Dsa.Native.MlSampling." + theorem))
+    return checked
+
+
+def scalar(poly, claims):
+    checked = sampler("polynomial", poly, claims)
+    checked("seeded_xof", "nonce", """
         let mut xof=Shake256::default(); xof.update(seed);
         xof.update(&nonce.to_le_bytes()); xof.finalize_xof()
     """)
-    method(poly, "uniform", """
+    checked("uniform", "uniform", """
         let mut xof=Shake128::default(); xof.update(rho); xof.update(&[col,row]);
         let mut reader=xof.finalize_xof(); let mut poly=Self::ZERO; let mut j=0;
         let mut block=[0;168];
@@ -30,7 +38,7 @@ def scalar(poly):
             }
         }
     """)
-    method(poly, "sample_eta", """
+    checked("sample_eta", "eta_stream", """
         let mut reader=seeded_xof(seed,nonce); let mut poly=Self::ZERO; let mut j=0;
         let mut block=Zeroizing::new([0;136]); let limit=if eta==2 {15} else {9};
         loop { reader.read(&mut block[..]);
@@ -43,7 +51,7 @@ def scalar(poly):
             }}
         }
     """)
-    method(poly, "sample_mask", """
+    checked("sample_mask", "mask_stream", """
         let bits=gamma1.ilog2()+1; let mask=(1u32<<bits)-1;
         let mut packed=Zeroizing::new([0;640]); let bytes=&mut packed[..32*bits as usize];
         seeded_xof(seed,nonce).read(bytes); let mut bytes=bytes.iter();
@@ -57,7 +65,7 @@ def scalar(poly):
         }
         poly
     """)
-    method(poly, "challenge", """
+    checked("challenge", "challenge_bytes", """
         let mut xof=Shake256::default(); xof.update(seed); let mut reader=xof.finalize_xof();
         let mut signs=[0;8]; reader.read(&mut signs); let mut signs=u64::from_le_bytes(signs);
         let mut poly=Self::ZERO; let mut byte=[0];
@@ -71,10 +79,11 @@ def scalar(poly):
     """)
 
 
-def batches(batch):
+def batches(batch, claims):
     if "const RATE: usize = 168;" not in batch:
         raise ValueError("unexpected matrix rate")
-    method(batch, "expand", """
+    checked = sampler("matrix_batch", batch, claims)
+    checked("expand", "matrix", """
         for start in (0..K*L).step_by(WIDTH) {
             let width=WIDTH.min(K*L-start);
             let mut state=[Word::new([0;WIDTH]);25];
@@ -102,7 +111,7 @@ def batches(batch):
             }
         }
     """)
-    method(batch, "fill", """
+    checked("fill", "refills", """
         for &[lo,mid,hi] in block.as_chunks::<3>().0 {
             if *count==N {break;}
             let x=i32::from_le_bytes([lo,mid,hi&0x7f,0]);
@@ -115,9 +124,11 @@ def sampling(root):
     src = root / "crates/ml-dsa/src/native"
     poly = (src / "polynomial.rs").read_text(encoding="utf-8")
     batch = (src / "matrix_batch.rs").read_text(encoding="utf-8")
-    scalar(poly)
-    batches(batch)
-    method((src / "algorithm.rs").read_text(encoding="utf-8"), "matrix", """
+    claims = []
+    scalar(poly, claims)
+    batches(batch, claims)
+    checked = sampler("algorithm", (src / "algorithm.rs").read_text(encoding="utf-8"), claims)
+    checked("matrix", "address", """
         #[cfg(all(target_arch="x86_64",target_feature="sse2"))] {
             let mut matrix=[const{[const{Poly::ZERO};L]};K];
             super::matrix_batch::expand(rho,&mut matrix); matrix
@@ -135,7 +146,8 @@ def sampling(root):
     for before, after in [("col as u8, row as u8", "row as u8, col as u8"),
                           ("count, block);", "&mut counts[0], block);")]:
         try:
-            batches(batch.replace(before, after))
+            batches(batch.replace(before, after), [])
         except ValueError:
             continue
         raise ValueError(f"accepted matrix mutation: {after}")
+    return claims

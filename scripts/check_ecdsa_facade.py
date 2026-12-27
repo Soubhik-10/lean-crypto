@@ -8,7 +8,7 @@ import subprocess
 import time
 
 import check_ecdsa
-from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, reject
+from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 
 # Exact basic blocks, with @ standing for the receiver's curve module.
 # The standalone build prints the shorter unambiguous type and function names.
@@ -93,7 +93,7 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def methods(text, curves):
+def methods(text, curves, claims=None):
     rows = {curve: {} for curve in curves}
     closures = 0
     common = set()
@@ -125,6 +125,9 @@ def methods(text, curves):
                 if field in row or code != "bb0: { _0 = Scheme::EcdsaP" + value + "; return; }":
                     raise ValueError("unexpected scheme")
                 row[field] = value
+                if claims is not None:
+                    name = method if field == "signer" else method + "#2"
+                    claims.add(("crypto/src/ecdsa.rs", name, "Facade.schemes"))
                 continue
             if method not in ("verifying_key", "sign", "verify") or method in row:
                 raise ValueError("unexpected facade method")
@@ -133,6 +136,9 @@ def methods(text, curves):
                 row["compressed"] = flag
                 code = code.replace("const " + flag, "const COMPRESSED")
             row[method] = True
+            if claims is not None:
+                lemma = {"sign": "forwarded", "verify": "verdict", "verifying_key": "uncompressed"}[method]
+                claims.add(("crypto/src/ecdsa.rs", method, "Facade." + lemma))
         if code != " ".join(BLOCKS[method].split()):
             raise ValueError("unexpected " + method + " MIR")
     required = {"signer", "verifier", "compressed", "verifying_key", "sign", "verify"}
@@ -190,7 +196,8 @@ def main():
 
     curves = ["p384", "p521"]
     combined = build(curves)
-    rows = methods(combined, curves)
+    claims = set()
+    rows = methods(combined, curves, claims)
     for curve in curves:
         if methods(build([curve]), [curve]) != {curve: rows[curve]}:
             raise ValueError("single-feature dispatch changed")
@@ -225,6 +232,7 @@ def main():
         compile_module(path, FORMAL)
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True).strip()
     audit_controls(audit.read_text(encoding="utf-8"), "Facade", logs, FORMAL, env)
+    record_bindings("Facade", claims)
     inputs = [proof, signed, audit, *dependencies, Path(check_ecdsa.__file__).resolve(),
               ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/ecdsa_points.py", ROOT / "scripts/check_lean_library.py",
               *(ROOT / "crates/ecdsa/src" / name for name in sources),

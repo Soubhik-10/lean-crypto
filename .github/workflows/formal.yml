@@ -2,7 +2,7 @@ name: Lean proofs and Rust conformance
 
 on:
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '17 0 * * *'
   workflow_dispatch:
     inputs:
       verifier_only:
@@ -26,26 +26,31 @@ env:
 
 jobs:
   sphincs-source:
-    if: ${{ !inputs.verifier_only }}
+    if: github.event_name == 'schedule' || !inputs.verifier_only
     uses: ./.github/workflows/sphincs-source.yml
     with:
       v160: false
 
   sphincs-v160:
-    if: ${{ !inputs.verifier_only }}
+    if: github.event_name == 'schedule' || !inputs.verifier_only
     uses: ./.github/workflows/sphincs-source.yml
     with:
       v160: true
 
   library:
-    if: ${{ !inputs.verifier_only }}
+    if: github.event_name == 'schedule' || !inputs.verifier_only
     name: Shared Lean library and adapter models
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
+      - name: Record required Lean theorems
+        run: |
+          mkdir -p formal/.cache/coverage
+          echo "LEAN_COVERAGE_AUDIT=$GITHUB_WORKSPACE/formal/.cache/coverage/required.txt" >> "$GITHUB_ENV"
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        id: lean
         with:
           lake-package-directory: formal
           auto-config: false
@@ -54,42 +59,68 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: false
+      - name: Install the MIR toolchain
+        id: rust
+        run: rustup toolchain install 1.97.1 --profile minimal
+      # Run independent checks even after a failure. Failures still fail the job.
       - name: Check scalar SHAKE release MIR and stream contracts
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal
-          python3 scripts/check_shake.py
+        run: python3 scripts/check_shake.py
       - name: Check signing and hash cleanup on normal MIR paths
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: python3 scripts/check_cleanup.py
       - name: Check the shared library and typed adapters
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         run: python3 -I scripts/check_lean_library.py
       - name: Check native SHA-384 and SHA-512 against the Lean reference
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         run: python3 -I scripts/check_native_sha2.py
       - name: Check arbitrary-length Keccak and the assembly wrapper
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         run: python3 scripts/check_keccak_stream.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         with:
           name: lean-library-evidence
           include-hidden-files: true
           path: formal/.cache/library-evidence/
           if-no-files-found: error
       - name: Check the four-lane Keccak source contracts
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         run: python3 scripts/check_fast_keccak.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         with:
           name: fast-keccak-evidence
           include-hidden-files: true
           path: formal/.cache/library-evidence/fast-keccak-*/
           if-no-files-found: error
+      - name: Collect library coverage evidence
+        if: success()
+        run: bash scripts/lean-coverage/collect.sh library
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: success()
+        with:
+          name: coverage-library
+          overwrite: true
+          include-hidden-files: true
+          path: formal/.cache/coverage/*.json
+          if-no-files-found: error
+          retention-days: 30
 
   dsa-proofs:
-    if: ${{ !inputs.verifier_only }}
+    if: github.event_name == 'schedule' || !inputs.verifier_only
     name: Check DSA adapter proofs and Rust trait bindings
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
+      - name: Record required Lean theorems
+        run: |
+          mkdir -p formal/.cache/coverage
+          echo "LEAN_COVERAGE_AUDIT=$GITHUB_WORKSPACE/formal/.cache/coverage/required.txt" >> "$GITHUB_ENV"
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        id: lean
         with:
           lake-package-directory: formal
           auto-config: false
@@ -98,17 +129,22 @@ jobs:
           lint: false
           use-github-cache: false
           use-mathlib-cache: false
+      - name: Install the MIR toolchain
+        id: rust
+        run: rustup toolchain install 1.97.1 --profile minimal
       - name: Check ECDSA source contracts and transitive assumptions
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         run: python3 scripts/check_ecdsa.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.lean.outcome == 'success' }}
         with:
           name: ecdsa-evidence
           include-hidden-files: true
           path: formal/.cache/library-evidence/ecdsa-*/
           if-no-files-found: error
       - name: Check required DSA theorems and their transitive assumptions
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
-          rustup toolchain install 1.97.1 --profile minimal
           rustup target add --toolchain 1.97.1 thumbv7em-none-eabi riscv32i-unknown-none-elf
           mkdir -p formal/.cache/dsa-evidence
           set -o pipefail
@@ -126,16 +162,30 @@ jobs:
           retention-days: 30
 
       - name: Check ECDSA facade dispatch and RNG forwarding
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: python3 scripts/check_ecdsa_facade.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         with:
           name: ecdsa-facade-evidence
           include-hidden-files: true
           path: formal/.cache/library-evidence/facade-*/
           if-no-files-found: error
+      - name: Collect signature coverage evidence
+        if: success()
+        run: bash scripts/lean-coverage/collect.sh dsa
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: success()
+        with:
+          name: coverage-dsa
+          overwrite: true
+          include-hidden-files: true
+          path: formal/.cache/coverage/*.json
+          if-no-files-found: error
+          retention-days: 30
 
   proofs:
-    if: ${{ !inputs.verifier_only }}
+    if: github.event_name == 'schedule' || !inputs.verifier_only
     name: Historical beta.3 SPHINCS and implementation proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -165,7 +215,18 @@ jobs:
       - name: Check the toolchain pin and forbid proof escapes
         run: |
           reference=formal/.cache/leanVM/formal
-          python3 -I scripts/check_sphincs_spec.py formal/.cache/leanVM
+          # The frozen checker fetches four canonical files before comparing them.
+          log="$RUNNER_TEMP/scheme-download.log"
+          for delay in 0 5 15 45; do
+            sleep "$delay"
+            if python3 -I scripts/check_sphincs_spec.py formal/.cache/leanVM 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$delay" == 45 ]] || ! grep -Eq '^urllib\.error\.HTTPError: HTTP Error (408|429|500|502|503|504):' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Transient error fetching a pinned scheme file, retrying"
+          done
           python3 - <<'PY'
           import json
           from pathlib import Path

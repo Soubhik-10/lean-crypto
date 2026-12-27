@@ -3,12 +3,23 @@
 import re
 
 
-def arithmetic_bindings(source, carry, mask, right, left):
+def arithmetic_bindings(source, carry, mask, right, left, claims=None):
     def require(method, expected):
         body, = re.findall(r"^    (?:pub\(crate\) )?(?:const )?fn " + method
                            + r"\b[^{]+\{(.*?)^    \}", source, re.S | re.M)
         if re.sub(r"//[^\n]*", "", body).split() != expected.split():
             raise ValueError("unexpected arithmetic loop: " + method)
+        if claims is not None and method not in ("new", "p521_field"):
+            # The indexed results cover the matched word operations. The
+            # conversion and inversion claims are specific to P-384.
+            witness = {
+                "add_with_carry": "Indexed.add_words", "sub_with_borrow": "Indexed.sub_words",
+                "reduce_product": "Indexed.reduce_eq", "shift_constant": "Indexed.shift_eq",
+                "to_mont": "P384.convert", "from_mont": "P384.convert",
+                "pow_public": "Indexed.pow_eq", "invert": "P384.invert",
+                "reduce_mersenne": "P521.field_fold",
+            }.get(method, f"Indexed.{method}_eq")
+            claims.add(("ecdsa/src/arithmetic.rs", method, "Ecdsa." + witness))
 
     digit, = re.findall(r"two\[0\] = (\d+);", source)
     require("mul", """

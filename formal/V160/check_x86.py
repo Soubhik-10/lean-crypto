@@ -19,10 +19,14 @@ spec.loader.exec_module(search)
 scalar = search.scalar
 sha = scalar.sha
 FORMAL = HERE.parent
+sys.path.insert(0, str(FORMAL.parent / "scripts"))
+from check_lean_library import record_bindings
+
 X86 = ("sse2", "avx2", "sse2-asm", "avx2-asm")
 
 # Paths use Charon's local calls in program order (including both arms).
-# The digits are break depths, not counts. Depth one leaves both loops.
+# The digits are break depths. An optional third field names the audited
+# projection of this body. A call sequence alone earns no coverage.
 PATHS = {
     "verify": ("", "recover_root"),
     "verifier::recover_root": ("", "new take message_digest digest_index new set_tree recover_fors "
@@ -34,25 +38,28 @@ PATHS = {
     "signing::sign": ("", "sign_with_limit"),
     "signing::sign_with_limit": ("", "expand_key build_top randomizer sign_prepared"),
     "signing::sign_prepared": ("0", "new find_randomizer set_tree sign set_tree sign path build_xmss write_nodes"),
-    "signing::find_randomizer": ("0110", "new digests digest_index message_digest digest_index next_randomizer"),
+    "signing::find_randomizer": ("0110", "new digests digest_index message_digest digest_index next_randomizer",
+                                "find_randomizer"),
     "hash::search::impl::digests": ("0", "permute"),
     "hash::search::impl::encode_batch": ("", "hash"),
-    "fors::recover_trees": ("0000", "take recover_batch append_nodes leaf_position set_position take hash_node climb"),
-    "fors::recover_batch": ("0", "set_positions hash_nodes set_positions hash_parents"),
-    "fors::sign_batch": ("0000", "set_domain set_domain set_positions hash_nodes set_positions hash_parents"),
+    "fors::recover_trees": ("0000", "take recover_batch append_nodes leaf_position set_position take hash_node climb",
+                            "recover_fors"),
+    "fors::recover_batch": ("0", "set_positions hash_nodes set_positions hash_parents", "recover_fors"),
+    "fors::sign_batch": ("0000", "set_domain set_domain set_positions hash_nodes set_positions hash_parents",
+                         "sign_fors"),
     "fors::sign": ("00", "set_domain accumulator sign_batch append_nodes set_domain set_position secrets "
                    "build_tree write_nodes truncate"),
     "wots::sign": ("0", "set_domain find_encoding chain_secrets take walk_chain"),
-    "wots::find_encoding": ("0110", "encode_batch codeword encode codeword"),
+    "wots::find_encoding": ("0110", "encode_batch codeword encode codeword", "find_encoding"),
     "wots::recover_wots": ("", "set_domain take encode codeword set_domain accumulator set_domain recover_chains truncate"),
-    "wots::recover_chains": ("", "read_window recover_window append_nodes"),
-    "wots::read_window": ("0", "take"),
-    "wots::recover_window": ("000", "recover_group set_position hash_node"),
-    "wots::recover_group": ("00", "set_position hash_nodes"),
+    "wots::recover_chains": ("", "read_window recover_window append_nodes", "recover_wots"),
+    "wots::read_window": ("0", "take", "recover_wots"),
+    "wots::recover_window": ("000", "recover_group set_position hash_node", "recover_window"),
+    "wots::recover_group": ("00", "set_position hash_nodes", "recover_group"),
     "hash::impl::set_positions": ("0", "set_position"),
-    "hash::impl::hash_nodes": ("0", "node_input hash"),
-    "hash::impl::hash_parents": ("0", "parent_input hash"),
-    "hash::append_nodes": ("0", ""),
+    "hash::impl::hash_nodes": ("0", "node_input hash", "hash_nodes"),
+    "hash::impl::hash_parents": ("0", "parent_input hash", "hash_parents"),
+    "hash::append_nodes": ("0", "", "batch_order"),
     "hash::batch::hash": ("", "permute"),
     "hash::batch::permute": ("0", "round_once round_once round_once"),
     "tree::build_xmss": ("", "build_tree"),
@@ -105,6 +112,22 @@ def exits(block, names, path=()):
             yield path, [names[i] for i in slots[1:]]
 
 
+def binding(path, source, projection):
+    """Resolve the actual Charon body, including alternative cfg definitions."""
+    module, *_, method = path.split("::")
+    file = "wots/core.rs" if module == "wots" else module + ".rs"
+    text = " ".join((search.SRC / file).read_text(encoding="utf-8").split())
+    if not source or text.count(source) != 1:
+        raise ValueError("ambiguous x86 source: " + path)
+    # Some spans start at the body rather than the function declaration.
+    names = re.findall(r"\bfn (\w+)", text[:text.index(source) + len(source)])
+    if not names or names[-1] != method:
+        raise ValueError("unexpected x86 source: " + path)
+    ordinal = names.count(method)
+    name = method if ordinal == 1 else f"{method}#{ordinal}"
+    return ("sphincs/src/" + file, name, "V160.X86." + projection)
+
+
 def lower(llbc, variant):
     """Read control transfers and selected calls directly from structured LLBC."""
     target, = llbc["target_information"]
@@ -122,12 +145,13 @@ def lower(llbc, variant):
     paths = PATHS.copy()
     common = "set_domain accumulator chain_secrets take "
     if packed:
-        paths["hash::impl::chain_ends"] = ("00", "hash")
-        paths["wots::public_leaf"] = ("00", common + "chain_ends append_nodes truncate")
+        paths["hash::impl::chain_ends"] = ("00", "hash", "chain_ends")
+        paths["wots::public_leaf"] = ("00", common + "chain_ends append_nodes truncate", "public_leaf")
     else:
-        paths["wots::public_leaf"] = ("0000", common + "set_position hash_nodes append_nodes truncate")
+        paths["wots::public_leaf"] = ("0000", common + "set_position hash_nodes append_nodes truncate",
+                                      "public_leaf")
     receipts = {}
-    for path, (depths, calls) in paths.items():
+    for path, (depths, calls, *_) in paths.items():
         fn = entries[path]
         body = fn["body"]["Structured"]["body"]
         actual = []
@@ -184,6 +208,10 @@ def lower(llbc, variant):
         ("wots::recover_group", "addresses[lane].set_position(chains[lane] as u32, u32::from(steps[lane]))"),
         ("wots::recover_group", "core::array::from_fn(|lane| nodes[chains[lane]])"),
         ("wots::recover_group", "nodes[chains[lane]] = next[lane]"),
+        ("wots::read_window", "while lane < WOTS_CHAINS { nodes[lane] = Node::new(*reader.take()?); lane += 1; }"),
+        ("wots::recover_chains", "let nodes = read_window(reader)?; "
+         "let nodes = recover_window(address, &mut addresses, digits, nodes); "
+         "super::hash::append_nodes(ends, &nodes);"),
         ("wots::recover_window", "chains[count] = chain; steps[count] = step; count += 1;"),
         ("wots::recover_window", "if count == VERIFY_BATCH_WIDTH { recover_group(addresses, &mut nodes, chains, steps);"),
         ("wots::public_leaf", "values[lane] = Node::new(secrets.take())"),
@@ -206,6 +234,10 @@ def lower(llbc, variant):
                    "for (input, node) in inputs.iter_mut().zip(&nodes)",
                    "input[PREFIX_BYTES - 1] = step; input[PREFIX_BYTES..].copy_from_slice(node.as_slice())")):
             raise ValueError("packed chain order changed")
+    if os.getenv("LEAN_COVERAGE_AUDIT"):
+        for path, (_, _, *projection) in paths.items():
+            if projection:
+                receipts[path]["binding"] = binding(path, source(path), projection[0])
     plan = (int(width), packed, reverse, compare == "Ne", "--features" in variant["command"]
             and "asm-keccak" in variant["command"])
     return plan, receipts
@@ -286,6 +318,7 @@ def main(path, extraction):
     env = os.environ | {"LEAN_PATH": os.pathsep.join([str(root), str(path.parent), os.environ["LEAN_PATH"]])}
     modules = {name: (HERE / (name + ".lean")).read_bytes()
                for name in ("X86Lanes", "X86Paths", "X86Source", "X86SourceAudit")}
+    bindings = set()
     for name in ("X86Lanes", "X86Paths"):
         compile_proof(root, name, modules[name], env)
     for variant in variants:
@@ -332,9 +365,11 @@ def main(path, extraction):
             "rejected": ["missing configuration", "stale binding", "wrong result lane", "reversed lanes"],
         }
         (folder / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        bindings.update(row["binding"] for row in receipts.values() if "binding" in row)
         print(name, log.strip(), flush=True)
     if manifest != scalar.translation.load_extraction(extraction) or read_scalar(path) != parent:
         raise ValueError("source or proof input changed during check")
+    record_bindings("V160", bindings)
     print(root)
 
 
