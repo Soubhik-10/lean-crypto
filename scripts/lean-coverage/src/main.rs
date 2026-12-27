@@ -89,6 +89,63 @@ impl Group {
             _ => "library",
         }
     }
+
+    // Only modules where the checker identifies Rust bodies can earn credit.
+    // The broader dependency graph in affected() only invalidates evidence.
+    fn owns(self, path: &str) -> bool {
+        match self {
+            Self::Beta => false,
+            Self::V160 => matches!(
+                path,
+                "sphincs/src/signing.rs"
+                    | "sphincs/src/hash.rs"
+                    | "sphincs/src/fors.rs"
+                    | "sphincs/src/wots/core.rs"
+            ),
+            Self::Dsa => matches!(
+                path,
+                "ml-dsa/src/native/algorithm.rs"
+                    | "ml-dsa/src/native/polynomial.rs"
+                    | "ml-dsa/src/native/matrix_batch.rs"
+                    | "slh-dsa/src/algorithm/hash.rs"
+                    | "slh-dsa/src/algorithm/wots.rs"
+                    | "slh-dsa/src/algorithm/fors.rs"
+            ),
+            Self::Ecdsa => matches!(
+                path,
+                "ecdsa/src/api.rs" | "ecdsa/src/point.rs" | "ecdsa/src/arithmetic.rs"
+            ),
+            Self::Facade => path == "crypto/src/ecdsa.rs",
+            Self::NativeSha2 => path == "ecdsa/src/sha2.rs",
+            Self::KeccakStream => matches!(
+                path,
+                "keccak/src/lib.rs" | "keccak/src/asm.rs" | "keccak/src/scalar.rs"
+            ),
+            Self::FastKeccak => matches!(
+                path,
+                "keccak/src/lib.rs"
+                    | "keccak-lanes/src/lib.rs"
+                    | "sphincs/src/hash/dispatch.rs"
+                    | "sphincs/src/hash/avx512.rs"
+                    | "sphincs/src/hash/fast_batch.rs"
+            ),
+            Self::SharedShake => matches!(
+                path,
+                "shake/src/lib.rs"
+                    | "shake/src/scalar.rs"
+                    | "keccak-lanes/src/lib.rs"
+                    | "ml-dsa/src/native/algorithm.rs"
+                    | "ml-dsa/src/native/polynomial.rs"
+                    | "slh-dsa/src/algorithm/hash.rs"
+                    | "sphincs/src/hash.rs"
+                    | "sphincs/src/wots/core.rs"
+            ),
+            Self::Cleanup => matches!(
+                path.split_once("/src/"),
+                Some(("shake" | "ecdsa" | "ml-dsa" | "slh-dsa" | "sphincs", _))
+            ),
+        }
+    }
 }
 
 fn gate(group: Group, path: &str) -> bool {
@@ -195,8 +252,7 @@ impl<'a> Evidence<'a> {
                         .insert((*theorem).into());
                 }
                 [_, owner, path, name, theorem]
-                    if *owner == format!("{group:?}")
-                        && affected(group, &format!("crates/{path}")) =>
+                    if *owner == format!("{group:?}") && group.owns(path) =>
                 {
                     proof
                         .bindings
@@ -867,9 +923,13 @@ mod tests {
                     v160\tV160\tsphincs/src/wots/core.rs\trecover_group\tV160.X86.absent\n\
                     dsa\tV160\tsphincs/src/wots/core.rs\tread_window\tV160.X86.recover_window\n\
                     v160\tV160\tshake/src/lib.rs\tdrop\tV160.X86.recover_window\n\
+                    library\tSharedShake.Consumers.wots_take\n\
+                    library\tSharedShake\tsphincs/src/fors.rs\tsign_batch\tSharedShake.Consumers.wots_take\n\
                     library\tCleanup.shake\n\
                     library\tCleanup\tshake/src/lib.rs\tdrop\tCleanup.shake";
         let proof = Evidence::read(sha, rows);
+        assert!(affected(Group::SharedShake, "crates/sphincs/src/fors.rs"));
+        assert_eq!(proof.bindings.len(), 3);
         let mut cache = Cache::new();
         let head = compare(sha, &proof, &mut cache);
         assert_eq!(head.automatic.len(), 1);
