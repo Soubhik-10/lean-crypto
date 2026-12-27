@@ -10,6 +10,8 @@ private def audit (variants : List String) : CoreM Unit := do
   for v in variants.filter (·.startsWith "Ml") do
     required := Name.str (Name.str `Dsa.Native v) "embedded" :: required
     required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
+    required := Name.str (Name.str `Dsa.Native v) "native_verdict" :: required
+    required := Name.str (Name.str `Dsa.Native v) "public_roundtrip" :: required
   if variants.any (·.startsWith "Ml") then
     required := required ++ [
       `Dsa.Native.MlTransform.estimate, `Dsa.Native.MlTransform.signed_bounds,
@@ -20,6 +22,23 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlTransform.add_pointwise, `Dsa.Native.MlTransform.row_product,
       `Dsa.Native.MlTransform.from_seed, `Dsa.Native.MlTransform.generated_rows,
       `Dsa.Native.MlTransform.scaled_range, `Dsa.Native.MlTransform.prepared,
+      `Dsa.Native.MlComposition.roots, `Dsa.Native.MlComposition.undo_layer,
+      `Dsa.Native.MlComposition.inverse, `Dsa.Native.MlComposition.right_inverse,
+      `Dsa.Native.MlComposition.linear, `Dsa.Native.MlComposition.transformed_shift,
+      `Dsa.Native.MlComposition.product_terms, `Dsa.Native.MlComposition.convolution,
+      `Dsa.Native.MlComposition.transform, `Dsa.Native.MlComposition.linearity,
+      `Dsa.Native.MlComposition.same_key, `Dsa.Native.MlComposition.prepared_row_eq,
+      `Dsa.Native.MlComposition.row_dot, `Dsa.Native.MlComposition.expansion,
+      `Dsa.Native.MlComposition.public_term, `Dsa.Native.MlComposition.sparse_product,
+      `Dsa.Native.MlComposition.payload, `Dsa.Native.MlComposition.decoded,
+      `Dsa.Native.MlComposition.admissible_output, `Dsa.Native.MlComposition.hint_output,
+      `Dsa.Native.MlComposition.center_roundtrip, `Dsa.Native.MlComposition.center_small,
+      `Dsa.Native.MlComposition.primitive_calls,
+      `Dsa.Native.MlComposition.cached_matrix, `Dsa.Native.MlComposition.cached_row,
+      `Dsa.Native.MlComposition.commitment, `Dsa.Native.MlComposition.challenge_bytes,
+      `Dsa.Native.MlComposition.trial_eq, `Dsa.Native.MlComposition.signed,
+      `Dsa.Native.MlComposition.successful, `Dsa.Native.MlComposition.encoded_success,
+      `Dsa.Native.MlComposition.accepted, `Dsa.Native.MlComposition.public_roundtrip,
       `Dsa.Native.MlLink.error_preserves_output,
       `Dsa.Native.MlLink.canonical_reduces, `Dsa.Native.MlLink.center_correct,
       `Dsa.Native.MlLink.add_correct, `Dsa.Native.MlLink.mul_correct, `Dsa.Native.MlLink.divide44, `Dsa.Native.MlLink.divide65,
@@ -37,6 +56,7 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlSampling.eta_stream, `Dsa.Native.MlSampling.mask_stream,
       `Dsa.Native.MlSampling.challenge_stream, `Dsa.Native.MlSampling.challenge_bytes,
       `Dsa.Native.MlSampling.address, `Dsa.Native.MlSampling.matrix,
+      `Dsa.Native.MlSampling.sampler_bounds, `Dsa.Native.MlSampling.sampled_roundtrip,
       `Dsa.Native.MlSampling.sampling44, `Dsa.Native.MlSampling.sampling65,
       `Dsa.Native.MlMatrix.transfer_eq, `Dsa.Native.MlMatrix.pack_eq,
       `Dsa.Native.MlMatrix.refill_eq, `Dsa.Native.MlMatrix.matrix_eq, `Dsa.Native.MlMatrix.selected_eq,

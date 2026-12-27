@@ -62,14 +62,14 @@ This translation trusts the matcher, rustc and the usual semantics of slice,
 iterator, dereference and random-fill operations. The [grouped codec
 proofs](MlPacking.lean) connect the native word operations to fixed-width
 digits. `prepared_public` proves reimport consistency for canonical public
-rows. The family round trip still requires agreement with the abstract
-expansion and backend. [The signing loop](MlSigning.lean) derives
+rows. [The signing loop](MlSigning.lean) derives
 `SignContract` for an encoded-signature backend that selects the first
 admissible candidate. It covers both randomizer modes, canonical output
-and unchanged bytes on exhaustion. `VerifyContract` relates
-the abstract decoder to the signature specification and supplies the remaining
-verification result. Lean proves that the native guards implement the
-specification for exact-width signatures. See [the per-variant native scope](Native/ML-DSA.md).
+and unchanged bytes on exhaustion. For ML-DSA-44 and ML-DSA-65,
+[`public_roundtrip`](Native/MlRoundtrip.lean) derives verification after
+reimport from the checked transforms, key expansion and successful signing
+loop under SHAKE and sampler assumptions. The separate `native_verdict`
+covers arbitrary signature bytes. See [the per-variant native scope](Native/ML-DSA.md).
 
 | Methods | Modeled behavior |
 | --- | --- |
