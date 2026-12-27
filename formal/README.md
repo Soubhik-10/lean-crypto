@@ -1,33 +1,70 @@
 # Functional verification
 
-| Location | Scope |
+The [supported schemes](../README.md#supported-schemes) are available through
+the standalone crates and the [shared API](../crates/crypto/README.md).
+This index describes the [daily checks](../.github/workflows/formal.yml).
+See [#12](https://github.com/Soubhik-10/lean-crypto/issues/12) for the status of each scheme.
+
+A Lean audit checks required declarations and their transitive assumptions.
+The [coverage report](../.github/ci.md#rust-formal-verification-coverage)
+counts each Rust definition with at least one linked property once. A property
+can cover just one branch or target. Check the revision, job and evidence
+before attributing a result to a release. [#239](https://github.com/Soubhik-10/lean-crypto/issues/239)
+tracks the first scheduled publication of the new coverage artifacts.
+
+## leanSPHINCS 160-v1
+
+The crate root and `lean_sphincs::v160` expose one 160-v1 signer. The facade
+reports `Scheme::LeanSphincs160`. The [migration guide](../crates/sphincs/MIGRATION.md)
+reserves `Scheme::LeanSphincs` for historical beta.3 records.
+
+| 160-v1 check | Scope |
 | --- | --- |
-| [LeanCrypto](LeanCrypto/README.md) | Reusable bytes, codecs, hash/XOF, Merkle, adapter and assumption-audit contracts |
-| [Adapters](Adapters) | Conditional 160-v1 and ML-DSA adapter models and the SHA-384/512 reference |
-| [Dsa](Dsa/README.md) | ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f models, compiler-derived signing-trait delegation and [native contracts](Dsa/Native/README.md) |
-| [Ecdsa](Ecdsa/README.md) and [Facade](Facade/Contracts.lean) | P-384 and P-521 arithmetic and wrapper contracts, dispatch and RNG forwarding |
-| [NativeSha2](NativeSha2/README.md), [SharedShake](LeanCrypto/README.md#shake-streams) and [FastKeccak](FastKeccak/README.md) | Separate checks for SHA-384/512, SHAKE streams and four-lane Keccak |
-| [Cleanup](Cleanup.md) | Owned signing and hash buffers, drop order, borrowed inputs and uncovered copies |
-| [KeccakStream](KeccakStream/README.md) | Arbitrary-length Keccak-256 and the assembly wrapper under a complete-block contract |
-| [V160](V160/README.md) | Translated scalar key generation, signing and verification, plus models of parallel signing and x86 search |
-| [Runtime](Runtime/README.md) | Explicit standard-library interface models used by source proofs |
-| [Verifier](Verifier) | Separately pinned aggregate VM proof audit |
+| [Scalar AArch64](V160/README.md#what-the-kernel-checks) | Charon and Aeneas translate the Rust crate. The contracts relate key generation, cached and one-shot signing, both search errors and verification of arbitrary signature slices to the [pinned specification](V160/upstream.json) under the [runtime models](Runtime/README.md). |
+| [Facade](V160/Facade.lean) | Translated trait methods reuse the scalar definitions. The checks cover scheme tags, key and message bytes, errors and verdicts. |
+| [x86 search](V160/X86Search.lean) | The search model checks first-hit order, scalar tails and error priority assuming each lane computes the expected hash. |
+| [Production features](V160/README.md#production-feature-boundaries) | Models of lane selection, search and [parallel signing](V160/README.md#parallel-cached-signing) assume hash, reader and scheduler contracts. Connecting the reader and mutable tree operations to signing remains in [#235](https://github.com/Soubhik-10/lean-crypto/issues/235). |
+| [Four x86 fallback builds](V160/README.md#sse2-and-avx2-fallback-paths) | For SSE2 and AVX2, each with and without assembly, a trusted checker projects selected control flow and lane operations from Charon output. Lean relates these schedules to the scalar interface. Whole-crate x86 translation remains open in [#182](https://github.com/Soubhik-10/lean-crypto/issues/182). |
 
-## Standalone signing
+The [historical source job](../.github/workflows/sphincs-source.yml) uses the
+144-bit sources, fixtures and proofs at `f751beeff890e55645951216a1cd095275e35cc3`.
+Its scalar and four x86 results apply only to that snapshot.
 
-The crate root and `lean_sphincs::v160` expose the same 160-v1 implementation.
-The [source workflow](../.github/workflows/sphincs-source.yml) extracts scalar
-AArch64 Rust, checks the translation against [pinned inputs](V160/upstream.json)
-and checks the Lean contracts, required theorems and transitive assumptions.
-Negative controls change a translated parameter, remove a theorem and inject
-an assumption. See the [160-v1 guide](V160/README.md) for the exact scope
-of the separate x86 search and parallel signing checks.
+## ML-DSA, SLH-DSA and ECDSA
 
-The [nightly workflow](../.github/workflows/formal.yml) checks the historical
-144-bit implementation at `f751beeff890e55645951216a1cd095275e35cc3` with its
-own sources, fixtures and proof inputs. Its five configurations cover scalar,
-SSE2 and AVX2, including the two x86 assembly variants. Their evidence applies
-only to that snapshot. Full x86 source refinement for 160-v1 remains open.
+These checks use trusted recognizers for selected Rust operations and the
+compiler's mid-level intermediate representation (MIR). The [DSA trait proofs](Dsa/README.md)
+check dispatch and empty-context forwarding. The [ECDSA facade](Facade/Contracts.lean)
+also models the RNG borrow and error paths. The adapter round trips depend on
+the respective backend contracts.
+
+| Family | Checked properties | Remaining proof obligations |
+| --- | --- | --- |
+| [ML-DSA-44 and 65](Dsa/Native/ML-DSA.md) | Transform schedules, prepared keys, signing retries and exhaustion, and verification of arbitrary signature bytes under a valid prepared key | Derive the polynomial product, key rounding and successful signing equations used by the round trip [#232](https://github.com/Soubhik-10/lean-crypto/issues/232). |
+| [SLH-DSA-SHAKE-128s, 256s and 256f](Dsa/Native/SLH-DSA.md) | Checked key import, scalar signing, public verification, [cached and caller-buffer signing](Dsa/Native/README.md#shake-slh-dsa) | [#233](https://github.com/Soubhik-10/lean-crypto/issues/233) tracks composition with two- and four-lane schedules. The resulting hash and lane assumptions depend on [#234](https://github.com/Soubhik-10/lean-crypto/issues/234). |
+| [ECDSA P-384 and P-521](Ecdsa/README.md) | Indexed arithmetic, key construction, hedged signing, SEC1 and signature decoding, point tables and the double-scalar verdict | Connect signing and verification on encoded inputs using the same point and arithmetic assumptions [#231](https://github.com/Soubhik-10/lean-crypto/issues/231). |
+
+## Shared contracts and measurements
+
+* [LeanCrypto](LeanCrypto/README.md) provides byte, codec, Merkle and
+  [adapter](Adapters) models. [Native SHA-384/512](NativeSha2/README.md)
+  covers compression, streaming and ECDSA digest selection with `native-sha2`.
+* [SHAKE128/256](LeanCrypto/README.md#shake-streams) covers scalar streams
+  and selected consumer calls. Production dispatch and the shared lane
+  permutation remain in [#234](https://github.com/Soubhik-10/lean-crypto/issues/234).
+  [Keccak-256](KeccakStream/README.md) covers arbitrary-length scalar input
+  and an assembly wrapper under a block contract. [FastKeccak](FastKeccak/README.md)
+  covers four short inputs and dispatch under CPU and OS assumptions.
+* [Cleanup](Cleanup.md) tracks selected owned storage on normal returns,
+  including returned errors. [#236](https://github.com/Soubhik-10/lean-crypto/issues/236)
+  covers discarded signing output and [#237](https://github.com/Soubhik-10/lean-crypto/issues/237)
+  covers moves and exceptional exits.
+
+The [160-v1](../crates/keccak/benchmarks/linux.md#160-v1-operations), [DSA](../benchmarks/evm2/dsa/SIGNING_STACK.md)
+and [ECDSA](../crates/ecdsa/README.md#local-comparison) measurements apply to
+the recorded builds and hosts. Stack probes and timing runs can select
+different backends. [#238](https://github.com/Soubhik-10/lean-crypto/issues/238)
+tracks comparisons with matched builds.
 
 ## Aggregate verifier
 

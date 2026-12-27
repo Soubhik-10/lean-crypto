@@ -55,15 +55,16 @@ digests, use the curve's separate `sign_prehash` and `verify_prehash` APIs.
 
 ## Adapter verification
 
-[Issue #21](https://github.com/Soubhik-10/lean-crypto/issues/21) tracks the
-Lean contracts for ML-DSA-44/65 and SLH-DSA-SHAKE-128s/256s/256f. For each
-parameter set, the adapter must preserve the raw widths in the family guide,
-pass the exact pure-mode message and context, propagate signing errors and
-reject failed decodes. The SHAKE-128s interoperability case must pass all
-32 digest bytes unchanged with an empty context. SHAKE-256s and SHAKE-256f
-require distinct types even though their public keys have the same width.
-The [tests](tests/dsa.rs) exercise these boundaries. Formal verification
-of the Rust adapters and the backends remains open.
+The [160-v1 facade proofs](../../formal/V160/Facade.lean) connect the
+translated trait methods to the scalar signer and verifier. The
+[DSA checker](../../formal/Dsa/README.md) reads compiler MIR for all five
+ML-DSA and SLH-DSA parameter sets. It checks the scheme tags, key derivation
+and forwarding of the original message with an empty context. For the
+SHAKE-128s interoperability case this includes all 32 digest bytes.
+Successful signatures verify under the stated backend contracts.
+SHAKE-256s and SHAKE-256f use distinct types despite equal public-key widths.
+See the [interoperability tests](tests/dsa.rs), [ECDSA checks](#ecdsa-facade-checks)
+and [remaining proof obligations](../../formal/README.md).
 
 ## Signature operation benchmarks
 
@@ -143,7 +144,9 @@ scheme tags and SEC1 compression flag and interprets accepted call sequences
 as state-passing functions. The [proofs](../../formal/Facade/Contracts.lean)
 cover unchanged arguments, borrow failure without advancing the RNG,
 backend failure, successive calls and successful verification conditional
-on the standalone signing and verification contract.
+on the standalone signing and verification contract. The
+[signing proof](../../formal/Facade/Signing.lean) instantiates that
+contract for both curves under the stated arithmetic and nonce assumptions.
 
 The compiler, recognized MIR semantics, `RefCell`, formatting and the
 standalone backend are trusted. Only normal returns are modeled. No timing,
