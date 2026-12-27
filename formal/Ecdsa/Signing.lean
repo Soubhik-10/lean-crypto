@@ -259,14 +259,14 @@ theorem raw_codec (o : Ops v) (k : Key v) (msg : Bytes) (r s : Nat)
 asserts no returned signature. Entropy failure is a distinct handled error. -/
 def signBytes (o : Ops v) (k : Key v) (msg : Bytes) (entropy : Option (Field (width v))) (n : Nat) :=
   match (request v (xCoord o) o.invN k.val (Nonce.hash v msg) entropy n).2 with
-  | some (.signed r s) => parse (2*width v) (serialize v r s)
+  | .signed r s => parse (2*width v) (serialize v r s)
   | _ => none
 
 /-- Every success of the nonce loop returns the ordered pair at the raw width.
 Use the identical digest and entropy to compare the message and prehash paths. -/
 theorem serialized (o : Ops v) (k : Key v) (msg : Bytes) (entropy : Option (Field (width v)))
     (n r s : Nat) (input : Bytes) (same : input = Nonce.hash v msg)
-    (ok : (request v (xCoord o) o.invN k.val input entropy n).2 = some (.signed r s)) :
+    (ok : (request v (xCoord o) o.invN k.val input entropy n).2 = .signed r s) :
     ∃ out, signBytes o k msg entropy n = some out ∧ out.toList = serialize v r s := by
   subst input
   have len : (serialize v r s).length = 2 * width v := by
@@ -284,12 +284,10 @@ theorem accepted (o : Ops v) (k : Key v) (msg : Bytes) (entropy : Option (Field 
   unfold signBytes at ok
   cases entropy with
   | none =>
-    have ne : Nonce.hash v msg ≠ [] := by
-      have sz := hash_size v msg
-      intro e
-      rw [e] at sz
-      cases v <;> contradiction
-    rw [(guards _ _ _ _ _ none _ ne).2.1] at ok
+    have bound : 0 < (Nonce.hash v msg).length ∧ (Nonce.hash v msg).length < 2^29 := by
+      rw [hash_size]
+      cases v <;> decide
+    rw [((guards v _ _ _ _ none _).2 bound).2] at ok
     cases ok
   | some ent =>
     rw [message_sign _ _ _ _ _ ent n k.property] at ok
@@ -297,8 +295,7 @@ theorem accepted (o : Ops v) (k : Key v) (msg : Bytes) (entropy : Option (Field 
     dsimp only at ok
     split at ok
     · rename_i r s h
-      have eq := Option.some.inj h
-      obtain ⟨rv,sv,good⟩ := witness o k.val _ r s _ n eq
+      obtain ⟨rv,sv,good⟩ := witness o k.val _ r s _ n h
       rw [← parse_iff.mp ok]
       exact raw_codec o k msg r s rv sv good
     · contradiction

@@ -188,41 +188,43 @@ theorem arguments (v : Variant) (d : Nat) (input entropy : Bytes) (hd : valid (o
   simp [makeGenerator, Rust.generatorArgs, BigEndian.toNat_bigEndian _ _ padded, len, refresh, change_eq, seed,
     once _ _ (Nat.lt_trans (digest_scalar v input).2 (order_bound v)), (digest_scalar v input).1]
 
-/-- The first component counts calls to try_fill_bytes. An absent entropy
-    value models RNG failure. An absent outcome records the dependency's
-    checked bit-length overflow, distinct from a returned signature error. -/
+/-- The first component counts calls to try_fill_bytes. The length guard
+    precedes the draw. An absent entropy value models a failed draw. -/
 def request (v : Variant) (x : Nat → Option Nat) (inv : Nat → Nat) (d : Nat)
-    (input : Bytes) (rng : Option (Vector UInt8 (width v))) (n : Nat) : Nat × Option Outcome :=
-  if input.isEmpty then (0, some .error) else
-  match rng with
-  | none => (1, some .error)
+    (input : Bytes) (rng : Option (Vector UInt8 (width v))) (n : Nat) : Nat × Outcome :=
+  sign input.length rng.isSome <| match rng with
+  | none => []
   | some entropy =>
-    if 8 * input.length ≥ 2^32 then (1, none) else
     let g := makeGenerator v (BigEndian.encode (width v) d) input entropy.toList
       (BigEndian.encode (container v) (order v))
-    (1, some (attempts (trace v (attempt v x inv d (digestScalar v input)) g n)))
+    trace v (attempt v x inv d (digestScalar v input)) g n
 
 theorem guards (v : Variant) (x : Nat → Option Nat) (inv : Nat → Nat) (d : Nat)
-    (input : Bytes) (rng : Option (Vector UInt8 (width v))) (n : Nat) (h : input ≠ []) :
-    request v x inv d [] rng n = (0, some .error) ∧
-    request v x inv d input none n = (1, some .error) ∧
-    (∀ entropy, 2^29 ≤ input.length → request v x inv d input (some entropy) n = (1, none)) := by
-  simp [request, h]
-  intros
-  omega
+    (input : Bytes) (rng : Option (Vector UInt8 (width v))) (n : Nat) :
+    ((input.length = 0 ∨ 2^32 ≤ 8 * input.length) → request v x inv d input rng n = (0, .error)) ∧
+    (0 < input.length ∧ input.length < 2^29 →
+      (request v x inv d input rng n).1 = 1 ∧ request v x inv d input none n = (1, .error)) := by
+  constructor
+  · intro bad
+    unfold request sign
+    rw [ite_eq_left (show input.length = 0 ∨ 2^29 ≤ input.length by omega)]
+  · intro good
+    constructor
+    · unfold request sign
+      rw [ite_eq_right (show ¬ (input.length = 0 ∨ 2^29 ≤ input.length) by omega)]
+    · exact (sign_errors input.length (Nat.ne_of_gt good.1) good.2 []).2.1
 
 def expected (v : Variant) (x : Nat → Option Nat) (inv : Nat → Nat) (d e : Nat)
     (entropy : Bytes) (n : Nat) :=
   let material := BigEndian.encode (width v) d ++ BigEndian.encode (width v) e ++ entropy
-  (1, some (attempts (trace v (attempt v x inv d e) (seed v material) n)))
+  (1, attempts (trace v (attempt v x inv d e) (seed v material) n))
 
 theorem hedged (v : Variant) (x : Nat → Option Nat) (inv : Nat → Nat) (d : Nat)
     (input : Bytes) (entropy : Vector UInt8 (width v)) (n : Nat)
     (hd : valid (order v) d) (h : input ≠ []) (fits : input.length < 2^29) :
     request v x inv d input (some entropy) n =
       expected v x inv d (bits2int v input % order v) entropy.toList n := by
-  have bound : ¬ 8 * input.length ≥ 2^32 := by omega
-  simp [request, h, bound, (arguments v d input entropy.toList hd).2.2,
+  simp [request, sign, h, Nat.not_le.mpr fits, (arguments v d input entropy.toList hd).2.2,
     (digest_scalar v input).1, expected]
 
 theorem fixed_sign (v : Variant) (x : Nat → Option Nat) (inv : Nat → Nat) (d : Nat)

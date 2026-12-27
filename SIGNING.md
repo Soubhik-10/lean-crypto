@@ -12,8 +12,8 @@ public verification inputs need a separate review before use in signing.
   with masked selection even for digit zero. They clear selected points and
   the working scalar. Only verification uses `mul_add_public`. Hedged signing
   guards the private key copy, entropy and nonce bytes with `Zeroizing`.
-  An empty prehash fails before reading entropy. A partial RNG failure
-  returns an error without a signature.
+  Signing rejects empty prehashes and prehashes of 2²⁹ bytes or more before
+  reading entropy. A partial RNG failure returns an error without a signature.
 * **[ML-DSA](crates/ml-dsa/src/native/algorithm.rs)** borrows a seed during
   expansion. The signing key guards `K`, `s1`, `s2` and `t0`. The matrix,
   `t1`, encoded public key and its hash are public. Each attempt checks the

@@ -231,12 +231,12 @@ def attempts : List (Option (Nat × Nat)) → Outcome
 
 def sign (digestBytes : Nat) (entropy : Bool) (stream : List (Option (Nat × Nat))) :
     Nat × Outcome :=
-  if digestBytes = 0 then (0, .error)
+  if digestBytes = 0 ∨ 2^29 ≤ digestBytes then (0, .error)
   else (1, if entropy then attempts stream else .error)
 
-theorem sign_errors (w : Nat) (hw : w ≠ 0) (xs : List (Option (Nat × Nat))) :
+theorem sign_errors (w : Nat) (hw : w ≠ 0) (fits : w < 2^29) (xs : List (Option (Nat × Nat))) :
     sign 0 true xs = (0, .error) ∧ sign w false xs = (1, .error) ∧
-    sign w true (none :: xs) = (1, .error) := by simp [sign, hw, attempts]
+    sign w true (none :: xs) = (1, .error) := by simp [sign, hw, Nat.not_le.mpr fits, attempts]
 
 theorem retry (r s : Nat) (bad : r = 0 ∨ s = 0) (xs : List (Option (Nat × Nat))) :
     attempts (some (r,s) :: xs) = attempts xs := by

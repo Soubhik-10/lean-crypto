@@ -20,6 +20,8 @@ on drop. Digest debug output excludes the internal state.
 `sign` and `verify` accept message bytes and hash them once. The separate
 `sign_prehash` and `verify_prehash` functions accept an exact 48-byte SHA-384
 or 64-byte SHA-512 digest. Callers generate the digest when using those functions.
+The variable-length `RandomizedPrehashSigner` trait returns `signature::Error`
+before drawing entropy for empty digests or digests of 2²⁹ bytes or more.
 
 Keys use SEC1 encoding. Verification accepts compressed and uncompressed keys
 and validates the point. Signatures use fixed-width, big-endian `r || s`.
