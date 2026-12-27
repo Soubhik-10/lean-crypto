@@ -460,7 +460,17 @@ fn affected(group: Group, path: &str) -> bool {
         Group::V160 => {
             crate_input("sphincs")
                 || codecs
-                || permutation
+                || batching
+                || crate_input("keccak-lanes")
+                || matches!(
+                    path,
+                    "crates/keccak/src/lib.rs"
+                        | "crates/keccak/src/batch.rs"
+                        | "formal/FastKeccak/Contracts.lean"
+                        | "formal/FastKeccak/Access.lean"
+                        | "formal/FastKeccak/Dispatch.lean"
+                        | "scripts/check_fast_keccak.py"
+                )
                 || path.starts_with("crates/sphincs/tests/vectors/v160/")
                 || path.starts_with("formal/V160/")
                 || path.starts_with("formal/RustCrypto/")
@@ -889,11 +899,12 @@ mod tests {
         assert_eq!(lanes.groups[&FastKeccak], Status::Pending);
         assert_eq!(lanes.groups[&Dsa], Status::Pending);
         assert_eq!(lanes.groups[&SharedShake], Status::Pending);
+        assert_eq!(lanes.groups[&V160], Status::Pending);
         assert_eq!(
             check("scripts/keccak_lanes.py").groups[&SharedShake],
             Status::Review
         );
-        assert_eq!(lanes.all.pending, 3);
+        assert_eq!(lanes.all.pending, 4);
         let curve = check("crates/ecdsa/src/point.rs");
         assert_eq!(curve.groups[&Ecdsa], Status::Pending);
         assert_eq!(curve.groups[&SharedShake], Status::Covered);
