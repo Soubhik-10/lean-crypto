@@ -1,0 +1,322 @@
+diff --git a/crates/sphincs/src/fors.rs b/crates/sphincs/src/fors.rs
+index d8ba9f3..8454590 100644
+--- a/crates/sphincs/src/fors.rs
++++ b/crates/sphincs/src/fors.rs
+@@ -188,6 +188,88 @@ fn sign_batch(
+     stack[FORS_HEIGHT as usize]
+ }
+
++fn single(
++    address: &mut HashContext,
++    seed: &B256,
++    digest: &[u8; DIGEST_BYTES],
++    key_pair: u32,
++    tree_index: usize,
++    opening: &mut [u8],
++) -> Node {
++    let bit = tree_index * FORS_HEIGHT as usize;
++    let at = bit / 8;
++    let field = u32::from_be_bytes([0, digest[at], digest[at + 1], digest[at + 2]]);
++    let selected = (field >> (24 - FORS_HEIGHT - (bit % 8) as u32)) & ((1 << FORS_HEIGHT) - 1);
++    let mut path = [Node::ZERO; FORS_HEIGHT as usize];
++    address.set_domain(6, key_pair);
++    address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
++    let secrets = address.secrets(seed);
++    let (root, secret) = super::tree::build_tree(
++        address,
++        seed,
++        super::tree::TreeKind::Fors {
++            tree_index: tree_index as u32,
++            key_pair,
++            secrets,
++        },
++        FORS_HEIGHT,
++        selected,
++        &mut path,
++    );
++    opening[..NODE_BYTES].copy_from_slice(secret.as_slice());
++    super::signature::write_nodes(&mut opening[NODE_BYTES..], &path);
++    root
++}
++
++pub(super) fn pooled(
++    address: &mut HashContext,
++    seed: &B256,
++    digest: &[u8; DIGEST_BYTES],
++    key_pair: u32,
++    output: &mut [u8],
++    pool: &rayon_core::ThreadPool,
++) -> Node {
++    fn groups(
++        address: &mut HashContext,
++        seed: &B256,
++        digest: &[u8; DIGEST_BYTES],
++        key_pair: u32,
++        first: usize,
++        openings: &mut [[u8; FORS_OPENING_BYTES]],
++        roots: &mut [Node],
++    ) {
++        match roots.len() {
++            1 => roots[0] = single(address, seed, digest, key_pair, first, &mut openings[0]),
++            WIDTH => roots.copy_from_slice(&sign_batch(
++                address,
++                seed,
++                digest,
++                key_pair,
++                first,
++                openings.try_into().unwrap(),
++            )),
++            n => {
++                let mid = n.div_ceil(WIDTH) / 2 * WIDTH;
++                let (lo, hi) = openings.split_at_mut(mid);
++                let (left, right) = roots.split_at_mut(mid);
++                let mut other = address.clone();
++                rayon_core::join(
++                    || groups(address, seed, digest, key_pair, first, lo, left),
++                    || groups(&mut other, seed, digest, key_pair, first + mid, hi, right),
++                );
++            }
++        }
++    }
++    let mut roots = [Node::ZERO; FORS_TREES];
++    let (openings, rest) = output.as_chunks_mut::<FORS_OPENING_BYTES>();
++    assert!(rest.is_empty() && openings.len() == roots.len());
++    pool.install(|| groups(address, seed, digest, key_pair, 0, openings, &mut roots));
++    address.set_domain(FORS_PUBLIC_KEY, key_pair);
++    let mut accumulator = address.accumulator();
++    super::hash::append_nodes(&mut accumulator, &roots);
++    truncate(accumulator.finalize())
++}
++
+ pub(crate) fn sign(
+     address: &mut HashContext,
+     seed: &B256,
+@@ -209,30 +291,9 @@ pub(crate) fn sign(
+     }
+     // The last 160-v1 tree and all trees on scalar targets use the serial builder.
+     while tree_index < FORS_TREES {
+-        let bit = tree_index * FORS_HEIGHT as usize;
+-        let at = bit / 8;
+-        let field = u32::from_be_bytes([0, digest[at], digest[at + 1], digest[at + 2]]);
+-        let selected = (field >> (24 - FORS_HEIGHT - (bit % 8) as u32)) & ((1 << FORS_HEIGHT) - 1);
+-        let mut path = [Node::ZERO; FORS_HEIGHT as usize];
+-        address.set_domain(6, key_pair);
+-        address.set_position(0, (tree_index as u32) << FORS_HEIGHT);
+-        let secrets = address.secrets(seed);
+-        let (root, secret) = super::tree::build_tree(
+-            address,
+-            seed,
+-            super::tree::TreeKind::Fors {
+-                tree_index: tree_index as u32,
+-                key_pair,
+-                secrets,
+-            },
+-            FORS_HEIGHT,
+-            selected,
+-            &mut path,
+-        );
+         let opening =
+             &mut output[tree_index * FORS_OPENING_BYTES..(tree_index + 1) * FORS_OPENING_BYTES];
+-        opening[..NODE_BYTES].copy_from_slice(secret.as_slice());
+-        super::signature::write_nodes(&mut opening[NODE_BYTES..], &path);
++        let root = single(address, seed, digest, key_pair, tree_index, opening);
+         roots.update(root);
+         tree_index += 1;
+     }
+diff --git a/crates/sphincs/src/signing.rs b/crates/sphincs/src/signing.rs
+index 2284f44..f645632 100644
+--- a/crates/sphincs/src/signing.rs
++++ b/crates/sphincs/src/signing.rs
+@@ -253,8 +253,13 @@ pub(super) fn sign_prepared(
+     public_key: &PublicKey,
+     top: &TopTree,
+     initial: Node,
+-    #[cfg(feature = "v160-parallel")] pool: Option<&rayon_core::ThreadPool>,
++    schedule: Option<super::Schedule<'_>>,
+ ) -> Result<Signature, SignError> {
++    let super::Schedule {
++        pool,
++        groups,
++        exhausted,
++    } = schedule.unwrap_or_default();
+     let mut address = HashContext::new(public_key);
+     let (rho, digest, mut index) = find_randomizer(public_key, message, initial, counter_limit)
+         .ok_or(SignError::RandomizerExhausted)?;
+@@ -263,13 +268,11 @@ pub(super) fn sign_prepared(
+     let mut serialized = Signature::ZERO;
+     serialized[..NODE_BYTES].copy_from_slice(rho.as_slice());
+     address.set_tree(0, tree_index);
+-    let mut node = fors::sign(
+-        &mut address,
+-        seed,
+-        &digest,
+-        bottom_leaf,
+-        &mut serialized[NODE_BYTES..NODE_BYTES + FORS_BYTES],
+-    );
++    let output = &mut serialized[NODE_BYTES..NODE_BYTES + FORS_BYTES];
++    let mut node = match pool {
++        Some(p) if groups => fors::pooled(&mut address, seed, &digest, bottom_leaf, output, p),
++        _ => fors::sign(&mut address, seed, &digest, bottom_leaf, output),
++    };
+     let mut offset = NODE_BYTES + FORS_BYTES;
+     let mut layer = 0;
+     while layer < LAYER_HEIGHTS.len() {
+@@ -284,7 +287,11 @@ pub(super) fn sign_prepared(
+             leaf,
+             &node,
+             &mut output[..WOTS_BYTES],
+-            counter_limit,
++            if exhausted & (1 << layer) != 0 {
++                0
++            } else {
++                counter_limit
++            },
+         )
+         .ok_or(SignError::CounterExhausted { layer: layer as u8 })?;
+         let mut path = [Node::ZERO; MAX_TREE_HEIGHT];
+diff --git a/crates/sphincs/src/tree.rs b/crates/sphincs/src/tree.rs
+index d8b050e..8b58240 100644
+--- a/crates/sphincs/src/tree.rs
++++ b/crates/sphincs/src/tree.rs
+@@ -226,6 +226,51 @@ impl TopTree {
+             nodes[TOP_LEAVES + index] = wots::public_leaf(address, seed, index as u32);
+             index += 1;
+         }
++        Self::finish(address, seed, nodes)
++    }
++
++    pub(super) fn pooled(
++        address: &mut HashContext,
++        seed: &B256,
++        pool: &rayon_core::ThreadPool,
++    ) -> Self {
++        fn fill(
++            address: &mut HashContext,
++            seed: &B256,
++            start: usize,
++            nodes: &mut [Node],
++            jobs: usize,
++        ) {
++            if jobs == 1 {
++                for (i, node) in nodes.iter_mut().enumerate() {
++                    *node = wots::public_leaf(address, seed, (start + i) as u32);
++                }
++                return;
++            }
++            let mid = nodes.len() / 2;
++            let (left, right) = nodes.split_at_mut(mid);
++            let mut other = address.clone();
++            rayon_core::join(
++                || fill(address, seed, start, left, jobs / 2),
++                || fill(&mut other, seed, start + mid, right, jobs - jobs / 2),
++            );
++        }
++        address.set_tree((LAYER_HEIGHTS.len() - 1) as u32, 0);
++        let mut nodes = [Node::ZERO; 2 * TOP_LEAVES];
++        pool.install(|| {
++            fill(
++                address,
++                seed,
++                0,
++                &mut nodes[TOP_LEAVES..],
++                pool.current_num_threads(),
++            )
++        });
++        Self::finish(address, seed, nodes)
++    }
++
++    #[inline(always)]
++    fn finish(address: &mut HashContext, seed: &B256, mut nodes: [Node; 2 * TOP_LEAVES]) -> Self {
+         let mut width = TOP_LEAVES / 2;
+         let mut height = 0;
+         while height < KEPT_HEIGHT {
+diff --git a/crates/sphincs/src/v160/mod.rs b/crates/sphincs/src/v160/mod.rs
+index 256cda1..105a907 100644
+--- a/crates/sphincs/src/v160/mod.rs
++++ b/crates/sphincs/src/v160/mod.rs
+@@ -22,8 +22,44 @@ pub use alloy_primitives::B256;
+ pub use rayon_core::{ThreadPool, ThreadPoolBuilder};
+ pub use signing::{SignError, SigningKey, key_gen, sign};
+
+-#[cfg(feature = "v160-parallel")]
+-impl SigningKey<'_> {
++// Experiment only. Compile for x86_64 with v160-parallel.
++#[derive(Default)]
++struct Schedule<'a> {
++    pool: Option<&'a ThreadPool>,
++    groups: bool,
++    exhausted: u8,
++}
++
++pub const LAYOUT: [usize; 6] = [
++    size_of::<tree::TopTree>(),
++    size_of::<SigningKey<'static>>(),
++    size_of::<hash::HashContext>(),
++    size_of::<hash::SecretReader>(),
++    hash::VERIFY_BATCH_WIDTH,
++    params::FORS_TREES * size_of::<Node>(),
++];
++
++impl<'a> SigningKey<'a> {
++    pub fn from_pool(seed: &'a B256, pool: &ThreadPool) -> Self {
++        let (pk_seed, _) = signing::expand_key(seed);
++        let mut public_key = PublicKey::ZERO;
++        public_key[..params::NODE_BYTES].copy_from_slice(pk_seed.as_slice());
++        let top = tree::TopTree::pooled(&mut hash::HashContext::new(&public_key), seed, pool);
++        public_key[params::NODE_BYTES..].copy_from_slice(top.root().as_slice());
++        Self {
++            seed,
++            public_key,
++            top,
++        }
++    }
++
++    pub fn check_paths(&self, serial: &Self) {
++        assert_eq!(self.public_key, serial.public_key);
++        for leaf in 0..1 << params::KEPT_HEIGHT {
++            assert_eq!(self.top.path(leaf), serial.top.path(leaf));
++        }
++    }
++
+     /// Signs using a caller-supplied pool for the two lower XMSS trees.
+     ///
+     /// Construct the pool once outside signing. Count each request, including
+@@ -36,16 +72,36 @@ impl SigningKey<'_> {
+         &self,
+         message: &Message,
+         pool: &ThreadPool,
++    ) -> Result<Signature, SignError> {
++        self.experiment(message, Some(pool), false, 0)
++    }
++
++    // Bits 0..2 force the corresponding WOTS budget to zero.
++    // Bit 3 empties the randomizer search before any of those layers.
++    pub fn experiment(
++        &self,
++        message: &Message,
++        pool: Option<&ThreadPool>,
++        groups: bool,
++        exhausted: u8,
+     ) -> Result<Signature, SignError> {
+         let (pk_seed, sk_prf) = signing::expand_key(self.seed);
+         signing::sign_prepared(
+             self.seed,
+             message,
+-            signing::COUNTER_LIMIT,
++            if exhausted & 8 != 0 {
++                0
++            } else {
++                signing::COUNTER_LIMIT
++            },
+             &self.public_key,
+             &self.top,
+             signing::randomizer(&sk_prf, &pk_seed, message),
+-            Some(pool),
++            Some(Schedule {
++                pool,
++                groups,
++                exhausted,
++            }),
+         )
+     }
+ }
