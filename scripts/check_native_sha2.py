@@ -11,9 +11,11 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_ecdsa
 from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate, record_bindings, reject
 
 PROOFS = FORMAL / "NativeSha2"
+NONCE = [FORMAL / "Ecdsa" / f"{name}.lean" for name in ("Montgomery", "Common", "Prehash", "Nonce")]
 SRC = ROOT / "crates/ecdsa/src"
 MANIFEST = SRC.parent / "Cargo.toml"
 # Exact reviewed inputs for the small translator, including cfg selection and callers.
@@ -142,14 +144,20 @@ def translate(src, claims=None):
                  "let digest = &digest[..digest.len().min(curve.bytes)];",
                  "let shift = (digest.len() * 8).saturating_sub(curve.bits);"):
         one(re.escape(call), api)
+    block = one(r"impl OutputSizeUser for \$name \{ type OutputSize = \$size; \} "
+                r"impl BlockSizeUser for \$name \{ type BlockSize = U(\d+); \}", code)
     out = ["module", "public import Adapters.Sha2Compression", "@[expose] public section",
-           "namespace NativeSha2.Source", "open Adapters.Sha2"]
+           "namespace NativeSha2.Source", "open Adapters.Sha2", f"def blockBytes : Nat := {block}"]
     for curve in ("p384", "p521"):
         caller = src[curve]
         one(r"bytes: SECRET_KEY_BYTES,", caller)
         one(r"crate::api::curve_api!\(\d+, CurveHash,", caller)
         variant = one(r'#\[cfg\(feature = "native-sha2"\)\]\s+use crate::sha2::(Sha\d+) as CurveHash;', caller)
-        width, iv = one(r"hash!\( " + variant + r", U(\d+), \[ ([^]]+) \] \);", code)
+        fallback = one(r'#\[cfg\(not\(feature = "native-sha2"\)\)\]\s+use sha2::(Sha\d+) as CurveHash;', caller)
+        if fallback != variant:
+            raise ValueError("different native and default digest aliases")
+        width, iv = one(re.escape(f'#[cfg(feature = "{curve}")] hash!( {variant}, ') +
+                        r"U(\d+), \[ ([^]]+) \] \);", code)
         out.append(f"def {curve}IV : State := #v[{iv}]")
         for field, value in (("Out", width), ("Digest", one(r"DIGEST_BYTES: usize = (\d+);", caller)),
                              ("Bytes", one(r"SECRET_KEY_BYTES: usize = (\d+);", caller)),
@@ -204,7 +212,9 @@ def snapshot():
              FORMAL / "Adapters/Sha2.lean", FORMAL / "Adapters/Sha2Compression.lean",
              FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
              FORMAL / "LeanCrypto/Audit.lean", *sorted(PROOFS.glob("*.lean")),
-             *(SRC / (p + ".rs") for p in PINS)]
+             *(SRC / (p + ".rs") for p in PINS), ROOT / "Cargo.lock", *NONCE,
+             *(SRC / p for p in check_ecdsa.PINS), ROOT / "scripts/check_ecdsa.py",
+             ROOT / "scripts/ecdsa_limbs.py", ROOT / "scripts/ecdsa_points.py"]
     return {p.relative_to(ROOT).as_posix(): sha(p.read_text(encoding="utf-8")) for p in files}
 
 
@@ -215,12 +225,20 @@ def build(src, logs, negative=None):
     check_proof(generated, generated.read_bytes())
     env = os.environ.copy()
     env["LEAN_PATH"] = os.pathsep.join([str(logs), str(FORMAL / ".lake/build/lib/lean")])
-    for path in (generated, PROOFS / "Compression.lean", PROOFS / "Streaming.lean"):
+    rust = logs / "Ecdsa/Rust.lean"
+    modules = [generated, PROOFS / "Compression.lean", PROOFS / "Streaming.lean"]
+    if not negative:
+        # Rebuild the ECDSA gate's pinned source bindings in this evidence tree.
+        rust.parent.mkdir()
+        rust.write_text(check_ecdsa.translate(check_ecdsa.checked_sources()), encoding="utf-8")
+        check_proof(rust, rust.read_bytes())
+        modules.extend([rust, *NONCE, PROOFS / "Hmac.lean"])
+    for path in modules:
         if negative and path.stem == negative[0]:
             reject(path, negative[1], logs / "rejected.log", FORMAL, env)
             return
-        base = logs if path == generated else FORMAL
-        output = generated.parent / path.with_suffix(".olean").name
+        base = logs if path in (generated, rust) else FORMAL
+        output = logs / path.parent.name / path.with_suffix(".olean").name
         subprocess.run(["lean", "-DwarningAsError=true", "-R", str(base), "-o", str(output), str(path)],
                        cwd=FORMAL, env=env, check=True)
     if negative:
@@ -242,7 +260,7 @@ def main():
     pin = (FORMAL / "lean-toolchain").read_text().strip().split(":v")[1]
     if not version.startswith(f"Lean (version {pin},"):
         raise RuntimeError("Lean version differs from lean-toolchain")
-    subprocess.run(["lake", "build", "LeanCrypto.Audit", "Adapters.Sha2Compression"],
+    subprocess.run(["lake", "build", "LeanCrypto.Audit", "LeanCrypto.BigEndian", "Adapters.Sha2Compression"],
                    cwd=FORMAL, check=True)
     logs = FORMAL / ".cache/library-evidence/native-sha2" / str(time.time_ns())
     env = build(src, logs)
@@ -252,15 +270,20 @@ def main():
     audit_controls(audit.read_text(encoding="utf-8"), "NativeSha2", logs, FORMAL, env)
     # Bypass the source pins. First exercise the branch checker, then require
     # proof failures on successfully translated expressions.
-    changed = mutate(src["sha2"], "if self.used < 128", "if self.used <= 128")
-    try:
-        translate({**src, "sha2": changed})
-    except ValueError as error:
-        if str(error) != "unexpected State control flow":
-            raise
-    else:
-        raise RuntimeError("accepted changed partial-buffer branch")
+    branches = [
+        ("refill branch", "sha2", "if self.used < 128", "if self.used <= 128", "unexpected State control flow"),
+        ("alias", "p384", "crate::sha2::Sha384", "crate::sha2::Sha512", "different native and default digest aliases"),
+    ]
+    for name, source, old, new, expected in branches:
+        try:
+            translate({**src, source: mutate(src[source], old, new)})
+        except ValueError as error:
+            if str(error) != expected:
+                raise
+        else:
+            raise RuntimeError("accepted changed " + name)
     controls = [
+        ("block", "type BlockSize = U128", "type BlockSize = U64", "Streaming", "Source.blockBytes = 128"),
         ("constant", "0x428a2f98d728ae22", "0x428a2f98d728ae23", "Compression", "Source.k = constants"),
         ("round", "x.rotate_right(28)", "x.rotate_right(29)", "Compression", "Source.step v key word"),
         ("padding", "self.used >= 112", "self.used >= 111", "Streaming", "omega could not prove the goal"),
@@ -269,13 +292,25 @@ def main():
     for name, old, new, module, error in controls:
         modified = {**src, "sha2": mutate(src["sha2"], old, new)}
         build(modified, logs / name, (module, error))
+    # SimpleHmac and the DRBG live outside this crate. Mutate their native
+    # instantiation, leaving the independently checked nonce equations intact.
+    model = (PROOFS / "Hmac.lean").read_text(encoding="utf-8")
+    hmac = [
+        ("split", "hash v (inner :: parts)]\n", "hash v (inner :: parts.drop 1)]\n", "List.drop 1 parts"),
+        ("lastV", "a.length), b)", "a.length), b.take 2)", "List.take 2"),
+    ]
+    for name, old, new, expected in hmac:
+        path = logs / (name + ".lean")
+        path.write_text(mutate(model, old, new), encoding="utf-8")
+        reject(path, expected, path.with_suffix(".log"), FORMAL, env)
     if before != snapshot():
         raise RuntimeError("SHA-2 inputs changed during checking")
     claims = set()
     evidence = {"scope": "ECDSA native-sha2, byte-aligned inputs with bit length below 2^128",
                 "lean": version, "python": sys.version, "inputs": before,
                 "translation": sha(translate(src, claims)),
-                "rejected": ["missing contract", "injected assumption", "refill branch", *(c[0] for c in controls)]}
+                "rejected": ["missing contract", "injected assumption",
+                             *(c[0] for c in branches + controls + hmac)]}
     record_bindings("NativeSha2", claims)
     (logs / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(logs / "evidence.json")

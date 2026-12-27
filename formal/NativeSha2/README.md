@@ -35,13 +35,28 @@ the reference equations.
   exact-width prehash gives the same input with no truncation or right shift.
   This covers the public fixed-width functions. The general prehash traits
   can accept other lengths.
+- [Hmac](Hmac.lean) uses the [ECDSA gate](../../scripts/check_ecdsa.py)
+  to rebuild the Rust bindings for [the nonce model](../Ecdsa/Nonce.lean).
+  Both digest aliases, the 128-byte block and the 48/64-byte outputs are
+  checked. For any Rust message slice shorter than 2^64 bytes, the bit count
+  fits and the digest satisfies the signing guard. Prehash slices go directly
+  to scalar conversion. Only the scalar-width encoding reaches the DRBG.
+  Thus at most 263 bytes follow the inner pad (V, tag, secret, scalar and
+  entropy) and at most 64 follow the outer pad.
+- For a valid private scalar and the same entropy result, `request_eq`
+  and `message_eq` give identical RNG counts and outcomes on every finite
+  prefix. The proofs compare both K and V, the split updates and the output
+  bytes at each fill. P-521 retains the entire second V while copying just
+  two bytes from it. Rejected candidates advance the state. Entropy failure
+  and the empty and oversized prehash guards are included.
 
 [The audit](Audit.lean) requires the named contracts and checks transitive
 dependencies, allowing only `propext`, `Classical.choice` and `Quot.sound`.
 Controls reject an injected assumption and a missing contract. Bypassing
-the pins for mutation tests, the checker rejects a changed refill branch,
-and Lean rejects a changed constant, rotation, padding threshold and an
-extra output byte.
+the pins, the checker rejects a changed refill branch and a swapped hash
+alias. Lean rejects a changed block size, constant, rotation, padding
+threshold and output width. Two further controls mutate the native model
+of external library calls, dropping a split update or truncating V.
 
 ## Trust boundary
 
@@ -53,8 +68,10 @@ step. Applying the result to an executable assumes correct compilation and
 hardware execution. The Rust CI toolchain is 1.97.1. For separate runtime
 evidence, run `cargo test --locked --release -p lean-ecdsa --features native-sha2`.
 
-HMAC additionally needs correct key processing, inner and outer pads, and
-digest state transitions. Hedged RFC 6979 needs correct HMAC, order and
-secret encoding, entropy handling, candidate generation and rejection.
-Neither those operations nor curve arithmetic, timing, side channels,
-zeroization or cryptographic security are established here.
+The [ECDSA assumptions](../Ecdsa/README.md) still apply. In particular,
+the locked rfc6979, hmac and crypto-bigint implementations must realize
+the modeled equations. The default sha2 implementation must realize the
+reference digest. No random source, progress guarantee, curve arithmetic,
+timing, side channels, zeroization or cryptographic security is verified
+by this check. The entropy bytes and arithmetic callbacks are common
+inputs to the two executions.
