@@ -1,7 +1,5 @@
 module
-public import Dsa.Native.SlhBatch
-
-public import Dsa.Native.SlhConstruction
+public import Dsa.Native.SlhBatchSigning
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake128s
@@ -19,6 +17,9 @@ theorem core :
 
 theorem construction : Slh.Construction.Contract RustSlh.SlhDsaShake128s :=
   Slh.Construction.contract ⟨core.2.1, by decide, by decide, by decide⟩
+
+theorem batched_signing : Slh.Batch.Signing RustSlh.SlhDsaShake128s :=
+  Slh.Batch.signing construction batch
 
 theorem verifier : Slh.Verify.Source RustSlh.SlhDsaShake128s :=
   Slh.Verify.source ⟨core.2.1, by decide, by decide, by decide⟩

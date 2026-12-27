@@ -53,9 +53,11 @@ private def audit (variants : List String) : CoreM Unit := do
       required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
       required := Name.str (Name.str `Dsa.Native v) "buffers" :: required
       required := Name.str (Name.str `Dsa.Native v) "batch" :: required
+      required := Name.str (Name.str `Dsa.Native v) "batched_signing" :: required
     if variants.contains "SlhDsaShake256f" then
       required := `Dsa.Native.SlhDsaShake256f.all_tree_bits ::
-        `Dsa.Native.SlhDsaShake256f.verifier_tree :: required
+        `Dsa.Native.SlhDsaShake256f.verifier_tree ::
+        `Dsa.Native.SlhDsaShake256f.batched_tree :: required
     required := required ++ [
       `Dsa.Native.SlhWrapper.domains, `Dsa.Native.SlhWrapper.key_generation,
       `Dsa.Native.SlhWrapper.raw_keys, `Dsa.Native.SlhWrapper.checked_import, `Dsa.Native.SlhWrapper.framing,
@@ -97,6 +99,8 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.Slh.roundtrip,
       `Dsa.Native.Slh.Batch.layout, `Dsa.Native.Slh.Batch.lane_byte, `Dsa.Native.Slh.Batch.pack_eq,
       `Dsa.Native.Slh.Batch.short_hashes, `Dsa.Native.Slh.Batch.tails,
+      `Dsa.Native.Slh.Batch.ordered_ops, `Dsa.Native.Slh.Batch.stream_eq,
+      `Dsa.Native.Slh.Batch.tweak_eq, `Dsa.Native.Slh.Batch.hash_contract, `Dsa.Native.Slh.Batch.signing,
       `Dsa.Native.Slh.Schedule.advance_eq, `Dsa.Native.Slh.Schedule.drain_eq,
       `Dsa.Native.Slh.Schedule.refill_eq, `Dsa.Native.Slh.Schedule.window_eq,
       `Dsa.Native.Slh.Schedule.recover_eq, `Dsa.Native.Slh.Schedule.positions_eq,

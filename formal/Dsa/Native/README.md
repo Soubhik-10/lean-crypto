@@ -30,8 +30,9 @@ and [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
 
 ## SHAKE SLH-DSA
 
-The scheduled DSA job imports each variant's `source`, `verifier`, `prepared` and `buffers`
-theorems alongside `parameters` and `core`. Each row uses its own dispatch,
+The scheduled DSA job checks each variant's `source`, `verifier`, `prepared`,
+`buffers`, `construction`, `batch` and `batched_signing` theorems alongside
+`parameters` and `core`. Each row uses its own dispatch,
 key sizes, signature layout and digest split. All widths are bytes except
 the tree index.
 
@@ -47,13 +48,14 @@ It checks the expanded release MIR calls and promoted parameter tables,
 extracts the RNG context guard, widths and address domains and emits
 `RustSlhApi`. It matches the complete native signing and top-tree builder
 bodies and the slice sizes before emitting the row and byte operations.
-Eleven controls bypass the hashes. They check that the matcher rejects
-an inverted root check, premature signature and cache writes, an early
-RNG draw, swapped message and context, a shifted address field, reversed
-children in each tree builder and reading the current node instead of
-its sibling. The verifier controls shift the XMSS path start by one
-node and shorten the final comparison by one byte. Both must fail the
-whole-body check independently of source hashes.
+The controls bypass the hashes. They check that the matcher rejects
+incorrect root dispatch, an inverted root check, a shifted seed, a
+skipped selected leaf, a shifted authentication write, premature signature
+and cache writes, an early RNG draw, swapped message and context, a
+shifted address field, reversed children in each tree builder and reading
+the current node instead of its sibling. The verifier controls shift the
+XMSS path start by one node and shorten the final comparison by one byte.
+Both must fail the whole-body check independently of source hashes.
 
 * [SlhWrapper](../SlhWrapper.lean) relates those normal-return operations
   to the family model. It covers the three key-generation draws, byte
@@ -118,7 +120,9 @@ unwinding, the underlying SHAKE implementation or general Rust semantics.
 
 ### Batched WOTS+ and FORS
 
-The daily DSA audit requires a `batch` result for each SHAKE variant.
+The [combined signing proof](SLH-DSA.md#two--and-four-lane-signing)
+instantiates the checked-key and signing contracts with each profile's
+`batch` result.
 [SlhBatch](SlhBatch.lean) checks the serialized state of `short_hashes`
 against [SHAKE256](../../LeanCrypto/Shake.lean). The seed, address, value
 and optional right child occupy consecutive little-endian words. For
@@ -136,8 +140,8 @@ global index at each path level.
 
 The [source matcher](../../../scripts/dsa_slh_batch.py) checks the
 production loops and both two- and four-lane configurations. Controls
-change the output lane order, suffix position, refill destination and
-selected secret before matching, independently of the file pins.
+change the output lane order, suffix position, refill destination,
+selected secret and its lane before matching, independently of the file pins.
 The trusted lowering interprets slices and loops as ordered operations
 on lists and models temporary arrays by their live entries. The named
 `Batch.Contract` assumes that little-endian word loads and stores round

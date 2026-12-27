@@ -1,7 +1,5 @@
 module
-public import Dsa.Native.SlhBatch
-
-public import Dsa.Native.SlhConstruction
+public import Dsa.Native.SlhBatchSigning
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256f
@@ -19,6 +17,9 @@ theorem core :
 
 theorem construction : Slh.Construction.Contract RustSlh.SlhDsaShake256f :=
   Slh.Construction.contract ⟨core.2.1, by decide, by decide, by decide⟩
+
+theorem batched_signing : Slh.Batch.Signing RustSlh.SlhDsaShake256f :=
+  Slh.Batch.signing construction batch
 
 theorem verifier : Slh.Verify.Source RustSlh.SlhDsaShake256f :=
   Slh.Verify.source ⟨core.2.1, by decide, by decide, by decide⟩
@@ -56,5 +57,17 @@ theorem verifier_tree (h : Slh.Verify.Hashes RustSlh.SlhDsaShake256f) (bits : Na
   have full := all_tree_bits ⟨tree.toArray, by simp [size]⟩
   rw [Vector.toList_mk, List.toList_toArray] at full
   exact full
+
+theorem batched_tree {width : Nat} (π : LeanCrypto.Shake.State → LeanCrypto.Shake.State)
+    (m : Slh.Batch.Machine width) (calls : Slh.Batch.Calls 32 width) (bits : Nat)
+    (r pk msg ctx : LeanCrypto.Bytes) :
+    let p := RustSlh.SlhDsaShake256f
+    let h := Slh.Batch.hashes π m p calls
+    let digest := Slh.Batch.shake π (r ++ pk ++ [0,ctx.length.toUInt8] ++ ctx ++ msg) p.digestBytes
+    (Slh.Verify.paths h bits r pk msg ctx).tree =
+      LeanCrypto.BigEndian.decode (RustSlhApi.fields p digest.toList).2.1 := by
+  simpa only [Slh.Batch.hashes, Slh.Batch.stream_eq, List.flatten_cons, List.flatten_nil,
+    List.append_nil, List.append_assoc] using
+      verifier_tree (Slh.Batch.hashes π m RustSlh.SlhDsaShake256f calls) bits r pk msg ctx
 
 end Dsa.Native.SlhDsaShake256f
