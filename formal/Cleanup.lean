@@ -52,6 +52,18 @@ theorem return_empty {s t : State} (h : tick s .finish = some t) :
   simp [tick] at h
   grind
 
+/-- Relocating a guard preserves its position in the stack. The source must
+be live and the destination must not already carry an obligation. -/
+theorem move_owner {s t : State} {n m : Nat} (h : tick s (.relocate n m) = some t) :
+    n ∈ s.1 ∧ m ∉ s.1 ∧ t = (s.1.replace n m, none) := by
+  simp [tick] at h
+  grind
+
+theorem live_access {s t : State} {n : Nat} (h : tick s (.access n) = some t) :
+    n ∈ s.1 := by
+  simp [tick] at h
+  grind
+
 structure Edge where
   before : Stack
   events : List Event
@@ -114,5 +126,45 @@ state's obligation, even when all copied bytes coincide. -/
 theorem clone_drops_separately (n m : Nat) (h : n ≠ m) :
     [.own m, .wipe m, .pop m].foldlM tick ([n], none) = some ([n], none) := by
   simp [List.foldlM, tick, Ne.symm h]
+
+/-- At a potentially unwinding call, the destination is still uninitialized.
+The cleanup path ends at resume, or immediately propagates the exception. -/
+structure Unwind where
+  live : Stack
+  drops : Stack
+  pending : Option Nat
+  draw : Option Nat
+
+def checkUnwind (e : Unwind) : Bool :=
+  e.live == e.drops &&
+  e.pending.toList.all (fun n => !e.live.contains n) &&
+  e.draw.toList.all (fun n => e.live.contains n)
+
+def cleanupEvents (drops : Stack) : List Event :=
+  drops.flatMap (fun n => [.wipe n, .pop n]) ++ [.finish]
+
+def Resumes (e : Unwind) : Prop :=
+  e.drops = e.live ∧
+  (∀ n, e.pending = some n → n ∉ e.drops) ∧
+  (∀ n, e.draw = some n → n ∈ e.drops) ∧
+  (cleanupEvents e.drops).foldlM tick (e.live, none) = some ([], none)
+
+theorem unwind_checked {e : Unwind} (h : checkUnwind e = true) : Resumes e := by
+  simp only [checkUnwind, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+  obtain ⟨⟨eq, pending⟩, draw⟩ := h
+  refine ⟨eq.symm, ?_, ?_, ?_⟩
+  · intro n hn
+    have := pending n (by simp [hn])
+    simpa [← eq] using this
+  · intro n hn
+    have := draw n (by simp [hn])
+    simpa [← eq] using this
+  · rw [← eq]
+    generalize e.live = stack
+    induction stack with
+    | nil => rfl
+    | cons n ns ih =>
+      simp only [cleanupEvents, List.flatMap_cons, List.cons_append, List.nil_append] at ih ⊢
+      simpa [List.foldlM, tick] using ih
 
 end Cleanup

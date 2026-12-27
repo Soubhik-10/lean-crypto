@@ -30,11 +30,21 @@ def snapshot():
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 
 
+def exit_rows(method):
+    """Share proofs for identical unwind obligations within one frame."""
+    def option(n):
+        return "none" if n is None else f"some {n}"
+
+    return sorted({f"⟨{e['live']}, {e['drops']}, {option(e['pending'])}, {option(e['draw'])}⟩"
+                   for e in method["unwind"]})
+
+
 def generate(graphs):
     lines = ["import Cleanup", "namespace Cleanup", "set_option maxRecDepth 4096"]
     for crate, methods in graphs.items():
         group = crate.replace("-", "_")
         names = []
+        exits = []
         for index, method in enumerate(methods):
             name = f"{group}_{index}"
             names.append(name)
@@ -45,9 +55,28 @@ def generate(graphs):
                 events = ", ".join("." + " ".join(map(str, op)) for op in ops)
                 entries.append(f"  ⟨{list(start)}, [{events}], {list(end)}⟩")
             lines.append(",\n".join(entries) + "]⟩")
+            exits.extend(exit_rows(method))
         lines.append(f"theorem {group} (es : Frame) (h : es ∈ [{', '.join(names)}]) : Sound es := by")
         lines.append(f"  have ok : [{', '.join(names)}].all checked = true := by decide")
         lines.append("  intro s xs t path\n  exact of_checked (List.all_eq_true.mp ok es h) path")
+        lines.append(f"def {group}Exits : List Unwind := [\n  " + ",\n  ".join(exits) + "]")
+        lines.append(f"theorem {group}_unwind (e : Unwind) (h : e ∈ {group}Exits) : Resumes e := by")
+        lines.append(f"  have ok : {group}Exits.all checkUnwind = true := by decide")
+        lines.append("  exact unwind_checked (List.all_eq_true.mp ok e h)")
+    lines.append("""
+def signingDraws := (ml_dsaExits ++ slh_dsaExits ++ ecdsaExits).filter (·.draw.isSome)
+
+theorem signing_rng : signingDraws.length = 4 ∧
+    ∀ e ∈ signingDraws, Resumes e ∧ ∃ n, e.draw = some n ∧ n ∈ e.drops := by
+  have ok : signingDraws.all checkUnwind = true := by decide
+  refine ⟨by decide, ?_⟩
+  intro e h
+  have done := unwind_checked (List.all_eq_true.mp ok e h)
+  have live := (List.mem_filter.mp h).2
+  cases slot : e.draw with
+  | none => simp [slot] at live
+  | some n => exact ⟨done, n, rfl, done.2.2.1 n slot⟩
+""")
     return "\n".join([*lines, "end Cleanup", ""])
 
 
@@ -114,6 +143,15 @@ def main():
     late.write_text(changed, encoding="utf-8")
     reject(late, "is false", build / "LateAccess.log", FORMAL, env)
     controls.append("access-after-wipe")
+    for name, frame in cleanup_mir.unwind_mutants((build / "ml-dsa.mir").read_text(encoding="utf-8")):
+        bad = build / (name + ".lean")
+        rows = ",\n  ".join(exit_rows(frame))
+        bad.write_text("import Cleanup\nopen Cleanup\n"
+                       f"example : ([{rows}] : List Unwind).all checkUnwind = true := by decide\n",
+                       encoding="utf-8")
+        reject(bad, "is false", bad.with_suffix(".log"), FORMAL, env)
+        controls.append(name)
+    controls.append("wrong-draw-borrow")
     if before != snapshot():
         raise ValueError("cleanup inputs changed during check")
     record_bindings("Cleanup", projected_methods(graphs, before))

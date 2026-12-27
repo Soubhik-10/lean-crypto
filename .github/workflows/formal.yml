@@ -65,7 +65,7 @@ jobs:
       # Run independent checks even after a failure. Failures still fail the job.
       - name: Check scalar SHAKE release MIR and stream contracts
         run: python3 scripts/check_shake.py
-      - name: Check signing and hash cleanup on normal MIR paths
+      - name: Check signing and hash cleanup on return and unwind
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: python3 scripts/check_cleanup.py
       - name: Check the shared library and typed adapters

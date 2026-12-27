@@ -11,13 +11,12 @@ and negative controls in `formal/.cache/library-evidence/cleanup-*/`.
 after drop elaboration, before release optimizations can remove local
 names. It starts at bb0 and follows normal successors, including both
 sides of branches, loop backedges and Result exits. A visit is keyed by
-block and ordered live slots. It records acquisitions, local moves, transfers
+block, ordered live slots and compiler drop flags. It records acquisitions, local moves, transfers
 to a new owner, direct wipes, guard drops and returns. A recognized
 destructor expands to a wipe followed by release under the field contracts
-below. A manual wipe retires the modeled contents in place. For the projected
-manual buffers, direct local accesses require a live slot. This excludes
-post-wipe reuse through the same place until reinitialization. This check
-does not track aliases.
+below. A manual wipe retires the modeled contents in place. Direct accesses
+to a projected local require a live slot until it is moved or wiped. A
+subsequent access requires reinitialization.
 
 [Lean](Cleanup.lean) checks the projected block transitions. Forgetting
 block numbers permits extra paths. The proof covers every finite
@@ -32,13 +31,47 @@ are checked at the Rust source level in
 [cleanup_dsa.py](../scripts/cleanup_dsa.py) and
 [cleanup_buffers.py](../scripts/cleanup_buffers.py).
 
+## First panic during a call
+
+The daily job checks a separate unwind result for each family. At each
+unwinding call or assertion in a guarded frame, the destination has not
+yet been initialized. Argument moves have already occurred. The checker
+follows the cleanup blocks, resolving conditional drops from the flags on
+that path. It records the block numbers, flags, pending destination and
+ordered guard drops. Immediate propagation (`unwind continue`) drops nothing.
+Unknown flag writes, unsupported cleanup instructions and cycles fail the
+check. The evidence retains every site even when the generated Lean shares
+a proof between identical obligations.
+
+`Cleanup.unwind_checked` checks that the drops are exactly the live guards in
+stack order, exclude the pending destination and leave the stack empty
+before propagation. `Cleanup.signing_rng` requires four signing draws. The
+checker traces the unique mutable borrow through `DerefMut` and a full
+slice for ML-DSA, `DerefMut` and `as_mut_slice` for SLH-DSA, and `AsMut`
+for P-384 and P-521. A panic during any of these draws drops the identified
+owner, even if only a prefix has been filled. The RNG and its internal
+state remain external. Other reference chains are outside this alias check.
+
+| Family | Examples checked during unwind | Outside the unwind projection |
+| --- | --- | --- |
+| ML-DSA | Expansion guard, eta reader and block, mask buffers, attempt scratch. The inner `w` owns the array while `y_ntt` is being constructed. Its move changes the owner slot for subsequent calls. | Array construction before guard initialization, raw challenge bytes and caller output |
+| SLH-DSA | Imported key until transfer, random bytes, grouped and scalar FORS guards, batched WOTS+ guard | Manually wiped vector lanes, scalar chains and borrowed top-tree storage |
+| P-384 and P-521 | Guarded scalar, private bytes, nonce bytes and per-attempt scalar guards | Manually wiped sampling bytes, projective point and wide product buffers, external nonce state |
+| 160-v1 | Live secret readers, initialized reader array and tree kind | Partial array construction, borrowed key, partial signature and node copies |
+| In-tree hashes | SHAKE columns, work and consumed absorber. SHA-2 schedule, working words, round temporary and consumed hash state. | Unguarded intermediate words and exported digests |
+
+The guarantee starts after each tracked local is initialized. It requires
+the modeled wipes and destructors to return normally. It excludes a panic
+inside one of those destructors, a second panic during cleanup, and aborts.
+The explicit manual wipes below are checked on normal paths only.
+
 The Rust compiler, normal Rust ownership and destructor semantics, the
 narrow MIR projection and source recognizers are trusted. The contracts
 assume `zeroize` 1.9.1 clears the addressed scalar, array or slice and
 `Zeroizing` invokes it on drop. Casts to mutable word slices must cover
 the represented state. A transfer to the caller depends on eventual drop
 by that caller. These are Rust-level obligations on named storage. They
-exclude unwinding, aborts, leaks, hidden copies from moves, argument or
+exclude leaks, hidden copies from moves, implicit argument or
 return slots, optimizer behavior, registers and physical erasure. The gate
 checks no timing or information-flow property of the arithmetic.
 
@@ -47,7 +80,8 @@ the path theorem, the release and return lemmas, caller storage and clone
 independence. It checks all declarations in the namespace. The controls
 exercise changed source, a premature MIR return, a removed wipe,
 a post-wipe access, a missing required theorem and a new assumption
-independently of hashes.
+independently of hashes. Additional MIR controls redirect the RNG borrow,
+bypass its unwind drop and clear the inner `w` drop flag before the move.
 
 ## ML-DSA
 
