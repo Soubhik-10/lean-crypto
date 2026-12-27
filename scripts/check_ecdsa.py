@@ -28,6 +28,12 @@ PINS = {
 # The external library equations in Ecdsa.Nonce describe these versions.
 NONCE_DEPS = {"rfc6979": "0.6.0", "hmac": "0.13.0", "sha2": "0.11.3", "crypto-bigint": "0.7.12"}
 
+# The facade independently rebuilds this chain from the same inputs.
+SHARED = ("Montgomery", "Common", "Point", "Der", "Window", "Indexed", "Reduction",
+          "Power", "Tables", "CombTable", "Verdict")
+PUBLIC = ("Sec1", "P521", "Prehash", "Nonce", "Signing", "P384Arithmetic",
+          "P521Arithmetic", "PointCurves", "Interpretation", "Public")
+
 
 def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
@@ -99,6 +105,17 @@ def nonce_bindings(api, point, claims=None):
         let result = finish(x, inverse, inverse_squared);
         if bool::from(self.z.ct_eq(&Uint::ZERO)) { None } else { Some(result) }
     """, re.sub(r"//[^\n]*", "", point), lemma="Signing.coordinates")
+    require("reduce_once", """
+        let mut reduced = Uint::ZERO;
+        let mut borrow = false;
+        for i in 0..N {
+            let (limb, b1) = x.0[i].overflowing_sub(modulus.0[i]);
+            let (limb, b2) = limb.overflowing_sub(u64::from(borrow));
+            reduced.0[i] = limb;
+            borrow = b1 | b2;
+        }
+        Uint::conditional_select(&reduced, &x, subtle::Choice::from(u8::from(borrow)))
+    """, lemma="Public.Scalar.signStep_eq")
     require("digest_scalar", """
         let digest = &digest[..digest.len().min(curve.bytes)];
         let mut value: Uint<N> = Uint::from_be_bytes(digest);
@@ -138,12 +155,25 @@ def nonce_bindings(api, point, claims=None):
         let u = order.from_mont(order.mul(e, inverse));
         let v = order.from_mont(order.mul(order.to_mont(r), inverse));
         curve .generator() .mul_add_public(u, point, v, curve) .has_signature_x(r, curve)
-    """, lemma="Tables.verify_iff")
+    """, lemma="Public.Curve.native_iff")
     require("to_bytes", """
         let mut bytes = [0; SECRET_KEY_BYTES];
         self.scalar.0.write_be_bytes(&mut bytes);
         bytes
     """, api.split("impl SigningKey {", 1)[1], lemma="arguments")
+    wrappers, verifier = api.split("impl signature::Verifier<Signature>", 1)
+    guards = """
+        let Ok(signature) = Signature::from_slice(signature) else { return false; };
+        let Ok(key) = VerifyingKey::from_sec1_bytes(public_key) else { return false; };
+    """
+    require("verify", guards + "signature::Verifier::verify(&key, message, &signature).is_ok()",
+            wrappers, lemma="Public.Curve.verdict")
+    require("verify_prehash", guards + """
+        signature::hazmat::PrehashVerifier::verify_prehash(&key, digest, &signature).is_ok()
+    """, wrappers, lemma="Public.Curve.verdict")
+    require("verify", """
+        signature::hazmat::PrehashVerifier::verify_prehash( self, &<$hash>::digest(message), signature, )
+    """, verifier, lemma="Public.digest_eq")
     require("verify_prehash", """
         if digest.is_empty() { return Err(Error::new()); }
         let r = Uint::from_be_bytes(&signature.0[..SECRET_KEY_BYTES]);
@@ -256,10 +286,6 @@ def calls(source, claims=None):
                         ("sign_prehash_with_rng", "api::sign_digest(&CURVE, &self.scalar, digest,")):
         body = matched(name, lambda body: token in body, "P384.source", "unexpected digest route: ")
         routes.append(body.count("::digest("))
-        if "&key," in token:
-            if not (body.index("Signature::from_slice(signature)") <
-                    body.index("VerifyingKey::from_sec1_bytes(public_key)") < body.index(token)):
-                raise ValueError("unexpected verification order")
     if source.count("rng.fill_bytes(") != 1:
         raise ValueError("unexpected key-generation draw")
     return routes
@@ -468,19 +494,10 @@ def main():
     lean = ["lean", "-DwarningAsError=true"]
     audit = FORMAL / "Ecdsa/Audit.lean"
     rust = folder / "Rust.lean"
-    shared = [FORMAL / "Ecdsa/Montgomery.lean", FORMAL / "Ecdsa/Common.lean", FORMAL / "Ecdsa/Point.lean"]
-    shared.extend([FORMAL / "Ecdsa/Der.lean", FORMAL / "Ecdsa/Window.lean",
-                   FORMAL / "Ecdsa/Indexed.lean", FORMAL / "Ecdsa/Reduction.lean",
-                   FORMAL / "Ecdsa/Power.lean"])
-    shared.extend(FORMAL / "Ecdsa" / (name + ".lean") for name in ("Tables", "CombTable", "Verdict"))
-    curves = [FORMAL / "Ecdsa/P384.lean", FORMAL / "Ecdsa/P521.lean",
-              FORMAL / "Ecdsa/Prehash.lean", FORMAL / "Ecdsa/Nonce.lean", FORMAL / "Ecdsa/Signing.lean"]
-    curves.extend([FORMAL / "Ecdsa/P384Arithmetic.lean", FORMAL / "Ecdsa/P521Arithmetic.lean"])
-    modules = shared + curves
+    shared = [FORMAL / "Ecdsa" / f"{name}.lean" for name in SHARED]
+    curves = [FORMAL / "Ecdsa" / f"{name}.lean" for name in ("P384", *PUBLIC)]
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
-    sec1 = FORMAL / "Ecdsa/Sec1.lean"
-    points = FORMAL / "Ecdsa/PointCurves.lean"
-    modules.extend([jacobian, sec1, points])
+    modules = [*shared, jacobian, *curves]
     references = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
                   FORMAL / "Adapters/Sha2.lean", FORMAL / "Adapters/Sha2Compression.lean"]
     for path in [audit, *modules, *references]:
@@ -496,6 +513,8 @@ def main():
     setup = one(r"(let mut nonces = rfc6979::.*?;\s+)", sources["api.rs"])
     closure = one(r"(let mut nonce_bytes = Zeroizing::.*?\|\| \{\s+)", sources["api.rs"])
     guard, draw = one(r"(if !api::valid_prehash_len.*?\}\s+)(let mut entropy = Zeroizing::.*?\?;\s+)", sources["api.rs"])
+    wrapper = one(r"(pub fn verify_prehash\(.*?\n        \})", sources["api.rs"])
+    before_sig, between, after_key = wrapper.split("return false;")
     witness = folder / "Witness.lean"
     witness.write_text(witnesses(sources), encoding="utf-8")
     compile_module(witness, logs)
@@ -525,6 +544,13 @@ def main():
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
         ("prehash", "api.rs", "key.sign_prehash_with_rng(rng, digest)",
          "key.sign_prehash_with_rng(rng, &<$hash>::digest(digest))", None),
+        ("rehash-verify", "api.rs", "verify_prehash(&key, digest, &signature)",
+         "verify_prehash(&key, &<$hash>::digest(digest), &signature)", None),
+        ("signature-guard", "api.rs", wrapper,
+         before_sig + "return true;" + between + "return false;" + after_key, None),
+        ("key-guard", "api.rs", wrapper,
+         before_sig + "return false;" + between + "return true;" + after_key, None),
+        ("reduce-borrow", "api.rs", "borrow = b1 | b2;", "borrow = b2;", None),
         ("prehash-limit", "api.rs", "1..=(u32::MAX / 8) as usize", "1..", None),
         ("early-entropy", "api.rs", guard + draw, draw + guard, None),
         ("scalar-mask", "api.rs", "0xff >> (curve.bytes", "0x7f >> (curve.bytes", None),
@@ -551,6 +577,8 @@ def main():
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
                 expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
+                            "rehash-verify": "verify_prehash", "signature-guard": "verify_prehash",
+                            "key-guard": "verify_prehash", "reduce-borrow": "reduce_once",
                             "prehash-limit": "valid_prehash_len", "early-entropy": "sign_prehash_with_rng",
                             "shift": "digest_scalar"}.get(name)
                 if expected and str(err) != "unexpected nonce operation: " + expected:
@@ -571,19 +599,18 @@ def main():
     rust.write_text(translate(sources, claims), encoding="utf-8")
     compile_module(rust, logs)
     compile_module(jacobian, FORMAL)
-    compile_module(sec1, FORMAL)
     for path in curves:
         compile_module(path, FORMAL)
-    compile_module(points, FORMAL)
     result = subprocess.check_output([*lean, "--run", audit], cwd=FORMAL, env=env, text=True)
     print(result.strip())
     audit_controls(audit.read_text(encoding="utf-8"), "Ecdsa", logs, FORMAL, env)
     record_bindings("Ecdsa", claims)
     report = {
         "scope": "ECDSA source contracts with trusted Rust lowering, ASN.1 and field operations",
-        "point_assumptions": ["Ecdsa.Tables.Group", "Ecdsa.Tables.Affine", "Ecdsa.Tables.Projective",
-                              "scalar inversion", "decoded field operations", "digest_scalar"],
-        "wire_assumptions": ["Ecdsa.Wire.PrimeFacts", "Ecdsa.Wire.Reader", "Ecdsa.Wire.Writer"],
+        "point_assumptions": ["Ecdsa.Public.Curve", "Ecdsa.Tables.Group", "Ecdsa.Tables.Affine",
+                              "Ecdsa.Indexed.Prime", "decoded field operations"],
+        "wire_assumptions": ["Ecdsa.Wire.Reader", "Ecdsa.Wire.Writer"],
+        "both_representatives_assumptions": ["Ecdsa.Public.Curve.Opposites"],
         "rust": PINS, "audit": result.strip(),
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "checked": {p.name: sha(p.read_text(encoding="utf-8"))
