@@ -85,6 +85,13 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(crate=crate):
                 out = self.plan(f"crates/{crate}/src/lib.rs").outputs(snapshot())
                 self.assertEqual(out["shared_shake"], "false" if crate in {"keccak", "verifier"} else "true")
+        for path in ("shake/src/lib.rs", "sphincs/tests/v160.rs", "ml-dsa/src/lib.rs",
+                     "slh-dsa/src/lib.rs", "keccak-lanes/src/lib.rs", "crypto/benches/dsa.rs"):
+            with self.subTest(path=path):
+                out = self.plan(f"crates/{path}").outputs(snapshot())
+                self.assertIn("-p lean-crypto", out["adapter_packages"])
+                self.assertEqual("lean-sphincs/v160" in out["native_features"],
+                                 path.startswith(("sphincs/", "shake/")))
 
     def test_facade_only_benchmarks_dsa_inputs(self):
         plan = self.plan("crates/crypto/src/sphincs.rs")
@@ -291,6 +298,8 @@ class SelectionTests(unittest.TestCase):
                     paths.assert_not_called()
                     self.assertTrue(all(outputs[gate] == "true" for gate in GATES))
                     self.assertEqual(outputs["packages"], "--workspace")
+                    self.assertIn("lean-sphincs/v160", outputs["native_features"])
+                    self.assertIn("-p lean-crypto", outputs["adapter_packages"])
                     jobs = {"quality", "test"}
                     if event in {"pull_request", "push"}:
                         jobs.update({"security", "aggregate-fuzz", "codspeed"})
