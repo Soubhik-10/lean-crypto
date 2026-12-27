@@ -196,6 +196,7 @@ def check_batch(crate):
         ("hash", "packed.to_array();", "packed.to_array(); lanes.swap(0, 1);"),
         ("hash", "2 * words + 4", "2 * words + 3"),
         ("wots", "nodes[j] = value;", "nodes[0] = value;"),
+        ("fors", "values.get(lane)", "values.get(lane ^ 1)"),
         ("fors", "selected.copy_from_slice(value);", "selected.copy_from_slice(self.seed);"),
     ):
         changed = {**src, name: mutate(src[name], site, replacement)}

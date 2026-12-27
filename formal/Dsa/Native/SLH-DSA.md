@@ -70,11 +70,26 @@ deterministic public seed. The public verifier accepts these bytes for
 the same message and context. The existing buffer results apply to
 invalid contexts, wrong destination lengths and failed random draws.
 
-The `Ordered` interface requires the WOTS+ leaf and signature chains in
-order and the FORS group's addressed leaves and optional selected secret.
-The scalar instance uses width one. For SIMD these are the per-operation
-batching contracts. This proof takes those equations as premises and
-checks the indexing of full and partial cache groups. It assumes the
-hash contract above, normal execution, exclusive buffer access and the
-trusted translation from Rust and release MIR. It makes no claim about
-entropy, timing, compiler correctness or the underlying permutation.
+## Two- and four-lane signing
+
+[SlhBatchSigning](SlhBatchSigning.lean) derives `Construction.Ordered`
+from the WOTS+ and FORS schedules for both widths. Complete groups and
+the scalar tail visit each chain in order. The recorded signature slots
+include digits zero and fifteen. The FORS group preserves the global
+address and selected secret even when only part of the group is live.
+
+`stream_eq` relates incremental updates to SHAKE256 on the concatenated
+bytes. `tweak_eq` relates each scalar call or selected packed lane to the
+same addressed hash used by the signing model. The other lanes can have
+unrelated addresses and children. These facts establish the verifier's
+`HashContract`. Word loads and stores must round-trip bytes, and each
+packed permutation must project to the scalar permutation in lane order.
+
+Each profile's `batched_signing` starts from a checked key, exact cache
+and signature buffer sizes and a valid context. It derives successful
+preparation, identical ordinary and cached signature bytes for the same
+randomness, and public acceptance. The 256f `batched_tree` result uses
+all eight tree bytes from the streamed digest. The proofs assume normal
+execution, exclusive buffer access and the trusted Rust translation.
+They cover the projected calls and schedules. CPU dispatch, the vector
+library, the permutation implementation and compiler remain trusted.
