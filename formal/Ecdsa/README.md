@@ -19,7 +19,8 @@ residue modulo the curve order.
 
 [Nonce](Nonce.lean) proves the following for each curve.
 
-- An empty prehash fails before any RNG call. An RNG error stops signing
+- The signing trait rejects empty prehashes and lengths of at least 2²⁹ bytes
+  before any RNG call. For supported lengths an RNG error stops signing
   after one attempted fill. On success the generator receives the fixed-width
   private scalar, original digest, one 48- or 66-byte entropy draw and
   the order decoded from its 48- or 72-byte container.
@@ -34,17 +35,17 @@ residue modulo the curve order.
   fills. A return persists for every extension of that trace. Termination
   requires a finite prefix that returns.
 
-**Edge case.** The locked `rfc6979` implementation checks the bit count
-in a `u32`. For the variable-length signing trait, a prehash of at least
-2²⁹ bytes after a successful RNG call reaches its overflow panic. The model
-records that outcome separately. This follows from source inspection.
-The fixed-width and message routes fit the bound. Verification does not
-call the generator.
+The locked `rfc6979` implementation stores the digest bit count in a `u32`.
+The signing wrapper calls `valid_prehash_len` to check the byte length against
+`u32::MAX / 8` before requesting entropy. `Nonce.guards` checks the error and draw count.
+The fixed-width and message routes always supply a supported digest.
+Verification does not call the generator.
 
 The checker matches the Rust wrappers, digest loop and signing closure,
 translates the generator arguments and checks the locked versions.
-Rehashing a prehash, shifting the wrong number of bits or moving generator
-creation into the closure fails recognition. Omitting entropy changes the
+Removing the length bound, drawing entropy before validation, rehashing a
+prehash, shifting the wrong number of bits or moving generator creation into
+the closure fails recognition. Omitting entropy changes the
 generated input and fails the Lean seed equation. Each mutation bypasses
 the file hashes.
 

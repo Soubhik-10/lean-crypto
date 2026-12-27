@@ -118,6 +118,11 @@ pub(crate) fn random_scalar<const N: usize>(
     }
 }
 
+/// The `rfc6979` implementation requires a nonempty digest whose bit length fits in `u32`.
+pub(crate) fn valid_prehash_len(len: usize) -> bool {
+    (1..=(u32::MAX / 8) as usize).contains(&len)
+}
+
 /// FIPS 186-5 bits2int. The fixed-width message APIs provide shorter digests.
 fn digest_scalar<const N: usize>(curve: &Curve<N>, digest: &[u8]) -> Uint<N> {
     let digest = &digest[..digest.len().min(curve.bytes)];
@@ -403,7 +408,7 @@ macro_rules! curve_api {
                 rng: &mut R,
                 digest: &[u8],
             ) -> Result<Signature, Error> {
-                if digest.is_empty() {
+                if !api::valid_prehash_len(digest.len()) {
                     return Err(Error::new());
                 }
 
@@ -513,3 +518,11 @@ macro_rules! curve_api {
 }
 
 pub(crate) use curve_api;
+
+#[test]
+fn prehash_length_bounds() {
+    assert!(!valid_prehash_len(0));
+    assert!(valid_prehash_len(1));
+    assert!(valid_prehash_len((1 << 29) - 1));
+    assert!(!valid_prehash_len(1 << 29));
+}

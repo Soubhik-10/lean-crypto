@@ -17,7 +17,7 @@ from check_lean_library import FORMAL, ROOT, audit_controls, check_proof, mutate
 PINS = {
     "p521.rs": "15de31fe9e9ea248f36dec033b0ea4cf93de1eb51922be78187fe56dfd6e1d76",
     "constants/p521.rs": "6dde9fc8c327f8232ae3ec5b3524abb91808252b3e294e440b6ab8b28e36ab25",
-    "api.rs": "79a5a421329bfdf593afd27d814a2a3f60631d9181ebcce5ced7cfbdb800af30",
+    "api.rs": "f1a4fb34dd128227ec668ec3e8319ebe1987db2f0db833d5588d9902b9c1a428",
     "point.rs": "fdbeaf31e2643771927d708de0918a1a80b2f504c5ea519fec559128f4b5e337",
     "arithmetic.rs": "bf12d43491ef168e2e87aa24b980c9d71501b920372f258d9b898223764f0cf0",
     "p384.rs": "4c775141aeaaced76fb7b95808283c29f688a2c2377c90d9b419c5047a7ae64e",
@@ -154,9 +154,10 @@ def nonce_bindings(api, point, claims=None):
     """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1], lemma="verify_trait")
     require("sign_prehash", "key.sign_prehash_with_rng(rng, digest)", lemma="fixed_sign")
     require("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))", lemma="message_sign")
+    require("valid_prehash_len", "(1..=(u32::MAX / 8) as usize).contains(&len)", lemma="guards")
     args = one(r"KGenerator::<\$hash, _>::new\((.*?),\s*\);", api)
     require("sign_prehash_with_rng", """
-        if digest.is_empty() { return Err(Error::new()); }
+        if !api::valid_prehash_len(digest.len()) { return Err(Error::new()); }
         let mut entropy = Zeroizing::new([0; SECRET_KEY_BYTES]);
         rng.try_fill_bytes(entropy.as_mut()) .map_err(|_| Error::new())?;
         let private = Zeroizing::new(self.to_bytes());
@@ -494,6 +495,7 @@ def main():
     # Move construction into the nonce closure to model resetting state on every retry.
     setup = one(r"(let mut nonces = rfc6979::.*?;\s+)", sources["api.rs"])
     closure = one(r"(let mut nonce_bytes = Zeroizing::.*?\|\| \{\s+)", sources["api.rs"])
+    guard, draw = one(r"(if !api::valid_prehash_len.*?\}\s+)(let mut entropy = Zeroizing::.*?\?;\s+)", sources["api.rs"])
     witness = folder / "Witness.lean"
     witness.write_text(witnesses(sources), encoding="utf-8")
     compile_module(witness, logs)
@@ -523,6 +525,8 @@ def main():
          "key.try_sign_with_rng(rng, &<$hash>::digest(message))", None),
         ("prehash", "api.rs", "key.sign_prehash_with_rng(rng, digest)",
          "key.sign_prehash_with_rng(rng, &<$hash>::digest(digest))", None),
+        ("prehash-limit", "api.rs", "1..=(u32::MAX / 8) as usize", "1..", None),
+        ("early-entropy", "api.rs", guard + draw, draw + guard, None),
         ("scalar-mask", "api.rs", "0xff >> (curve.bytes", "0x7f >> (curve.bytes", None),
         ("inverse-power", "point.rs", "f.mul(self.y, inverse_squared)", "f.mul(self.y, inverse)", None),
         ("component-order", "api.rs", "r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);",
@@ -547,6 +551,7 @@ def main():
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
                 expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
+                            "prehash-limit": "valid_prehash_len", "early-entropy": "sign_prehash_with_rng",
                             "shift": "digest_scalar"}.get(name)
                 if expected and str(err) != "unexpected nonce operation: " + expected:
                     raise
