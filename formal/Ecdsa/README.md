@@ -66,6 +66,43 @@ inverses. The digest needs at most one subtraction. The projective test
 has two possible x coordinates below the field prime. Its proof assumes
 cancellation of nonzero Z squared.
 
+### Indexed arithmetic
+
+[Indexed](Indexed.lean) represents a buffer by its little-endian base-2⁶⁴
+digits. A write retains the prefix and suffix around its index. The
+multiply-accumulate invariant tracks the weighted carry at every inner
+loop boundary. The next row writes its carry into a fresh limb. For the
+specialized square, the partial sum of doubled cross terms, diagonal and
+unprocessed suffix square stays equal to the original square. The proof
+covers the bit carried between doubled words and both adjacent diagonal
+stores. [Reduction](Reduction.lean) propagates the carry from `i + N`
+through `2 * N` inclusive. The buffer bound forces the carry out of that
+last word to vanish. The final selection uses that high word as well as
+the borrow, including when the lower N words alone are below the modulus.
+
+[P384Arithmetic](P384Arithmetic.lean) instantiates the results for the
+field and scalar order. The conversion proof includes the repeated
+doublings that form R². [Power](Power.lean) reconstructs each window of
+up to eight bits across limb boundaries and the full high-to-low nibble
+schedule. Both P-384 inversion exponents are strictly between 2³⁸³ and
+2³⁸⁴. Their first table lookup uses digit 95 counting from zero at the
+low end. The remaining 95 digits are consumed with four squares per step.
+
+Inversion depends on `Indexed.Prime m` for the chosen modulus. This says
+`m > 1` and every positive integer below it is coprime to it. Those two
+primality claims for the field and order are external. Lean derives
+Fermat’s identity by permuting the nonzero residues and cancelling their
+product. Callers supply a nonzero reduced value, without an exponentiation
+hypothesis about that value.
+
+The [loop checker](../../scripts/ecdsa_limbs.py) recognizes the reviewed
+arithmetic bodies. Moving the first carry destination fails the loop check.
+Changing the subtracted inversion digit changes the generated Lean input
+and fails the exponent proof. Both controls bypass the file pins.
+The model trusts the mapping of Rust limb reads, casts, shifts, leading-zero
+and population counts, conditional selection and iteration to these digit
+operations. The proofs do not model compilation or memory layout.
+
 ## P-521
 
 The [curve module](P521.lean) checks nine limbs, 66-byte scalars, both
@@ -132,7 +169,7 @@ check. Both controls run independently of the outer file hashes.
 | Source | The [checker](../../scripts/check_ecdsa.py) pins the Rust API, point and arithmetic files, curve definition and constants. It reads the macro call, hash selections, widths, domain parameters, wrapper routes and high carry boundary. | The specialized recognizer, macro expansion, integer operations, loop lowering and library calls are trusted. Unrecognized file changes stop the run. |
 | Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | External library correspondence, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
 | Wire | Both curves have byte-level acceptance and round-trip contracts for public keys and signatures. | The checker trusts Rust slice, integer and field operations, including Montgomery representation, exponentiation and the low-bit operation. The external ASN.1 and field assumptions are above. |
-| Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | The accumulator models whole integers. Array indexing, exact correspondence of each limb loop and the public inversion digits remain obligations. The inverse theorem requires the nonzero input's Fermat identity. |
+| Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | P-384 uses the indexed model and primality assumptions above. The P-521 field inverse still assumes the input’s Fermat identity. |
 | Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, field arithmetic and scalar inverses remain assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
 
 [Jacobian](Jacobian.lean) checks the straight-line Rust coordinate operations
@@ -143,7 +180,7 @@ relation. The calculation includes zero-scale doubling, zero y, equality
 flags, affine recovery and cancellation of Z squared given inverses. These
 algebraic identities assume the field representation implements the ring
 operations. The proofs do not establish prime-field construction, inversion
-for every nonzero input or the Rust limb loops.
+without primality assumptions or the full Rust implementation.
 
 Controls bypass the outer pins and alter a generator coordinate, drop the
 carry propagation word, duplicate a DER component, change the signing call
