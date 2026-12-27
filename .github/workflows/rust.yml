@@ -166,6 +166,16 @@ jobs:
       - name: Check ML-DSA output on signing exhaustion
         if: contains(needs.changes.outputs.adapter_packages, 'lean-ml-dsa')
         run: cargo test --release --locked -p lean-ml-dsa --lib native::algorithm::exhaustion_preserves_output -- --ignored --exact
+      - name: Compare ECDSA facade outputs with both hash backends
+        if: contains(needs.changes.outputs.adapter_packages, 'lean-crypto')
+        run: |
+          for features in p384,p521 p384,p521,native-sha2; do
+            cargo test -p lean-crypto --release --locked --no-default-features --features "$features" \
+              --test ecdsa -- --nocapture --test-threads=1 | sed -n 's/^.*facade-bytes //p' > "$RUNNER_TEMP/$features"
+          done
+          test "$(wc -l < "$RUNNER_TEMP/p384,p521")" -eq 4
+          diff -u "$RUNNER_TEMP/p384,p521" "$RUNNER_TEMP/p384,p521,native-sha2"
+          cargo check -p lean-crypto --locked --lib --no-default-features --features p384,p521,native-sha2 --target thumbv7em-none-eabi
       - name: Check independent native SHA-2 curve builds
         if: contains(needs.changes.outputs.adapter_packages, 'lean-ecdsa')
         run: |

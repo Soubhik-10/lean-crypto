@@ -169,6 +169,19 @@ def verify (call : Bytes → Bytes → Bytes → Bool) (pk msg raw : Bytes) :=
     return result + "\nend Facade.Rust\n"
 
 
+def curve_features(selected):
+    """Use Cargo's resolved normal dependencies, without dev-feature unification."""
+    tree = subprocess.check_output([
+        "cargo", "+1.97.1", "tree", "--locked", "-p", "lean-crypto", "--no-default-features",
+        "--features", ",".join(selected), "--edges", "normal", "--prefix", "none", "--format", "{lib}|{f}",
+    ], cwd=ROOT, text=True)
+    actual = re.findall(r"^lean_ecdsa\|([^\n]*)$", tree, re.M)
+    expected = [",".join(sorted(selected))] if set(selected) & {"p384", "p521"} else []
+    if actual != expected:
+        raise ValueError(f"unexpected ECDSA features for {selected}: {actual}")
+    return actual
+
+
 def main():
     folder = FORMAL / "Facade"
     logs = FORMAL / ".cache/library-evidence" / f"facade-{time.time_ns()}"
@@ -200,9 +213,13 @@ def main():
     combined = build(curves)
     claims = set()
     rows = methods(combined, curves, claims)
-    for curve in curves:
-        if methods(build([curve]), [curve]) != {curve: rows[curve]}:
-            raise ValueError("single-feature dispatch changed")
+    graph = {"native-sha2": curve_features(["native-sha2"])}
+    for profiles in (["p384"], ["p521"], curves):
+        for backend in ([], ["native-sha2"]):
+            features = profiles + backend
+            graph[",".join(features)] = curve_features(features)
+            if features != curves and methods(build(features), profiles) != {c: rows[c] for c in profiles}:
+                raise ValueError(f"facade dispatch changed for {features}")
     for method, old, new in [
         ("verify", "p384::verify(copy _4, copy _2, copy _3)", "p384::verify(copy _4, copy _3, copy _2)"),
         ("sign", "p521::sign::<R>(copy _12, copy _2, copy _13)", "p521::sign::<R>(copy _12, copy _2, copy _1)"),
@@ -247,7 +264,7 @@ def main():
               ROOT / "crates/crypto/src/lib.rs", ROOT / "crates/crypto/Cargo.toml", ROOT / "Cargo.lock",
               FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/Audit.lean"]
     report = {
-        "audit": result, "features": rows,
+        "audit": result, "features": rows, "ecdsa_features": graph,
         "source": {p.relative_to(ROOT).as_posix(): sha(p.read_text(encoding="utf-8")) for p in inputs},
         "generated": {p.relative_to(logs).as_posix(): sha(p.read_text(encoding="utf-8"))
                       for p in [rust, backend, witness, *logs.glob("*.mir")]},

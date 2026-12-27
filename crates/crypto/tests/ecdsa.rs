@@ -24,6 +24,12 @@ macro_rules! interop {
                 let signed = signer.sign(message).unwrap();
                 let raw = curve::sign(&key, message, &mut reference).unwrap();
                 assert_eq!(signed.as_ref(), raw.as_ref());
+                // Compare deterministic public bytes across separate Cargo feature builds.
+                println!(
+                    "facade-bytes {:02x?} {:02x?}",
+                    public.as_ref(),
+                    signed.as_ref()
+                );
                 assert!(curve::verify(public.as_ref(), message, signed.as_ref()));
                 assert!(compressed.verify(message, raw.as_ref()));
                 assert!(!public.verify(message, &raw.as_ref()[1..]));
