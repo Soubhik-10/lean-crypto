@@ -140,13 +140,24 @@ trial](MlSigned.lean) supplies the response and commitment equations, bounds
 and hints. [The codec proof](MlReadback.lean) recovers the challenge,
 responses and hint rows from the actual bytes written.
 
-The theorem uses deterministic SHAKE and sampler functions.
-[`sampled_roundtrip`](MlSampling.lean) derives `SamplerBounds` from successful
-finite eta and challenge streams. Each eta sample is bounded by eta and
-at most tau challenge coefficients are nonzero, each 1 or −1.
-[The product bound](MlBound.lean) derives the corresponding beta bound.
-Matrix and mask samples may be arbitrary canonical
-polynomials for this identity. Standard conformance still requires the
-specified SHAKE and sampling algorithms. The result assumes normal compiler
+## Concrete sampling inputs
+
+[`composed44` and `composed65`](MlStreams.lean) specialize expansion,
+a trial with the derived mask seed, arbitrary-signature verification and
+verification after successful signing to one SHAKE source. Matrix lanes
+read independent 168-byte blocks from rho followed by column and row.
+Eta refills use 136-byte blocks and the same little-endian nonce encoding
+as the 576/640-byte masks. Challenge positions start at offset eight and
+advance even on rejection. These reads use the `Xof.read (output …)`
+prefixes of [the shared SHAKE contracts](../../SharedShake/Contracts.lean)
+(`stream`, `read_offset`, `refill_eq`). The shared SHAKE job checks the
+reader implementation separately. The DSA job leaves the permutation,
+external SHAKE backend and SIMD machine contract as boundaries.
+
+`Enough` requires a finite successful read count per sampler input. The
+counts may differ by lane. Extending a successful prefix leaves each
+polynomial unchanged. [Sampler bounds](MlSampling.lean) follow for the
+concrete eta and challenge streams, giving the [product bound](MlBound.lean).
+The result assumes normal compiler
 and matcher semantics and signed arithmetic without overflow. It makes no
 claim that a trial succeeds, or about timing or machine code.

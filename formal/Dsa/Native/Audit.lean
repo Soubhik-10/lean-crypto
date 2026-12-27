@@ -60,6 +60,13 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlSampling.sampling44, `Dsa.Native.MlSampling.sampling65,
       `Dsa.Native.MlMatrix.transfer_eq, `Dsa.Native.MlMatrix.pack_eq,
       `Dsa.Native.MlMatrix.refill_eq, `Dsa.Native.MlMatrix.matrix_eq, `Dsa.Native.MlMatrix.selected_eq,
+      `Dsa.Native.MlStreams.little_endian, `Dsa.Native.MlStreams.matrix_input,
+      `Dsa.Native.MlStreams.matrix_read, `Dsa.Native.MlStreams.eta_read,
+      `Dsa.Native.MlStreams.mask_read, `Dsa.Native.MlStreams.next_position,
+      `Dsa.Native.MlStreams.challenge_read, `Dsa.Native.MlStreams.streams,
+      `Dsa.Native.MlStreams.matrix_suffix, `Dsa.Native.MlStreams.eta_suffix,
+      `Dsa.Native.MlStreams.challenge_suffix,
+      `Dsa.Native.MlStreams.composed44, `Dsa.Native.MlStreams.composed65,
       `Dsa.Native.MlHints.increasing_iff, `Dsa.Native.MlHints.parse_iff,
       `Dsa.Native.MlHints.canonical_payload,
       `Dsa.Native.MlVerdict.decompose, `Dsa.Native.MlVerdict.correction, `Dsa.Native.MlVerdict.hint,
@@ -137,6 +144,6 @@ private def audit (variants : List String) : CoreM Unit := do
 def main (variants : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let modules := `LeanCrypto.Audit :: variants.map (Name.str `Dsa.Native)
-  let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlMatrix :: modules else modules
+  let modules := if variants.any (·.startsWith "Ml") then `Dsa.Native.MlStreams :: modules else modules
   let env ← importModules (modules.toArray.map fun name => { module := name }) {}
   (audit variants).toIO' { fileName := "Dsa/Native/Audit.lean", fileMap := default } { env }

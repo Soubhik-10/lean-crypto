@@ -308,6 +308,12 @@ private theorem draw_bounds (bytes : List UInt8) (i left signs : Nat) (a result 
     dsimp only at step
     exact ⟨by omega,all⟩
 
+theorem draw_canonical (bytes : List UInt8) (tau signs : Nat) (a : Poly) (fits : tau ≤ 64)
+    (ok : draw (256-tau) tau signs (fun _ => 0) bytes = some a) (k : Nat) : a k < q := by
+  have bound := (draw_bounds bytes _ _ _ _ _ (by omega) (fun _ => Or.inl rfl) ok).2 k
+  unfold q at *
+  omega
+
 /-- Finite successful prefixes of the eta and challenge streams. -/
 structure Streams {p : MlParams} (s : MlComposition.Source p) : Prop where
   eta : ∀ seed nonce, ∃ blocks : List (List UInt8),

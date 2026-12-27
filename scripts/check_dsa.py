@@ -157,6 +157,7 @@ def check_native(build, native, compile_module, lean, evidence, claims):
             claims.extend(sampling(ROOT))
             compile_module("Dsa/Native/MlSampling")
             compile_module("Dsa/Native/MlMatrix")
+            compile_module("Dsa/Native/MlStreams")
     lean("--run", "Dsa/Native/Audit.lean", *variants)
     record_bindings("Dsa", claims)
 
