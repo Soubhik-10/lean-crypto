@@ -83,3 +83,33 @@ the prepared key supplies the corresponding matrix and public-key digest.
 The byte codec here models signing output only. Verification, equivalence
 to a separate backend and the generated-key round trip retain their own
 hypotheses. No timing or machine-code claim follows.
+
+## Arbitrary-input verification
+
+[The verifier proofs](MlVerdict.lean) derive `VerifyContract` with the native
+canonical decoder. `verdict44` and `verdict65` cover all contexts, messages
+and signature byte strings under a valid prepared key. The decision requires
+a valid length and canonical encoding, then compares the complete 32- or
+48-byte challenge with the hash of the representative and ordered high rows.
+The source matcher checks the verifier tail and decomposition against the
+reviewed Rust bodies. It rejects reversed correction, a missing final byte,
+addition of the public term or substitution of a digest input independently
+of the file pins.
+
+The mathematical product is negacyclic modulo 8,380,417 at degree 256.
+`Transform` requires inverse cancellation, preservation of zero, addition
+and subtraction, and pointwise multiplication of transforms implementing
+that product. The prepared key supplies the NTT-domain matrix corresponding
+to `matrix`, transformed scaled public rows corresponding to `t1`, and the
+64-byte public-key hash. `challenge` models SampleInBall for the selected
+tau. `shake` must model SHAKE256 on the concatenated input with the specified
+output length. The proof uses the same deterministic functions on both
+sides. It assumes normal-return iterator and slice semantics and canonical
+coefficient arithmetic. It proves the decomposition, hint direction and
+wraparound with the checked reciprocal division for both gamma2 values.
+
+The separate `roundtrip` assumes the public-key rounding equation and the
+signer's successful response, commitment, hint equations and coefficient
+bounds. It uses distributivity, zero multiplication and commuting products
+to reconstruct the signed commitment. These hypotheses are independent of
+the arbitrary-input verdict. No timing or machine-code result is inferred.

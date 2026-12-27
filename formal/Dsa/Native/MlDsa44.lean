@@ -3,6 +3,7 @@ module
 public import Dsa.Native.MlEmbedded
 public import Dsa.Native.MlWire
 public import Dsa.Native.MlHints
+public import Dsa.Native.MlVerdict
 
 @[expose] public section
 namespace Dsa.Native.MlDsa44

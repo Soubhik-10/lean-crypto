@@ -143,6 +143,7 @@ def check_native(build, native, compile_module, lean, evidence):
         else:
             for module in ("Dsa/Native/MlArithmetic", "Dsa/Native/MlLink", "Dsa/Native/MlEmbedded"):
                 compile_module(module)
+            compile_module("Dsa/Native/MlVerdict")
         for variant in checked:
             compile_module("Dsa/Native/" + variant)
         variants.extend(checked)

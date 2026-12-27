@@ -256,6 +256,75 @@ def wire(mir, verify, reject):
         raise ValueError("Changed ML hint or response decoding")
 
 
+def check_verifier(source):
+    """Match the complete verifier tail, including order of updates and both modular branches."""
+    def tokens(text):
+        return re.findall(r"\w+|\S", re.sub(r"//[^\n]*", "", text))
+
+    def check(text):
+        body, = re.findall(r"^        (let mu = message_hash\(&self\.tr,.*?\n)    \}", text, re.M | re.S)
+        if tokens(body) != tokens("""
+            let mu = message_hash(&self.tr, message, context, len);
+            let mut digest = Shake256::default();
+            digest.update(&mu);
+            let mut c_ntt = Poly::challenge(challenge_bytes, params.tau);
+            c_ntt.ntt();
+            let mut start = 0;
+            let mut packed = [0; N * 6 / 8];
+            let w1_bits = w1_bits::<GAMMA2>();
+            let packed = &mut packed[..N * w1_bits / 8];
+            for (i, row) in self.matrix.iter().enumerate() {
+                let mut approx = row_product(row, &z_ntt);
+                approx.sub(&c_ntt.pointwise(&self.t1_ntt[i]));
+                approx.intt();
+                let end = usize::from(hint_counts[i]);
+                let modulus = (Q - 1) / (2 * GAMMA2);
+                let mut high: [u8; N] = array::from_fn(|j| decompose::<GAMMA2>(approx.0[j]).0 as u8);
+                for &position in &hint_positions[start..end] {
+                    let index = usize::from(position);
+                    let (value, low) = decompose::<GAMMA2>(approx.0[index]);
+                    high[index] = if low > 0 {
+                        ((value + 1) % modulus) as u8
+                    } else {
+                        ((value + modulus - 1) % modulus) as u8
+                    };
+                }
+                pack(packed, w1_bits, |j| u32::from(high[j]));
+                digest.update(packed);
+                start = end;
+            }
+            let mut expected = [0; 48];
+            let expected = &mut expected[..params.challenge_len];
+            digest.finalize_xof().read(expected);
+            expected == challenge_bytes
+        """):
+            raise ValueError("Changed ML verification tail")
+
+    for name, expected in (
+        ("decompose", """let (high, remainder) = div_rem::<GAMMA2>(value + GAMMA2 - 1);
+            let low = remainder - (GAMMA2 - 1);
+            let wrap = i32::from(high == (Q - 1) / (2 * GAMMA2));
+            (high & (wrap - 1), low - wrap)"""),
+        ("w1_bits", "((Q - 1) / (2 * GAMMA2) - 1).ilog2() as usize + 1"),
+        ("row_product", """let mut result = Poly::ZERO;
+            for (a, b) in row.iter().zip(ntt) { result.add_pointwise(a, b); }
+            result"""),
+    ):
+        body, = re.findall(r"^(?:const )?fn " + name + r"<[^\n]+\{\n(.*?)^\}", source, re.M | re.S)
+        if tokens(body) != tokens(expected):
+            raise ValueError("Changed ML verification operation: " + name)
+    check(source)
+    for before, after in (("if low > 0", "if low < 0"),
+                          ("expected == challenge_bytes", "expected[..params.challenge_len-1] == "
+                           "challenge_bytes[..params.challenge_len-1]"),
+                          ("approx.sub(", "approx.add("), ("digest.update(packed)", "digest.update(&mu)")):
+        try:
+            check(source.replace(before, after))
+        except ValueError:
+            continue
+        raise ValueError("Accepted modified verifier: " + after)
+
+
 def expansion(mir):
     expect(mir, "const " + ALGORITHM + r"from_seed::promoted\[0\]: &\[u8; 2\]",
            "_2 = const K as u8 (IntToInt); _3 = const L as u8 (IntToInt); "
@@ -700,6 +769,7 @@ def bindings(mir, src):
             "mod native; pub use native::{ Error, MlDsa44, MlDsa65, MlDsaParams, Signature, "
             "SigningKey, VerifyingKey, rand_core, };"):
         raise ValueError("Changed ML-DSA API exposure")
+    check_verifier((src / "native/algorithm.rs").read_text(encoding="utf-8"))
     params = dispatch(mir, (src / "native/mod.rs").read_text(encoding="utf-8"))
     keys(mir)
     signing(mir)
