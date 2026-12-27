@@ -89,6 +89,63 @@ impl Group {
             _ => "library",
         }
     }
+
+    // Only modules where the checker identifies Rust bodies can earn credit.
+    // The broader dependency graph in affected() only invalidates evidence.
+    fn owns(self, path: &str) -> bool {
+        match self {
+            Self::Beta => false,
+            Self::V160 => matches!(
+                path,
+                "sphincs/src/signing.rs"
+                    | "sphincs/src/hash.rs"
+                    | "sphincs/src/fors.rs"
+                    | "sphincs/src/wots/core.rs"
+            ),
+            Self::Dsa => matches!(
+                path,
+                "ml-dsa/src/native/algorithm.rs"
+                    | "ml-dsa/src/native/polynomial.rs"
+                    | "ml-dsa/src/native/matrix_batch.rs"
+                    | "slh-dsa/src/algorithm/hash.rs"
+                    | "slh-dsa/src/algorithm/wots.rs"
+                    | "slh-dsa/src/algorithm/fors.rs"
+            ),
+            Self::Ecdsa => matches!(
+                path,
+                "ecdsa/src/api.rs" | "ecdsa/src/point.rs" | "ecdsa/src/arithmetic.rs"
+            ),
+            Self::Facade => path == "crypto/src/ecdsa.rs",
+            Self::NativeSha2 => path == "ecdsa/src/sha2.rs",
+            Self::KeccakStream => matches!(
+                path,
+                "keccak/src/lib.rs" | "keccak/src/asm.rs" | "keccak/src/scalar.rs"
+            ),
+            Self::FastKeccak => matches!(
+                path,
+                "keccak/src/lib.rs"
+                    | "keccak-lanes/src/lib.rs"
+                    | "sphincs/src/hash/dispatch.rs"
+                    | "sphincs/src/hash/avx512.rs"
+                    | "sphincs/src/hash/fast_batch.rs"
+            ),
+            Self::SharedShake => matches!(
+                path,
+                "shake/src/lib.rs"
+                    | "shake/src/scalar.rs"
+                    | "keccak-lanes/src/lib.rs"
+                    | "ml-dsa/src/native/algorithm.rs"
+                    | "ml-dsa/src/native/polynomial.rs"
+                    | "slh-dsa/src/algorithm/hash.rs"
+                    | "sphincs/src/hash.rs"
+                    | "sphincs/src/wots/core.rs"
+            ),
+            Self::Cleanup => matches!(
+                path.split_once("/src/"),
+                Some(("shake" | "ecdsa" | "ml-dsa" | "slh-dsa" | "sphincs", _))
+            ),
+        }
+    }
 }
 
 fn gate(group: Group, path: &str) -> bool {
@@ -195,8 +252,7 @@ impl<'a> Evidence<'a> {
                         .insert((*theorem).into());
                 }
                 [_, owner, path, name, theorem]
-                    if *owner == format!("{group:?}")
-                        && affected(group, &format!("crates/{path}")) =>
+                    if *owner == format!("{group:?}") && group.owns(path) =>
                 {
                     proof
                         .bindings
@@ -520,6 +576,7 @@ fn affected(group: Group, path: &str) -> bool {
 // For a shared definition a current contract wins, then one a nightly can refresh.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Status {
+    Unknown,
     Review,
     Pending,
     Covered,
@@ -542,6 +599,7 @@ fn status(group: Group, changed: &str) -> Status {
 struct Coverage {
     total: usize,
     covered: usize,
+    unknown: usize,
     pending: usize,
     review: usize,
 }
@@ -554,6 +612,7 @@ impl Coverage {
     fn count(&mut self, status: Option<Status>) {
         self.total += 1;
         self.covered += usize::from(status == Some(Status::Covered));
+        self.unknown += usize::from(status == Some(Status::Unknown));
         self.pending += usize::from(status == Some(Status::Pending));
         self.review += usize::from(status == Some(Status::Review));
     }
@@ -561,6 +620,7 @@ impl Coverage {
 
 #[derive(Default)]
 struct Report {
+    scope: Names,
     all: Coverage,
     crates: BTreeMap<String, Coverage>,
     groups: BTreeMap<Group, Status>,
@@ -568,6 +628,17 @@ struct Report {
     cleanup: Names,
     unmapped: BTreeMap<String, Vec<String>>,
 }
+
+const FUNCTIONAL: [Group; 8] = [
+    Group::V160,
+    Group::Dsa,
+    Group::Ecdsa,
+    Group::Facade,
+    Group::NativeSha2,
+    Group::KeccakStream,
+    Group::FastKeccak,
+    Group::SharedShake,
+];
 
 fn report(
     names: &Names,
@@ -622,9 +693,15 @@ fn report(
     }
     for id in names {
         let krate = id.split_once('/').unwrap().0;
-        let state = claims.get(id).copied();
+        let (file, name) = id.rsplit_once(':').unwrap();
+        // An absent receipt can hide a binding emitted only by that checker.
+        let state = claims.get(id).copied().or_else(|| {
+            FUNCTIONAL
+                .iter()
+                .any(|g| !proof.required.contains_key(g) && g.owns(file))
+                .then_some(Status::Unknown)
+        });
         if state.is_none() {
-            let (file, name) = id.rsplit_once(':').unwrap();
             report
                 .unmapped
                 .entry(file.into())
@@ -642,7 +719,7 @@ fn compare(rev: &str, proof: &Evidence, cache: &mut Cache) -> Report {
     let beta = names.contains("sphincs/src/lib.rs:verify")
         && !git(&["ls-tree", rev, "--", BETA_AUDIT]).is_empty();
     let changed = (!proof.required.is_empty()).then(|| diff(proof.sha, rev));
-    report(&names, beta, proof, |group| {
+    let mut result = report(&names, beta, proof, |group| {
         if group == Group::Beta {
             return status(group, &diff(ARCHIVED, rev));
         }
@@ -655,7 +732,9 @@ fn compare(rev: &str, proof: &Evidence, cache: &mut Cache) -> Report {
             Status::Covered => Status::Covered,
             _ => Status::Pending,
         }
-    })
+    });
+    result.scope = names;
+    result
 }
 
 fn unmapped_files(report: &Report) -> String {
@@ -674,6 +753,27 @@ fn unmapped_files(report: &Report) -> String {
     files
 }
 
+fn inventory_change(base: &Report, head: &Report, changed: &str) -> String {
+    let files: BTreeSet<_> = base
+        .scope
+        .union(&head.scope)
+        .map(|id| id.rsplit_once(':').unwrap().0)
+        .collect();
+    let touched = changed
+        .split_terminator('\0')
+        .filter_map(|path| path.strip_prefix("crates/"))
+        .filter(|path| files.contains(path))
+        .count();
+    format!(
+        "Rust definitions in scope — {} at the merge base, {} at the PR head. \
+         {} added, {} removed, {touched} source files changed.",
+        base.scope.len(),
+        head.scope.len(),
+        head.scope.difference(&base.scope).count(),
+        base.scope.difference(&head.scope).count()
+    )
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let nightly = std::env::var("PROOF_SHA").unwrap_or_default();
@@ -682,48 +782,74 @@ fn main() {
         .unwrap_or_default();
     let evidence = Evidence::read(&nightly, &receipts);
     let mut cache = Cache::new();
-    let base = compare(&args.next().expect("merge base"), &evidence, &mut cache);
-    let head = compare(&args.next().expect("PR head"), &evidence, &mut cache);
+    let merge = args.next().expect("merge base");
+    let revision = args.next().expect("PR head");
+    let base = compare(&merge, &evidence, &mut cache);
+    let head = compare(&revision, &evidence, &mut cache);
     let (before, now) = (&base.all, &head.all);
-    println!("<!-- lean-coverage-report -->");
-    println!("### Rust formal verification coverage\n");
+    println!(
+        "{}\n",
+        inventory_change(&base, &head, &diff(&merge, &revision))
+    );
     if evidence.required.is_empty() && !head.groups.contains_key(&Group::Beta) {
-        println!(
-            "**Coverage unavailable.** No matching scheduled proof artifacts for the {} Rust definitions in scope.\n",
-            now.total
-        );
-        println!(
-            "The next scheduled run can publish source bindings and audited theorem names. A revision alone cannot establish coverage."
-        );
+        println!("**Coverage unavailable.** No matching scheduled proof receipts.");
         return;
     }
-    println!(
-        "**{} of {} definitions ({:.1}%)** have current functional evidence. The merge base had {} of {} ({:.1}%).\n",
-        now.covered,
-        now.total,
-        now.percent(),
-        before.covered,
-        before.total,
-        before.percent()
-    );
-    println!(
-        "Checkers identified {} definitions directly. Reviewed links add {} more with audited witnesses. \
-        Normal-return cleanup covers {} definitions separately.\n",
-        head.automatic.len(),
-        now.covered - head.automatic.len(),
-        head.cleanup.len()
-    );
-    println!("| Crate | Confirmed / total | No link | Awaiting nightly | Review link |");
-    println!("| :--- | ---: | ---: | ---: | ---: |");
-    for (krate, c) in &head.crates {
+    if FUNCTIONAL
+        .iter()
+        .any(|g| !evidence.required.contains_key(g))
+        || before.pending + now.pending > 0
+    {
         println!(
-            "| `lean-{krate}` | {} / {} | {} | {} | {} |",
+            "**Incomplete evidence.** Confirmed {} definitions at the PR head and {} at the merge base. \
+             Missing receipts or changed inputs prevent a complete comparison.\n",
+            now.covered, before.covered
+        );
+    } else if now.total > 0 && before.total > 0 {
+        println!(
+            "**{} of {} definitions ({:.1}%)** have current functional evidence. The merge base had {} of {} ({:.1}%).\n",
+            now.covered,
+            now.total,
+            now.percent(),
+            before.covered,
+            before.total,
+            before.percent()
+        );
+    }
+    println!(
+        "Checkers identified {} definitions directly. Reviewed links add {} more with audited witnesses.",
+        head.automatic.len(),
+        now.covered - head.automatic.len()
+    );
+    if evidence.required.contains_key(&Group::Cleanup) {
+        println!(
+            "Cleanup evidence covers {} definitions separately.\n",
+            head.cleanup.len()
+        );
+    } else {
+        println!("Cleanup evidence is unavailable.\n");
+    }
+    println!(
+        "| Crate | Confirmed / total | No link | Mapping unknown | Awaiting nightly | Review link |"
+    );
+    println!("| :--- | ---: | ---: | ---: | ---: | ---: |");
+    let mut remaining = 12_000;
+    for (krate, c) in &head.crates {
+        let row = format!(
+            "| `lean-{krate}` | {} / {} | {} | {} | {} | {} |",
             c.covered,
             c.total,
-            c.total - c.covered - c.pending - c.review,
+            c.total - c.covered - c.pending - c.review - c.unknown,
+            c.unknown,
             c.pending,
             c.review
         );
+        if row.len() + 1 > remaining {
+            println!("\nAdditional crates omitted to fit the comment limit.");
+            break;
+        }
+        remaining -= row.len() + 1;
+        println!("{row}");
     }
     println!();
     println!("| Proof group | Required theorems checked | Evidence |");
@@ -744,6 +870,7 @@ fn main() {
         let required = evidence.required.get(group);
         let label = match state {
             Status::Covered => "Inputs match",
+            Status::Unknown => "Mapping unavailable",
             Status::Pending if required.is_none() => "No successful job receipt",
             Status::Pending => "Inputs changed since nightly",
             Status::Review => "Archived gate changed",
@@ -752,9 +879,6 @@ fn main() {
         println!("| {name} | {count} | {label} |");
     }
     println!();
-    if !evidence.required.is_empty() {
-        println!("The scheduled main run checked `{nightly:.8}`.\n");
-    }
     println!(
         "One source-linked property on one target suffices. Shared definitions count once. \
         The 160-v1 results include scalar AArch64, conditional parallel and selected x86 schedules. \
@@ -850,7 +974,8 @@ mod tests {
         ] {
             assert_eq!(after.crates[krate].covered, count, "{krate}");
         }
-        assert_eq!(before.unmapped, after.unmapped);
+        assert!(before.all.unknown > 0);
+        assert_eq!(after.all.unknown, 0);
         assert_eq!(after.unmapped.values().map(Vec::len).sum::<usize>(), 115);
         // The older tree still has different workflow gates.
         let legacy = compare(old_run, &current, &mut cache);
@@ -866,9 +991,13 @@ mod tests {
                     v160\tV160\tsphincs/src/wots/core.rs\trecover_group\tV160.X86.absent\n\
                     dsa\tV160\tsphincs/src/wots/core.rs\tread_window\tV160.X86.recover_window\n\
                     v160\tV160\tshake/src/lib.rs\tdrop\tV160.X86.recover_window\n\
+                    library\tSharedShake.Consumers.wots_take\n\
+                    library\tSharedShake\tsphincs/src/fors.rs\tsign_batch\tSharedShake.Consumers.wots_take\n\
                     library\tCleanup.shake\n\
                     library\tCleanup\tshake/src/lib.rs\tdrop\tCleanup.shake";
         let proof = Evidence::read(sha, rows);
+        assert!(affected(Group::SharedShake, "crates/sphincs/src/fors.rs"));
+        assert_eq!(proof.bindings.len(), 3);
         let mut cache = Cache::new();
         let head = compare(sha, &proof, &mut cache);
         assert_eq!(head.automatic.len(), 1);
@@ -880,6 +1009,24 @@ mod tests {
         assert!(head.cleanup.contains("shake/src/lib.rs:drop"));
         assert!(head.unmapped["shake/src/lib.rs"].contains(&"drop".into()));
         assert_eq!(compare(REVIEWED, &proof, &mut cache).all.covered, 0);
+    }
+
+    #[test]
+    fn missing_receipts_hide_only_possible_automatic_links() {
+        let names = Names::from([
+            "shake/src/lib.rs:only_automatic".into(),
+            "sphincs/src/wots/core.rs:only_automatic".into(),
+            "example/src/lib.rs:never_claimed".into(),
+        ]);
+        let mut proof = simulated();
+        proof.required.remove(&Group::V160);
+        let partial = report(&names, false, &proof, |_| Status::Covered);
+        assert_eq!(partial.all.unknown, 1);
+        assert_eq!(partial.crates["sphincs"].unknown, 1);
+        assert_eq!(partial.unmapped.len(), 2);
+        let full = report(&names, false, &simulated(), |_| Status::Covered);
+        assert_eq!(full.all.unknown, 0);
+        assert_eq!(full.unmapped.len(), 3);
     }
 
     #[test]

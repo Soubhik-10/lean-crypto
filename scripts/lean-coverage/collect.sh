@@ -16,6 +16,10 @@ jq -en --arg job "$1" --argjson groups "$groups" --rawfile audit required.txt \
     ($audit | split("\n") | map(select(length > 0)) | unique) as $required |
     if any($groups[]; . as $g | all($required[]; startswith($g + ".") | not))
     then error("missing Lean audit for " + $job) else . end |
+    # Each listed source checker emits bindings. Other namespaces can
+    # contribute audited theorems without owning any Rust definitions.
+    if any($groups[]; . as $g | all($bindings[]; .[0] != $g))
+    then error("missing source bindings for " + $job) else . end |
     if any($bindings[]; . as [$group, $path, $name, $witness] |
         ($groups | index($group)) == null or
         ($witness | startswith($group + ".") | not) or
