@@ -266,8 +266,7 @@ python3 -I formal/V160/check_search.py "$evidence"
 rustup toolchain install 1.97.1 --profile minimal
 python3 -I -B formal/V160/check_production.py "$evidence"
 python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
-matrix=$(python3 -I scripts/extract_sphincs.py --charon "$(command -v charon)" --v160 | tail -1)
-python3 -I -B formal/V160/check_x86.py "$evidence" "$matrix"
+python3 -I -B formal/V160/check_x86.py "$evidence" --translation-run "$(dirname "$report")"
 cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
 ```
@@ -286,12 +285,19 @@ The [x86 search checker](check_search.py) verifies the scalar evidence and
 source hashes before matching the SSE2 and AVX2 search loops. Under lane-wise
 hash agreement, [X86Search](X86Search.lean) checks search order, scalar tails
 and error priority with the remaining signing stages modeled as scalar.
-`X86Search.json` links this audit to the scalar evidence. The four
-subsequent checks run sequentially. Each directory under
+`X86Search.json` links this audit to the scalar evidence. The daily job
+extracts scalar once, then extracts and checks each of the four x86 profiles
+sequentially. It checks the original revision, source hashes, target flags,
+tool binaries and translation report before reusing the scalar result.
+For a standalone five-profile extraction, pass its directory in place of
+`--translation-run` and its argument. Each directory under
 `formal/.cache/x86-runs/<run>/` retains a generated selection, source and
 body hashes, [axiom audit](X86SourceAudit.lean), and negative controls.
-A missing variant, stale translation, wrong indexed result or reversed
-lane order must fail.
+Each attempted profile records its duration and outcome in `result.json`.
+A local failure leaves a diagnostic log and the remaining profiles run.
+Invalid shared inputs stop the check. Coverage requires all four profiles
+and rejection of a missing variant, stale translation, wrong indexed
+result and reversed lane order.
 
 The [facade checker](check_facade.py) translates [the Rust trait implementations](../../crates/crypto/src/sphincs.rs)
 with the same scalar target and tools, enabling only `sphincs,lean-sphincs/v160`.
