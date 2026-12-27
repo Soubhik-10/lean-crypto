@@ -189,12 +189,15 @@ def algorithm(src):
         raise ValueError("Unexpected SLH index split")
     if tokens(bodies["ascend"]) != tokens("self.leaf=self.tree as usize & ((1<<height)-1); self.tree>>=height;"):
         raise ValueError("Unexpected SLH index transition")
-    require(bodies["public_root"], """
+    if tokens(bodies["public_root"]) != tokens("""
+        assert_eq!(sk_seed.len(),N);
+        assert_eq!(pk_seed.len(),N);
         let hashes=Hashes::new(pk_seed);
         let addr=Address::new(self.layers-1,0);
         hashes.build(addr.domain(TREE,0),self.xmss_height,0,&mut [],|i| {
             hashes.wots_leaf(addr,i,sk_seed,None)
-        })""")
+        })"""):
+        raise ValueError("Unexpected SLH public root construction")
     if tokens(bodies["top_tree_cache_len"]) != tokens("((2<<self.xmss_height)-2)*N") or (
         tokens(bodies["prepare_top_tree"]) != tokens("""
         let sk_seed=&sk[..N];
@@ -345,13 +348,28 @@ def algorithm(src):
         hash.finalize_xof_into(out); }""",
         "Shake256::default().chain(pk_seed)", "self.0.clone().chain(addr.0)",
         "finish(self.start(addr).chain(value))", "finish(self.start(addr).chain(left).chain(right))")
-    require(src["tree"], "let start=(target>>height)<<height;",
-        "while level<height && index & 1==1 { index>>=1; let left=&stack[level];",
-        """if !auth.is_empty() && index==target>>(level+1) {
-            let sibling=if (target>>level)&1==0 { &node } else { left };
-            auth[level*N..][..N].copy_from_slice(sibling);
+    require(src["tree"], "const MAX_HEIGHT:usize=14;",
+        """fn build(&self,tree:Address,height:usize,target:usize,auth:&mut [u8],
+                    mut leaf:impl FnMut(usize)->[u8;N],)->[u8;N] {
+        let mut stack=[[0;N];MAX_HEIGHT+1];
+        let start=(target>>height)<<height;
+        for i in start..start+(1<<height) {
+            let mut node=leaf(i);
+            let mut index=i;
+            let mut level=0;
+            while level<height && index&1==1 {
+                index>>=1;
+                let left=&stack[level];
+                if !auth.is_empty() && index==target>>(level+1) {
+                    let sibling=if (target>>level)&1==0 { &node } else { left };
+                    auth[level*N..][..N].copy_from_slice(sibling);
+                }
+                level+=1;
+                node=self.parent(tree.position(level,index),left,&node);
+            }
+            stack[level]=node;
         }
-        level+=1; node=self.parent(tree.position(level,index),left,&node);""",
+        stack[height] }""",
         """fn climb(&self,tree:Address,mut index:usize,mut node:[u8;N],auth:&[u8],)->[u8;N] {
         for (level,sibling) in auth.chunks_exact(N).enumerate() {
             let (left,right)=if index&1==0 {(node.as_slice(),sibling)} else {(sibling,node.as_slice())};
@@ -370,7 +388,19 @@ def algorithm(src):
             self.short_hashes(indices.map(|i| tree.position(level,i>>level)),&mut nodes,Some(&right),);
         }
         nodes }""",
-            "self.prf.position(0,first+lane)", "self.tree.position(0,first+lane)")
+        "self.prf.position(0,first+lane)", "self.tree.position(0,first+lane)",
+        """fn build(&self,height:usize,target:usize,selected:&mut [u8],auth:&mut [u8],)->[u8;N] {
+        let mut cache=[[0;N];WIDTH];
+        let start=(target>>height)<<height;
+        let end=start+(1<<height);
+        self.hashes.build(self.tree,height,target,auth,|i| {
+            let lane=(i-start)%WIDTH;
+            if lane==0 {
+                let count=(end-i).min(WIDTH);
+                self.group(i,&mut cache[..count],target,selected);
+            }
+            cache[lane]
+        }) }""")
     require(src["wots"], """let (hi,lo)=(byte>>4,byte&15);
         out[2*i]=hi; out[2*i+1]=lo; checksum+=u16::from(30-hi-lo); }
         let end=2*msg.len(); out[end]=(checksum>>8) as u8;
@@ -563,7 +593,22 @@ def bindings(crate, mir):
            for name in paths}
     result = translate(src, mir)
     # Bypass the input hashes here so these controls test the translation itself.
+    # Exercise the promoted constant in release MIR, keeping all key widths
+    # and the declared parameter table intact.
+    head, marker, tail = mir.partition("const <params::Shake256s as sealed::Algorithm>::public_root::promoted[0]")
+    changed_mir = head + marker + tail.replace("const algorithm::SHAKE256S;", "const algorithm::SHAKE256F;", 1)
+    try:
+        dispatch(src["params"], changed_mir)
+    except ValueError as error:
+        if str(error) != "Wrong SLH table for Shake256s::public_root":
+            raise
+    else:
+        raise ValueError("SLH wrong public_root dispatch was accepted")
+
     for path, before, after in (
+        ("lib", "P::public_root(&key.0[..n]", "P::public_root(&key.0[n..2 * n]"),
+        ("algorithm", "if i == target {", "if i != target {"),
+        ("tree", "auth[level * N..]", "auth[(level + 1) * N..]"),
         ("lib", "if nodes.len() != Self::TOP_TREE_CACHE_LEN",
          "nodes.fill(0); if nodes.len() != Self::TOP_TREE_CACHE_LEN"),
         ("lib", "if context.len() > 255 || output.len()",

@@ -38,6 +38,7 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.MlVerdict.recovery, `Dsa.Native.MlVerdict.roundtrip]
   if variants.any (·.startsWith "Slh") then
     for v in variants.filter (·.startsWith "Slh") do
+      required := Name.str (Name.str `Dsa.Native v) "construction" :: required
       required := Name.str (Name.str `Dsa.Native v) "verifier" :: required
       required := Name.str (Name.str `Dsa.Native v) "source" :: required
       required := Name.str (Name.str `Dsa.Native v) "prepared" :: required
@@ -52,6 +53,15 @@ private def audit (variants : List String) : CoreM Unit := do
       `Dsa.Native.SlhWrapper.deterministic, `Dsa.Native.SlhWrapper.randomized,
       `Dsa.Native.SlhWrapper.before_draw, `Dsa.Native.SlhWrapper.draw_failure,
       `Dsa.Native.SlhWrapper.verification, `Dsa.Native.SlhWrapper.refines, `Dsa.Native.SlhWrapper.outcomes,
+      `Dsa.Native.Slh.Construction.write_slot, `Dsa.Native.Slh.Construction.record_eq,
+      `Dsa.Native.Slh.Construction.push_eq, `Dsa.Native.Slh.Construction.build_by,
+      `Dsa.Native.Slh.Construction.selected_eq, `Dsa.Native.Slh.Construction.root_dispatch,
+      `Dsa.Native.Slh.Construction.checked_iff, `Dsa.Native.Slh.Construction.generated,
+      `Dsa.Native.Slh.Construction.encoding, `Dsa.Native.Slh.Construction.prf_independent,
+      `Dsa.Native.Slh.Construction.shared_width, `Dsa.Native.Slh.Construction.ready,
+      `Dsa.Native.Slh.Construction.scalar, `Dsa.Native.Slh.Construction.cached_eq,
+      `Dsa.Native.Slh.Construction.fors_eq, `Dsa.Native.Slh.Construction.layers_eq,
+      `Dsa.Native.Slh.Construction.sign_eq, `Dsa.Native.Slh.Construction.signed,
       `Dsa.Native.Slh.Verify.guards, `Dsa.Native.Slh.Verify.boundary, `Dsa.Native.Slh.Verify.rejected,
       `Dsa.Native.Slh.Verify.consume, `Dsa.Native.Slh.Verify.zip_sizes, `Dsa.Native.Slh.Verify.paths_eq,
       `Dsa.Native.Slh.Verify.climb_eq, `Dsa.Native.Slh.Verify.forest_eq, `Dsa.Native.Slh.Verify.walk_eq,

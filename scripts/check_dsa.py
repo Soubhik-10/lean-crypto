@@ -137,7 +137,7 @@ def check_native(build, native, compile_module, lean, evidence):
             compile_module("Dsa/Native/SlhSchedule")
             for module in ("Dsa/Native/SlhWire", "Dsa/Native/SlhCache",
                            "Dsa/Native/SlhEngine", "Dsa/SlhWrapper", "Dsa/Native/SlhEffects",
-                           "Dsa/Native/SlhVerify"):
+                           "Dsa/Native/SlhVerify", "Dsa/Native/SlhConstruction"):
                 compile_module(module)
             compile_module("Dsa/Native/SlhBatch")
         else:
