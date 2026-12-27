@@ -145,7 +145,20 @@ jobs:
           (cd formal/.cache/leanVM/formal/Statement && lake build +Statement.LeanSphincs +Statement.Fast.Keccak)
       - name: Build the observable standard-library and hashing models
         run: |
-          python3 -I scripts/prepare_batching.py
+          # Both checkouts use their own pinned downloader. It rechecks every
+          # cached digest, so a retry resumes at the first missing module.
+          set -o pipefail
+          log="$RUNNER_TEMP/prepare-batching.log"
+          for delay in 0 5 15 45; do
+            sleep "$delay"
+            if python3 -I scripts/prepare_batching.py 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$delay" == 45 ]] || ! grep -Eq '^urllib\.error\.HTTPError: HTTP Error (408|429|500|502|503|504):' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Transient error fetching a pinned proof input, retrying"
+          done
           if [[ "${{ inputs.v160 }}" != "true" ]]; then
             (cd formal && lake build Batching)
           fi
