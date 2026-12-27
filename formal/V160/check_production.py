@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "scripts")]
 import check_fast_keccak as fast
+import check_shake as shake
 import check_search as search
 
 scalar = search.scalar
@@ -146,6 +147,50 @@ def recognize(src):
             tree_index += WIDTH;
         }
     """)
+    require("fors.rs", "const FORS_TREE: u32 = 3;")
+    require("fors.rs", """
+        let bases = core::array::from_fn(|lane| ((first + lane) as u32) << FORS_HEIGHT);
+        let targets = core::array::from_fn::<_, WIDTH, _>(|lane| leaf_position(digest, first + lane));
+        address.set_domain(FORS_PRF, key_pair);
+        let mut readers = bases.map(|base| {
+            address.set_position(0, base);
+            address.secrets(seed)
+        });
+        address.set_domain(FORS_TREE, key_pair);
+        let mut addresses = core::array::from_fn(|_| address.clone());
+        let mut stack = [[Node::ZERO; WIDTH]; FORS_HEIGHT as usize + 1];
+        for leaf in 0..1 << FORS_HEIGHT {
+            let mut positions = bases.map(|base| base + leaf);
+            let values = core::array::from_fn(|lane| {
+                let secret = Node::new(readers[lane].take());
+                if positions[lane] == targets[lane] {
+                    openings[lane][..NODE_BYTES].copy_from_slice(secret.as_slice());
+                }
+                secret
+            });
+            HashContext::set_positions(&mut addresses, 0, positions);
+            let mut nodes = HashContext::hash_nodes(&mut addresses, values);
+            let mut height = 0;
+            while height < FORS_HEIGHT && positions[0] & 1 == 1 {
+                let left = &stack[height as usize];
+                let parents = positions.map(|index| index >> 1);
+                for lane in 0..WIDTH {
+                    let target = targets[lane] >> height;
+                    if parents[lane] == target >> 1 {
+                        let sibling = if target & 1 == 0 { nodes[lane] } else { left[lane] };
+                        let offset = (height as usize + 1) * NODE_BYTES;
+                        openings[lane][offset..offset + NODE_BYTES].copy_from_slice(sibling.as_slice());
+                    }
+                }
+                height += 1;
+                HashContext::set_positions(&mut addresses, height, parents);
+                nodes = HashContext::hash_parents(&mut addresses, &nodes, *left, positions);
+                positions = parents;
+            }
+            stack[height as usize] = nodes;
+        }
+        stack[FORS_HEIGHT as usize]
+    """)
     require("fors.rs", """
         let nodes = recover_batch(&mut addresses, openings, positions);
         super::hash::append_nodes(roots, &nodes);
@@ -159,6 +204,12 @@ def controls(src):
         ("swapped lane", "hash.rs", "word.to_array()[lane]", "word.to_array()[lane ^ 1]"),
         ("message width", "hash.rs", "usize = batch::MESSAGE_WIDTH;", "usize = batch::WIDTH;"),
         ("shared word", "hash.rs", "*word |= Word::new", "*word = Word::new"),
+        ("reader feature", "hash.rs", '#[cfg(feature = "shared-shake")]',
+         '#[cfg(not(feature = "shared-shake"))]'),
+        ("reader reset", "fors.rs", "readers[lane].take()", "address.secrets(seed).take()"),
+        ("wrong sibling", "fors.rs", "if target & 1 == 0", "if target & 1 != 0"),
+        ("wrong stack slot", "fors.rs", "stack[height as usize] = nodes;",
+         "stack[height as usize + 1] = nodes;"),
         ("reversed join", "tree.rs", "let (left, right) = rayon_core::join",
          "let (right, left) = rayon_core::join"),
     ):
@@ -255,13 +306,27 @@ def main(path):
     sources = {name: (ROOT / name).read_text(encoding="utf-8") for name in fast.PINS}
     if {name: fast.sha(s) for name, s in sources.items()} != fast.PINS:
         raise ValueError("changed fast-keccak implementation")
+    # The shared Rust module contains the compiler-derived bindings for all
+    # consumers. Rebuild it here so the proof needs no other job's artifacts.
+    reader_sources = shake.snapshot()
+    compiler, source, *consumers = shake.emit_inputs(run)
+    calls = shake.consumer_bindings(*consumers) + shake.scalar_calls(shake.call_sources()[0])
     modules = {
+        "LeanCrypto/Hash": (HERE.parent / "LeanCrypto/Hash.lean").read_bytes(),
+        "LeanCrypto/Shake": (HERE.parent / "LeanCrypto/Shake.lean").read_bytes(),
+        "SharedShake/Rust": shake.bindings(source, calls).encode(),
+        "SharedShake/Contracts": (HERE.parent / "SharedShake/Contracts.lean").read_bytes(),
+        "SharedShake/Optimized": (HERE.parent / "SharedShake/Optimized.lean").read_bytes(),
+        "V160/Reader": (HERE / "Reader.lean").read_bytes(),
         "Batching/Constants": (HERE.parent / "Batching/Constants.lean").read_bytes(),
         "Batching/Bytes": (HERE.parent / "Batching/Bytes.lean").read_bytes(),
         "FastKeccak/Rust": fast.translate(sources).encode(),
         **{"FastKeccak/" + name: (HERE.parent / "FastKeccak" / (name + ".lean")).read_bytes()
            for name in ("Contracts", "Access", "Dispatch")},
         "V160/ProductionLanes": (HERE / "ProductionLanes.lean").read_bytes(),
+        "X86Lanes": (HERE / "X86Lanes.lean").read_bytes(),
+        "Dsa/Native/SlhTree": (HERE.parent / "Dsa/Native/SlhTree.lean").read_bytes(),
+        "V160/ProductionFors": (HERE / "ProductionFors.lean").read_bytes(),
         "V160/Production": (HERE / "Production.lean").read_bytes(),
         "ProductionAudit": (HERE / "ProductionAudit.lean").read_bytes(),
     }
@@ -270,19 +335,21 @@ def main(path):
         if re.search(rb"\b(?:sorry|sorryAx|admit|axiom|native_decide|implemented_by|ofReduceBool|skipKernelTC)\b", data):
             raise ValueError("proof escape in " + name)
         output = run / (name + ".lean")
-        output.parent.mkdir(exist_ok=True)
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
         log = scalar.check(run, name, env)
     if "audited production 160-v1" not in log:
         raise RuntimeError("missing production audit")
     if base["pins"]["rust"]["sources"] != scalar.translation.extraction.source_snapshot():
         raise RuntimeError("160-v1 source changed during proof run")
+    if reader_sources != shake.snapshot():
+        raise RuntimeError("SHAKE inputs changed during proof run")
     evidence = {
-        "scope": "Production lane projections and pool model under external reader and scheduler contracts",
+        "scope": "Production lane projections, shared SHAKE256 reader and pool model. External sha3 and scheduler contracts.",
         "scalar": sha(path.read_bytes()), "search": sha((run / "X86Search.json").read_bytes()),
         "rust": base["pins"]["rust"], "fast_keccak": fast.PINS,
-        "shared_shake": {p.relative_to(ROOT).as_posix(): fast.sha(p.read_text(encoding="utf-8"))
-                         for p in sorted((ROOT / "crates/shake/src").rglob("*.rs"))},
+        "shared_shake": {"sources": reader_sources, "compiler": compiler, "mir": shake.digest(source),
+                         "consumers": [shake.digest(mir) for mir in consumers]},
         "rustc": subprocess.check_output(["rustc", "-Vv"], text=True),
         "checker": sha(Path(__file__).read_bytes()), "translator": sha(Path(fast.__file__).read_bytes()),
         "modules": {k: sha(v) for k, v in modules.items()},

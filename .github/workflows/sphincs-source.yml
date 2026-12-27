@@ -207,7 +207,9 @@ jobs:
       # Both x86 checks need the search evidence. The facade only needs the scalar run.
       - name: Check accelerated and parallel 160-v1 configurations
         if: inputs.v160 && !cancelled() && steps.search.outcome == 'success'
-        run: python3 -I -B formal/V160/check_production.py "$SCALAR_EVIDENCE"
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          python3 -I -B formal/V160/check_production.py "$SCALAR_EVIDENCE"
       - name: Check 160-v1 facade contracts
         if: inputs.v160 && !cancelled() && steps.source.outcome == 'success'
         run: |

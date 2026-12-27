@@ -457,7 +457,9 @@ fn affected(group: Group, path: &str) -> bool {
                 || (path.starts_with("scripts/dsa_") && path.ends_with(".py"))
         }
         Group::V160 => {
-            crate_input("sphincs")
+            ["sphincs", "shake", "ml-dsa", "slh-dsa"]
+                .into_iter()
+                .any(crate_input)
                 || codecs
                 || permutation
                 || path.starts_with("crates/sphincs/tests/vectors/v160/")
@@ -471,6 +473,14 @@ fn affected(group: Group, path: &str) -> bool {
                         | "crates/crypto/src/traits.rs"
                         | "crates/crypto/src/sphincs.rs"
                         | "formal/Adapters/V160.lean"
+                        | "formal/Dsa/Native/SlhTree.lean"
+                        | "formal/LeanCrypto/Hash.lean"
+                        | "formal/LeanCrypto/Shake.lean"
+                        | "formal/SharedShake/Contracts.lean"
+                        | "formal/SharedShake/Optimized.lean"
+                        | "scripts/check_shake.py"
+                        | "scripts/keccak_lanes.py"
+                        | "scripts/dsa_native_mir.py"
                         | "formal/LeanCrypto/Merkle.lean"
                         | "formal/LeanCrypto/Signature.lean"
                         | "formal/extractor.json"
@@ -896,6 +906,13 @@ mod tests {
         let shared = check("formal/Batching/Keccak.lean");
         for group in [FastKeccak, KeccakStream, SharedShake, V160] {
             assert_eq!(shared.groups[&group], Status::Pending);
+        }
+        for input in [
+            "crates/shake/src/lib.rs",
+            "formal/SharedShake/Optimized.lean",
+            "scripts/check_shake.py",
+        ] {
+            assert_eq!(check(input).groups[&V160], Status::Pending);
         }
         for &group in live.groups.keys() {
             let changed = check(group.audits()[0]);
