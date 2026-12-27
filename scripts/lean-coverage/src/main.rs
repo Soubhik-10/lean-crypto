@@ -458,9 +458,8 @@ fn affected(group: Group, path: &str) -> bool {
                 || (path.starts_with("scripts/dsa_") && path.ends_with(".py"))
         }
         Group::V160 => {
-            ["sphincs", "shake", "ml-dsa", "slh-dsa"]
-                .into_iter()
-                .any(crate_input)
+            crate_input("sphincs")
+                || crate_input("shake")
                 || codecs
                 || batching
                 || crate_input("keccak-lanes")
@@ -926,11 +925,31 @@ mod tests {
         }
         for input in [
             "crates/shake/src/lib.rs",
+            "crates/sphincs/src/hash.rs",
+            "crates/sphincs/src/fors.rs",
+            "crates/sphincs/src/wots/core.rs",
+            "formal/SharedShake/Contracts.lean",
             "formal/SharedShake/Optimized.lean",
             "scripts/check_shake.py",
+            "scripts/keccak_lanes.py",
+            "scripts/dsa_native_mir.py",
         ] {
-            assert_eq!(check(input).groups[&V160], Status::Pending);
+            let changed = check(input);
+            assert_eq!(changed.groups[&V160], Status::Pending, "{input}");
+            assert_ne!(changed.groups[&SharedShake], Status::Covered, "{input}");
         }
+        for input in [
+            "crates/ml-dsa/src/native/polynomial.rs",
+            "crates/slh-dsa/src/algorithm/hash.rs",
+        ] {
+            let changed = check(input);
+            assert_eq!(changed.groups[&V160], Status::Covered, "{input}");
+            assert_eq!(changed.groups[&Dsa], Status::Pending, "{input}");
+            assert_eq!(changed.groups[&SharedShake], Status::Pending, "{input}");
+        }
+        let dsa = check("formal/SharedShake/Dsa.lean");
+        assert_eq!(dsa.groups[&V160], Status::Covered);
+        assert_eq!(dsa.groups[&SharedShake], Status::Pending);
         for &group in live.groups.keys() {
             let changed = check(group.audits()[0]);
             let mut expected = live.groups.clone();

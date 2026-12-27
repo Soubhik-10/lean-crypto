@@ -93,8 +93,9 @@ Recreating a FORS reader for each leaf must fail source recognition.
 | [SLH-DSA](../../crates/slh-dsa/src/algorithm/hash.rs) `Hashes::new`, `node`, `parent` | A copy of the seeded state absorbs the 32-byte address followed by the value or both children in order. The first N bytes match one-shot SHAKE256. |
 | [160-v1](../../crates/sphincs/src/signing.rs) `expand_key` and [HashContext](../../crates/sphincs/src/hash.rs) | The tag, kept height and domain form the exact 42-byte prefix before the 32-byte seed. Two reads on the same reader produce the first 20 bytes and the next 32 bytes. |
 
-The [consumer theorems](../SharedShake/Contracts.lean) also cover these
-production uses of `shared-shake`.
+The library checks both the [DSA consumers](../SharedShake/Dsa.lean)
+and the [160-v1 reader](../SharedShake/Contracts.lean) for these production
+uses of `shared-shake`.
 
 * ML-DSA-44 and ML-DSA-65 split the 128-byte expansion after bytes 32
   and 96. Both hash the encoded key and the pure-mode message, then bind

@@ -200,8 +200,12 @@ dispatch contracts and the first lane's merge condition. It takes the
 29-byte base, key index and selected leaves as inputs. The final scalar
 opening is outside the batched loop.
 
-The [production audit](ProductionAudit.lean) regenerates the shared reader
-bindings from release MIR. Controls change the reader selection, reset a
+The [production audit](ProductionAudit.lean) regenerates the shared stream
+and 160-v1 reader bindings directly from two release MIR invocations for
+`lean-shake` and `lean-sphincs`. The library job additionally generates
+the three DSA inputs for [its separate proofs](../SharedShake/Dsa.lean).
+Each job logs the invocation count and elapsed time for this step.
+Controls change the reader selection, reset a
 lane, alter a sibling or stack slot, swap lanes and change dispatch. The
 Rust recognizers, mapping from slices to slots, SIMD and scheduler contracts,
 [dispatch assumptions](../FastKeccak/README.md), external `sha3` and Alloy

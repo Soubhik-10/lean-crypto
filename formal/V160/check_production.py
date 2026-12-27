@@ -306,11 +306,10 @@ def main(path):
     sources = {name: (ROOT / name).read_text(encoding="utf-8") for name in fast.PINS}
     if {name: fast.sha(s) for name, s in sources.items()} != fast.PINS:
         raise ValueError("changed fast-keccak implementation")
-    # The shared Rust module contains the compiler-derived bindings for all
-    # consumers. Rebuild it here so the proof needs no other job's artifacts.
-    reader_sources = shake.snapshot()
-    compiler, source, *consumers = shake.emit_inputs(run)
-    calls = shake.consumer_bindings(*consumers) + shake.scalar_calls(shake.call_sources()[0])
+    # Rebuild the shared stream and reader without any library job artifacts.
+    reader_sources = shake.snapshot(dsa=False)
+    compiler, source, consumers = shake.emit_inputs(run, dsa=False)
+    calls = shake.reader_bindings(consumers["sphincs"], shake.call_sources(shake.READER_FILES))
     modules = {
         "LeanCrypto/Hash": (HERE.parent / "LeanCrypto/Hash.lean").read_bytes(),
         "LeanCrypto/Shake": (HERE.parent / "LeanCrypto/Shake.lean").read_bytes(),
@@ -342,14 +341,14 @@ def main(path):
         raise RuntimeError("missing production audit")
     if base["pins"]["rust"]["sources"] != scalar.translation.extraction.source_snapshot():
         raise RuntimeError("160-v1 source changed during proof run")
-    if reader_sources != shake.snapshot():
+    if reader_sources != shake.snapshot(dsa=False):
         raise RuntimeError("SHAKE inputs changed during proof run")
     evidence = {
         "scope": "Production lane projections, shared SHAKE256 reader and pool model. External sha3 and scheduler contracts.",
         "scalar": sha(path.read_bytes()), "search": sha((run / "X86Search.json").read_bytes()),
         "rust": base["pins"]["rust"], "fast_keccak": fast.PINS,
         "shared_shake": {"sources": reader_sources, "compiler": compiler, "mir": shake.digest(source),
-                         "consumers": [shake.digest(mir) for mir in consumers]},
+                         "consumers": {name: shake.digest(text) for name, text in consumers.items()}},
         "rustc": subprocess.check_output(["rustc", "-Vv"], text=True),
         "checker": sha(Path(__file__).read_bytes()), "translator": sha(Path(fast.__file__).read_bytes()),
         "modules": {k: sha(v) for k, v in modules.items()},
