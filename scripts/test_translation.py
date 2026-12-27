@@ -6,7 +6,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
+from io import BytesIO
+import sys
+from urllib.error import HTTPError, URLError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sphincs_v160
+import prepare_batching
+import prepare_rust_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("translate_sphincs", ROOT / "scripts/translate_sphincs.py")
@@ -245,6 +253,79 @@ class TranslationGuards(unittest.TestCase):
         (self.run / "Generated.lean").write_text("module")
         result = subprocess.CompletedProcess([], 2, stdout="")
         self.assertFalse(translation.summarize(result, self.run)[0])
+
+
+class ProofDownloads(unittest.TestCase):
+    rev = "a" * 40
+    digest = hashlib.sha256(b"module").hexdigest()
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fetch = self.enterContext(patch("urllib.request.urlopen"))
+        self.sleep = self.enterContext(patch("time.sleep"))
+
+    def test_retry_one_transfer_and_reuse_verified_cache_offline(self):
+        pin = {"revision": self.rev, "files": {"Lib/A.lean": self.digest, "Lib/B.lean": self.digest}}
+        self.fetch.side_effect = [BytesIO(b"module"), URLError(TimeoutError()),
+                                  HTTPError("", 429, "", {}, None), HTTPError("", 503, "", {}, None),
+                                  BytesIO(b"module")]
+        prepare_batching.prepare_modules("org/Lib", pin, False, self.root)
+        self.assertEqual(self.sleep.call_args_list, [call(5), call(15), call(45)])
+        self.assertEqual([c.args[0].split("/")[-1] for c in self.fetch.call_args_list],
+                         ["A.lean", "B.lean", "B.lean", "B.lean", "B.lean"])
+        self.fetch.reset_mock()
+        prepare_batching.prepare_modules("org/Lib", pin, True, self.root)
+        (self.root / "Lib/A.lean").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            prepare_batching.prepare_modules("org/Lib", pin, False, self.root)
+        self.fetch.assert_not_called()
+
+    def test_exhaustion_and_permanent_failures(self):
+        pin = {"revision": self.rev, "files": {"Lib/A.lean": self.digest}}
+        with self.assertRaisesRegex(ValueError, "missing cached"):
+            prepare_batching.prepare_modules("org/Lib", pin, True, self.root)
+        with self.assertRaisesRegex(RuntimeError, "invalid runtime"):
+            prepare_rust_runtime.archive_url({"url": "https://github.com/org/Lib", "rev": "main"})
+        self.fetch.assert_not_called()
+        for failure, error, attempts in [(TimeoutError(), TimeoutError, 4),
+                                         (HTTPError("", 404, "", {}, None), HTTPError, 1),
+                                         (BytesIO(b"changed"), ValueError, 1)]:
+            with self.subTest(error=error), self.assertRaises(error):
+                self.fetch.side_effect = [failure] * attempts
+                prepare_batching.prepare_modules("org/Lib", pin, False, self.root)
+            self.assertEqual(self.fetch.call_count, attempts)
+            self.assertEqual(self.sleep.call_count, attempts - 1)
+            self.assertFalse((self.root / "Lib/A.lean").exists())
+            self.fetch.reset_mock()
+            self.sleep.reset_mock()
+
+    def test_checkout_requires_revision_and_digest(self):
+        module = "Scheme/Spec.lean"
+        pin = {"scheme": {"repository": "ethereum/lean-sphincs", "revision": self.rev,
+                          "files": {module: self.digest}},
+               "model": {"repository": "leanEthereum/leanVM", "revision": "b" * 40, "files": {}}}
+        checkout = self.root / ".cache/scheme"
+        source = checkout / "formal" / module
+        source.parent.mkdir(parents=True)
+        (checkout / ".git").mkdir()
+        source.write_bytes(b"changed")
+        with (patch.object(check_sphincs_v160, "FORMAL", self.root),
+              patch("subprocess.check_output", return_value=self.rev) as head):
+            with self.assertRaisesRegex(ValueError, "hash differs"):
+                check_sphincs_v160.reference_sources(pin)
+            head.assert_called_once_with(["git", "rev-parse", "--verify", "HEAD"], cwd=checkout, text=True)
+            source.write_bytes(b"module")
+            self.assertEqual(check_sphincs_v160.reference_sources(pin), {module: b"module"})
+            self.fetch.assert_not_called()
+            pin["scheme"]["revision"] = "invalid"
+            with self.assertRaisesRegex(ValueError, "invalid scheme revision"):
+                check_sphincs_v160.reference_sources(pin)
+            self.fetch.assert_not_called()
+            pin["scheme"]["revision"] = "c" * 40
+            self.fetch.return_value = BytesIO(b"module")
+            self.assertEqual(check_sphincs_v160.reference_sources(pin), {module: b"module"})
+            self.fetch.assert_called_once_with(
+                f"https://raw.githubusercontent.com/ethereum/lean-sphincs/{'c' * 40}/formal/{module}", timeout=60)
 
 
 if __name__ == "__main__":

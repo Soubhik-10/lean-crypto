@@ -11,9 +11,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
-import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prepare_batching import download
+
 ROOT = Path(__file__).resolve().parents[1]
 
 STDLIB_MODELS = frozenset([
@@ -126,6 +130,15 @@ def prepare_stdlib_model(runtime, stock):
     validate_stdlib_model(runtime, stock)
 
 
+def archive_url(package):
+    if not re.fullmatch(r"https://github\.com/[\w-]+/[\w-][\w.-]*", package["url"]) or not re.fullmatch(
+        "[0-9a-f]{40}", package["rev"]
+    ):
+        raise RuntimeError("invalid runtime dependency pin")
+    repo = package["url"].removeprefix("https://github.com/").removesuffix(".git")
+    return f"https://codeload.github.com/{repo}/tar.gz/{package['rev']}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, type=Path, help="Tool cache, preferably on native Linux storage")
@@ -133,6 +146,10 @@ def main():
     parser.add_argument("--offline", action="store_true", help="Check existing sources without network/cache downloads")
     args = parser.parse_args()
     toolchain_pin = json.loads((ROOT / "formal/extractor.json").read_text(encoding="utf-8"))
+    if toolchain_pin["aeneas"]["repository"] != "AeneasVerif/aeneas" or not re.fullmatch(
+        "[0-9a-f]{40}", toolchain_pin["aeneas"]["revision"]
+    ):
+        raise RuntimeError("invalid Aeneas pin")
     source = ROOT / "formal/.cache" / ("aeneas-" + toolchain_pin["aeneas"]["revision"]) / "backends/lean"
     if not source.is_dir():
         raise RuntimeError("Install the pinned Aeneas source archive in " + str(source.parent.parent))
@@ -149,6 +166,7 @@ def main():
         raise RuntimeError('runtime dependency pins changed; use a fresh runtime directory')
     identities=[]
     for package in pin['packages']:
+        url = archive_url(package)
         name=package['name']
         dest=packages/name
         if not dest.resolve().is_relative_to(root) or not name.replace("-", "").replace("_", "").isalnum():
@@ -156,19 +174,18 @@ def main():
         if not dest.exists():
             if args.offline:
                 raise RuntimeError("missing offline dependency: " + name)
-            repo=package['url'].removeprefix('https://github.com/').removesuffix('.git')
-            url='https://codeload.github.com/'+repo+'/tar.gz/'+package['rev']
             archive=root/(name+'.tar.gz')
             if not archive.exists():
-                with urllib.request.urlopen(url, timeout=60) as response:
-                    archive.write_bytes(response.read())
+                archive.write_bytes(download(url))
             print('Preparing',name,flush=True)
             with tarfile.open(archive) as tar:
                 members=tar.getmembers()
                 prefix=members[0].name.split('/')[0]
+                if not prefix.endswith("-" + package["rev"]):
+                    raise RuntimeError("runtime archive revision mismatch")
                 # Reject absolute and escaping paths before extracting the pinned archive.
                 for member in members:
-                    if member.name.startswith('/') or '..' in Path(member.name).parts:
+                    if member.name.startswith('/') or '..' in Path(member.name).parts or member.name.split('/')[0] != prefix:
                         raise RuntimeError('invalid archive path')
                 staging=root/('unpack-'+name)
                 staging.mkdir(exist_ok=True)

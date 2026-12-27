@@ -8,9 +8,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 import tomllib
-from urllib.request import urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prepare_batching import download
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -34,16 +37,24 @@ def reference_sources(pin):
         rev = entry["revision"]
         if entry["repository"] != repo or not re.fullmatch("[0-9a-f]{40}", rev):
             raise ValueError(f"invalid {name} revision")
+        checkout = FORMAL / ".cache" / ("scheme" if name == "scheme" else "leanVM")
+        pinned = (checkout / ".git").exists() and subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD"], cwd=checkout, text=True
+        ).strip() == rev
         for module, digest in entry["files"].items():
             if not re.fullmatch(r"(?:[a-zA-Z0-9_]+/)+[a-zA-Z0-9_]+\.lean", module):
                 raise ValueError(f"invalid reference module {module}")
+            if not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError(f"invalid reference digest for {module}")
             cache = FORMAL / ".cache/v160-inputs" / rev / module
+            local = checkout / "formal" / module
             if cache.exists():
                 data = cache.read_bytes()
+            elif pinned and local.is_file():
+                data = local.read_bytes()
             else:
                 url = f"https://raw.githubusercontent.com/{repo}/{rev}/formal/{module}"
-                with urlopen(url, timeout=60) as response:
-                    data = response.read()
+                data = download(url)
             if sha(data) != digest:
                 raise ValueError(f"reference hash differs for {module}")
             if not cache.exists():
