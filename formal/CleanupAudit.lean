@@ -5,6 +5,9 @@ open Lean
 private def audit : CoreM Unit := do
   let required : List Name := [
     `Cleanup.caller_storage, `Cleanup.release_after_wipe, `Cleanup.return_empty, `Cleanup.of_checked,
+    `Cleanup.move_owner, `Cleanup.live_access, `Cleanup.unwind_checked, `Cleanup.signing_rng,
+    `Cleanup.ml_dsa_unwind, `Cleanup.slh_dsa_unwind, `Cleanup.ecdsa_unwind,
+    `Cleanup.shake_unwind, `Cleanup.sphincs_unwind,
     `Cleanup.clone_drops_separately, `Cleanup.ml_dsa, `Cleanup.slh_dsa,
     `Cleanup.ecdsa, `Cleanup.shake, `Cleanup.sphincs]
   let count ← LeanCrypto.audit [`Cleanup] required
