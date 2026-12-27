@@ -1,8 +1,10 @@
 module
 public import V160.ProductionLanes
+public import V160.Reader
 public import V160.X86Search
 public import LeanSphincs.Parallel
 public import RustCrypto.Hash.Statement
+import all LeanSphincs.Contracts
 
 @[expose] public section
 namespace V160.Production
@@ -83,6 +85,35 @@ open Source (Block native signedBytes messageOf)
 
 def keygen (p : Plan k) (seed : Block 32#usize) :=
   execute p (Spec.keygen (native seed.val) Spec.Profile.standard.b)
+
+theorem reader_prefix (base : _root_.Vector UInt8 29) (domain : UInt8) (key pos : UInt32)
+    (pk : Bytes) (layer tree : Nat)
+    (h : base.toList = pk ++ Spec.be 1 layer ++ Spec.be 8 tree) :
+    SharedShake.Consumers.address base domain key pos =
+      pk ++ Spec.adrs layer tree domain.toNat key.toNat 0 pos.toNat := by
+  rw [Reader.address_bytes, h, Spec.adrs]
+  simp only [LeanCrypto.BigEndian.encode, Spec.be, List.append_assoc]
+
+/-- Substitute the two actual shared-reader outputs for the public seed
+    and PRF key. Keep the already constructed root and cached paths. -/
+def sharedKey (p : Plan k) (seed : Block 32#usize) : Spec.SecretKey :=
+  let o := (Reader.expand ⟨(native seed.val).toArray, by simp [native]⟩).1
+  {(keygen p seed).2 with P := o.take Spec.N, prf := o.drop Spec.N}
+
+theorem shared_key (p : Plan k) (seed : Block 32#usize) :
+    sharedKey p seed = (keygen p seed).2 := by
+  have domain : SharedShake.keyPrefix = Spec.TAG ++ List.replicate 8 0 ++
+      Spec.be 1 Spec.Profile.standard.b ++ Spec.adrs 0 0 Spec.KEYS := by decide +kernel
+  have len : (SharedShake.keyPrefix ++ native seed.val).length = 74 := by
+    simp [SharedShake.v160_prefix.2.1, native]
+  let input : _root_.Vector UInt8 32 := ⟨(native seed.val).toArray, by simp [native]⟩
+  have raw : input.toList = native seed.val := by simp [input, _root_.Vector.toList]
+  have expansion : (Reader.expand input).1 =
+      run (Spec.shake256 (SharedShake.keyPrefix ++ native seed.val) 52) := by
+    rw [Reader.expanded, raw, Source.run_shake _ len]
+  rw [sharedKey, expansion, domain, keygen, execute_eq]
+  simp only [Spec.keygen, ite_eq_left (by decide : Spec.Profile.standard.b < 20),
+    run_bind, run_pure, show Spec.N + 32 = 52 by rfl]
 
 theorem generated (p : Plan k) (seed : Block 32#usize) :
     signing.SigningKey.from_seed seed ⦃ key =>
@@ -231,6 +262,25 @@ theorem cached (p : Plan k) (pool : Bool) (key : signing.SigningKey) (msg : Bloc
   unfold entry
   rw [Source.sign_parallel_eq_cached key msg hk ht]
   simpa only [ite_self] using result
+
+/-- One-shot and cached signing (including the pool path) use the same
+    shared expansion even on a detailed search error. -/
+theorem shared_sign (p : Plan k) (pool : Bool) (seed : Block 32#usize)
+    (key : signing.SigningKey) (msg : Block 40#usize)
+    (formed : signing.SigningKey.from_seed seed = ok key) :
+    (signing.sign seed msg ⦃ out => signedBytes out = sign p (sharedKey p seed) (messageOf msg) ⦄) ∧
+    (entry pool key msg ⦃ out => signedBytes out = sign p (sharedKey p seed) (messageOf msg) ⦄) := by
+  have state := generated p seed
+  rw [formed, WP.spec_ok] at state
+  obtain ⟨hs,hk,ht⟩ := state
+  subst seed
+  rw [shared_key]
+  refine ⟨?_, cached p pool key msg hk ht⟩
+  have fields := keygen_fields ⟨(native key.seed.val).toArray, by simp [native]⟩
+  simp only [_root_.Vector.toList] at fields
+  obtain ⟨pk, size, _, _, _, hb, _⟩ := fields
+  rw [keygen, execute_eq, detailed _ _ _ (pk ▸ size) hb]
+  exact Source.sign_reference key.seed msg
 
 /-- The key is shared by reference. Any list of pool/serial calls can
     use that same generated cache, including calls following an error. -/

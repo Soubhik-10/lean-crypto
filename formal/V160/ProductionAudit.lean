@@ -1,6 +1,13 @@
 module
 import all V160.Production
 import all V160.ProductionLanes
+import all V160.Reader
+import all V160.ProductionFors
+import all SharedShake.Optimized
+import all SharedShake.Contracts
+import all SharedShake.Rust
+import all LeanCrypto.Shake
+import all Dsa.Native.SlhTree
 import all FastKeccak.Access
 import all FastKeccak.Dispatch
 import all FastKeccak.Contracts
@@ -16,7 +23,14 @@ open Lean Elab Command
 
 run_cmd do
   let count ← liftCoreM <| LeanCrypto.audit [`V160.Production, `FastKeccak, `Batching.Bytes,
-      `Batching.Constants, `Batching.KeccakModel] [
+      `Batching.Constants, `Batching.KeccakModel, `SharedShake, `LeanCrypto.Shake, `Dsa.Native.Slh.Tree] [
+    `V160.Production.Reader.output_eq, `V160.Production.Reader.init, `V160.Production.Reader.next,
+    `V160.Production.Reader.expansion, `V160.Production.Reader.wots, `V160.Production.Reader.fors,
+    `V160.Production.Reader.expanded, `V160.Production.Reader.be32_bytes, `V160.Production.Reader.address_bytes,
+    `V160.Production.reader_prefix, `V160.Production.wots_groups,
+    `V160.Production.shared_key, `V160.Production.shared_sign,
+    `V160.Production.Fors.merge, `V160.Production.Fors.stack, `V160.Production.Fors.tree,
+    `V160.Production.Fors.node_bytes, `V160.Production.Fors.hash_bytes, `V160.Production.Fors.opening,
     `FastKeccak.call_contracts, `FastKeccak.native_exception, `FastKeccak.kernel_bytes,
     `FastKeccak.portable_node, `FastKeccak.lane_order, `FastKeccak.fallback_layout,
     `V160.Production.widths, `V160.Production.node_lane, `V160.Production.parent_lane,

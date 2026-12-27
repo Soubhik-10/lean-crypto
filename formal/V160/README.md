@@ -180,15 +180,34 @@ caller still accounts for all requests against the per-seed limit. The
 verifier accepts arbitrary slices as input and the round trip requires
 a successful search.
 
-This composition trusts the matched Rust call sites, iterator and SIMD
-semantics, the ordinary traversal and the [dispatch assumptions](../FastKeccak/README.md).
-It assumes Alloy's Keccak contract with or without `asm-keccak` and the
-same consecutive SHAKE256 reader contract for `sha3` and the opt-in
-`shared-shake` implementation. The [reader proofs](../SharedShake/Contracts.lean)
-and the ordinary x86 translations remain separate checks. The
-[production audit](ProductionAudit.lean) checks the composition without
-adding jobs. Its controls bypass the source pins to change a lane, the
-message width, shared-word merge, join order and target configuration.
+### Shared SHAKE256 and FORS
+
+For `shared-shake`, [Reader](Reader.lean) relates the optimized reader's
+200-byte state to the scalar translation's 25 words. For a 42-byte prefix
+and a 32-byte seed, the padding and every squeeze block agree. Each read
+returns the same bytes and preserves the next offset, including across
+136-byte boundaries. The two key expansion reads supply the public seed
+and PRF in `Production.shared_key`. The one-shot, cached and parallel
+contracts in `shared_sign` preserve the resulting bytes or detailed error.
+The WOTS+C and FORS proofs check the next 20 bytes at offset `20 * i`.
+Advancing one FORS lane leaves every other reader unchanged.
+
+[ProductionFors](ProductionFors.lean) projects the batched stack onto the
+[serial traversal](../Dsa/Native/SlhTree.lean). After 1,024 leaves the
+root, selected secret and ten sibling slots agree with the same Merkle tree.
+Climbing the recorded path reconstructs that root. The proof uses the node
+dispatch contracts and the first lane's merge condition. It takes the
+29-byte base, key index and selected leaves as inputs. The final scalar
+opening is outside the batched loop.
+
+The [production audit](ProductionAudit.lean) regenerates the shared reader
+bindings from release MIR. Controls change the reader selection, reset a
+lane, alter a sibling or stack slot, swap lanes and change dispatch. The
+Rust recognizers, mapping from slices to slots, SIMD and scheduler contracts,
+[dispatch assumptions](../FastKeccak/README.md), external `sha3` and Alloy
+hashes (including assembly) remain trusted. The stack proof does not yet
+replace the specification's FORS call inside `Production.sign`. Whole-crate
+x86 translation remains separate.
 
 ## Reuse and trust
 
@@ -244,6 +263,7 @@ report=$(python3 -I scripts/translate_sphincs.py --v160-scalar --aeneas "$(comma
   --extraction-run "$extract" | tail -1)
 evidence=$(python3 -I scripts/check_sphincs_v160.py --translation-run "$(dirname "$report")" | tail -1)
 python3 -I formal/V160/check_search.py "$evidence"
+rustup toolchain install 1.97.1 --profile minimal
 python3 -I -B formal/V160/check_production.py "$evidence"
 python3 -I formal/V160/check_facade.py "$evidence" "$(dirname "$report")"
 matrix=$(python3 -I scripts/extract_sphincs.py --charon "$(command -v charon)" --v160 | tail -1)

@@ -551,19 +551,8 @@ def snapshot():
     return hashes
 
 
-def main():
-    before = snapshot()
-    lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
-    pin = json.loads((FORMAL / "ethlib.json").read_text(encoding="utf-8"))
-    if (pin["repository"] != "ethereum/EthLib" or
-            pin["toolchain"] != (FORMAL / "lean-toolchain").read_text().strip() or
-            not lean.startswith("Lean (version " + pin["toolchain"].split(":v")[1] + ",")):
-        raise ValueError("Unexpected Lean or EthLib version")
-    prepare_modules(pin["repository"], pin, offline=False)
-    subprocess.run(["lake", "build", "LeanCrypto", "Batching"], cwd=FORMAL, check=True)
-
-    logs = FORMAL / ".cache/library-evidence" / f"shake-{time.time_ns()}"
-    (logs / "SharedShake").mkdir(parents=True)
+def emit_inputs(logs):
+    """Use identical compiler inputs in the library and 160-v1 proofs."""
     rustc = subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True)
     target, = re.findall(r"^host: (\S+)$", rustc, re.M)
     if not target.startswith("x86_64-"):
@@ -587,6 +576,23 @@ def main():
     ml = emit("ml-dsa", shared)
     slh = emit("slh-dsa", shared)
     v160 = emit("sphincs", [*shared, "v160"])
+    return rustc, source, matrix, ml, slh, v160
+
+
+def main():
+    before = snapshot()
+    lean = subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip()
+    pin = json.loads((FORMAL / "ethlib.json").read_text(encoding="utf-8"))
+    if (pin["repository"] != "ethereum/EthLib" or
+            pin["toolchain"] != (FORMAL / "lean-toolchain").read_text().strip() or
+            not lean.startswith("Lean (version " + pin["toolchain"].split(":v")[1] + ",")):
+        raise ValueError("Unexpected Lean or EthLib version")
+    prepare_modules(pin["repository"], pin, offline=False)
+    subprocess.run(["lake", "build", "LeanCrypto", "Batching"], cwd=FORMAL, check=True)
+
+    logs = FORMAL / ".cache/library-evidence" / f"shake-{time.time_ns()}"
+    (logs / "SharedShake").mkdir(parents=True)
+    rustc, source, matrix, ml, slh, v160 = emit_inputs(logs)
     inputs, paths = call_sources()
     claims, calls = set(), set()
     consumers = consumer_bindings(matrix, ml, slh, v160, claims) + scalar_calls(inputs, calls)
