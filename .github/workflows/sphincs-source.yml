@@ -54,7 +54,7 @@ jobs:
       - name: Fetch the pinned translator source archives
         run: |
           python3 - <<'PY'
-          import json, os, re, tarfile, urllib.request
+          import json, os, re, subprocess, tarfile
           from pathlib import Path
           pin = json.loads(Path('formal/extractor.json').read_text())
           cache = Path('formal/.cache').resolve()
@@ -66,8 +66,10 @@ jobs:
                   assert re.fullmatch('[0-9a-f]{40}', entry['revision'])
                   archive = cache / (name + '.tar.gz')
                   url = 'https://codeload.github.com/' + entry['repository'] + '/tar.gz/' + entry['revision']
-                  with urllib.request.urlopen(url, timeout=60) as response:
-                      archive.write_bytes(response.read())
+                  # Both checkouts run this step. Retry only curl's transient failures.
+                  subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error",
+                                  "--max-time", "60", "--retry", "3", "--retry-max-time", "240",
+                                  "--output", str(archive), url], check=True)
                   with tarfile.open(archive) as tar:
                       for member in tar.getmembers():
                           assert not Path(member.name).is_absolute() and '..' not in Path(member.name).parts
@@ -145,30 +147,37 @@ jobs:
           persist-credentials: false
       - name: Build the pinned reference, standard-library and hashing models
         run: |
-          # Keep each checkout's pinned validation intact. Retry only transient HTTP failures.
+          # Current scripts retry individual transfers. The frozen checkout predates that helper.
           set -o pipefail
-          retry_pinned_download() {
+          prepare_input() {
+            if [[ "${{ inputs.v160 }}" == "true" ]]; then
+              python3 -I "$@"
+              return
+            fi
             local delay log="$RUNNER_TEMP/pinned-download.log"
+            local transient='^urllib\.error\.HTTPError: HTTP Error (408|429|500|502|503|504):'
+            transient+='|^(TimeoutError|ConnectionResetError|http\.client\.(IncompleteRead|RemoteDisconnected)):'
+            transient+='|^urllib\.error\.URLError: <urlopen error .*(timed out|Connection reset by peer)>'
             for delay in 0 5 15 45; do
               sleep "$delay"
               if python3 -I "$@" 2>&1 | tee "$log"; then
                 return 0
               fi
-              if [[ "$delay" == 45 ]] || ! grep -Eq '^urllib\.error\.HTTPError: HTTP Error (408|429|500|502|503|504):' "$log"; then
+              if [[ "$delay" == 45 ]] || ! tail -n 1 "$log" | grep -Eq "$transient"; then
                 return 1
               fi
               echo "::warning::Transient error fetching a pinned proof input, retrying"
             done
           }
           if [[ "${{ inputs.v160 }}" != "true" ]]; then
-            retry_pinned_download scripts/check_sphincs_spec.py formal/.cache/leanVM
+            prepare_input scripts/check_sphincs_spec.py formal/.cache/leanVM
             (cd formal/.cache/leanVM/formal/Statement && lake build +Statement.LeanSphincs +Statement.Fast.Keccak)
           fi
-          retry_pinned_download scripts/prepare_batching.py
+          prepare_input scripts/prepare_batching.py
           if [[ "${{ inputs.v160 }}" != "true" ]]; then
             (cd formal && lake build Batching)
           fi
-          python3 -I scripts/prepare_rust_runtime.py --runtime "$RUNNER_TEMP/sphincs-runtime" --stdlib-model
+          prepare_input scripts/prepare_rust_runtime.py --runtime "$RUNNER_TEMP/sphincs-runtime" --stdlib-model
       - name: Check translation provenance guards
         run: python3 -I -m unittest discover -s scripts -p test_translation.py
       - name: Extract, translate and prove the actual source
