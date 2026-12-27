@@ -10,24 +10,47 @@ rustc +1.97.1 -vV
 printf 'RUSTFLAGS=%s\n' "${RUSTFLAGS:-<unset>}"
 valgrind --version
 
+# Both drivers print exactly one dispatch line, also in KECCAK_STACK_ONLY mode.
+backend() {
+    awk '/^Assembly implementation: / { assembly=$0 " | " }
+         /^(existing SIMD: |160-v1 batch backend: |SIMD batches unavailable$)/ {
+             print assembly $0
+             seen++
+         }
+         END { if (seen != 1) exit 1 }'
+}
+
+report_stack() {
+    local native instrumented status=matched
+    native=$(backend <<<"$1") || return 1
+    instrumented=$(backend <<<"$2") || return 1
+    if [[ $native != "$instrumented" ]]; then
+        status="UNMATCHED dispatch, timing used $native"
+    fi
+    printf 'Massif process peak: %s bytes [%s] (%s)\n' "$3" "$instrumented" "$status"
+}
+
 measure() {
-    local package=$1 bench=$2 features=$3 binary report
+    local package=$1 bench=$2 features=$3 binary report timed traced peak
     printf '\n%s %s features=%s\n' "$package" "$bench" "${features:-default}"
     binary=$(cargo +1.97.1 bench --locked --no-run --message-format=json-render-diagnostics \
         -p "$package" --bench "$bench" --features "$features" |
         jq -ser --arg name "$bench" '[.[] | select(.target.name==$name and .executable) | .executable] | if length == 1 then .[0] else error("expected one benchmark") end')
     stat --printf='Executable bytes: %s\n' "$binary"
     size "$binary"
-    "$binary"
+    timed=$("$binary")
+    printf '%s\n' "$timed"
 
     # Run an untimed fixture pass under Massif. CPU dispatch can differ here.
     report=$(mktemp)
     echo "Instrumented backend and process stack"
-    KECCAK_STACK_ONLY=1 valgrind --quiet --tool=massif --heap=no --stacks=yes \
-        --peak-inaccuracy=0 --massif-out-file="$report" "$binary"
-    awk -F= '/^mem_stacks_B=/ { if ($2 > peak) peak=$2 }
-        END { if (!peak) exit 1; print "Peak stack bytes:", peak }' "$report"
+    traced=$(KECCAK_STACK_ONLY=1 valgrind --quiet --tool=massif --heap=no --stacks=yes \
+        --peak-inaccuracy=0 --massif-out-file="$report" "$binary")
+    printf '%s\n' "$traced"
+    peak=$(awk -F= '/^mem_stacks_B=/ { if ($2 > peak) peak=$2 }
+        END { if (!peak) exit 1; print peak }' "$report")
     rm -f -- "$report"
+    report_stack "$timed" "$traced" "$peak"
 }
 
 for asm in '' asm; do
