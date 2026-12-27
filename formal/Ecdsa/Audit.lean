@@ -4,6 +4,17 @@ open Lean
 
 private def audit : CoreM Unit := do
   let required : List Name := [
+    `Ecdsa.Public.montInv_spec, `Ecdsa.Public.scalar_inverse, `Ecdsa.Public.field_inverse,
+    `Ecdsa.Public.primeFacts, `Ecdsa.Public.Curve.roots,
+    `Ecdsa.Public.Scalar.modulus, `Ecdsa.Public.Scalar.quotient_eq, `Ecdsa.Public.Scalar.signStep_eq,
+    `Ecdsa.Public.Curve.native_eq, `Ecdsa.Public.Curve.signingTrace_eq,
+    `Ecdsa.Public.Curve.affine_repr, `Ecdsa.Public.Curve.table_bound, `Ecdsa.Public.Curve.fixedBase_eq,
+    `Ecdsa.Public.unpack_iff, `Ecdsa.Public.digest_eq, `Ecdsa.Public.Curve.native_iff,
+    `Ecdsa.Public.components, `Ecdsa.Public.Curve.both_representatives,
+    `Ecdsa.Public.Curve.shared, `Ecdsa.Public.Curve.parseKey_iff, `Ecdsa.Public.Curve.verdict,
+    `Ecdsa.Public.Curve.checkRaw_eq, `Ecdsa.Public.Curve.prehash_eq, `Ecdsa.Public.Curve.reencode,
+    `Ecdsa.Public.Curve.generated, `Ecdsa.Public.p384_verdict, `Ecdsa.Public.p521_verdict,
+    `Ecdsa.Public.p384_roundtrip, `Ecdsa.Public.p521_roundtrip,
     `Ecdsa.Signing.projection, `Ecdsa.Signing.coordinates, `Ecdsa.Signing.constructed,
     `Ecdsa.Signing.import_iff, `Ecdsa.Signing.high_mask, `Ecdsa.Signing.generated,
     `Ecdsa.Signing.key_codec, `Ecdsa.Signing.projected, `Ecdsa.Signing.witness, `Ecdsa.Signing.raw_codec,
@@ -69,7 +80,6 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Signing, `Ecdsa.P384, `Ecdsa.P384Arithmetic,
-                   `Ecdsa.P521Arithmetic, `Ecdsa.PointCurves, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.Public, `Ecdsa.P384, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }

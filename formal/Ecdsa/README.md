@@ -79,13 +79,48 @@ The facade uses an infallible RNG. Entropy errors belong to the separate
 fallible signing trait. A prefix without a signature makes no claim of
 termination.
 
-The point and scalar operations are interpreted after Montgomery
-decoding. `Signing.Ops` requires the generator order, curve membership,
-double-scalar group law, cancellation, scalar inversion and field facts for SEC1.
-These are explicit dependencies. The Rust method matcher, compiler,
-byte conversions and external nonce and hash contracts remain trusted.
-The source controls vary the scalar mask, inverse power, component order
-and SEC1 tag without consulting source hashes.
+## Encoded verification and round trips
+
+[Interpretation](Interpretation.lean) constructs `Signing.Ops` and
+`Tables.Projective` from one `Public.Curve` per profile. The group,
+generator coordinates, order and affine coordinates are shared. Each finite
+point may use any nonzero canonical Z. The proof recovers both coordinates
+after scaling by Z² and Z³. Scalar inverses and the P-384 field inverse use
+the indexed Montgomery power and conversion by one. The P-521 field
+inverse uses the separate field table and fold. The checked generator comb
+agrees with scalar multiplication after reduction by the generator order.
+The same indexed Montgomery multiplication, addition and conversion rules
+derive the signing step and the two verification scalars. The trace theorem
+relates those steps to the hedged nonce model for every finite prefix.
+
+[Public](Public.lean) proves `p384_verdict` and `p521_verdict` for arbitrary
+key and signature bytes. Verification succeeds exactly for an encoded
+finite point, canonical in-range components and a finite affine sum whose
+x coordinate reduces to r. The verifier uses the checked public window
+schedule and both projective candidates. Malformed SEC1, raw or DER inputs
+and infinity cannot satisfy this predicate. The Rust byte-slice functions
+use raw signatures. The DER case first imports a signature with
+`Signature::from_der`. The input is either a message or an exact-width
+digest. `Curve.prehash_eq` relates them when the digest is the message hash.
+
+`p384_roundtrip` and `p521_roundtrip` require two progress witnesses, an
+accepted key draw and a successful finite nonce trace. They derive the
+serialized signature and its acceptance with either SEC1 encoding and
+either signature encoding. The facade checks arbitrary raw message
+verdicts and successful calls with its own RNG and borrowing behavior.
+
+The remaining inputs are primality of the field and order, the group and
+affine laws, exact generator order, canonical point
+encoding and the scale bounds. The separate `Curve.both_representatives`
+result proves equal verdicts for s and n − s under two additional group
+facts. Multiplication by n sends every point to infinity, and inverse
+finite points share an x coordinate. The ASN.1 reader, external nonce and
+hash contracts, caller randomness, decoded field operations, Rust lowering
+and compiler remain trusted. Controls bypass the pins to test rehashing a
+supplied digest, dropping a subtraction borrow and accepting failed signature
+or key imports. The signing proof derives the one-subtraction bound from
+the affine x coordinate. Lowering the limb loop to that conditional
+subtraction remains trusted.
 
 ## P-384
 
@@ -189,11 +224,10 @@ true exactly when the affine sum is finite with x mod n equal to r.
 The affine predicate quantifies over the scalar inverse. It makes no
 assumption about key generation or how the signature was produced.
 
-The group law, canonical affine coordinates, their correspondence with
-projective representatives and decoded field operations are inputs
-(`Tables.Group`, `Tables.Affine`, `Tables.Projective`). The model starts
-at the scalar returned by `digest_scalar` and requires scalar inversion
-to be correct on nonzero in-range values. Rust recognition and lowering
+The standalone point theorem starts at the scalar returned by
+`digest_scalar` and requires scalar inversion on nonzero in-range values.
+The public theorem supplies this scalar and the inversion proof from
+the same profile used for signing. Rust recognition and lowering
 of array operations, integer loops and conditional assignments are trusted.
 Swapping complete comb entries or skipping the second representative
 changes the generated Lean input and fails the proof even with refreshed
@@ -205,8 +239,9 @@ file pins.
 uncompressed encoding of a finite point with canonical coordinates satisfying
 the curve equation. It checks the supplied square root before choosing its
 parity, including the case where the root is zero. Both curve instantiations
-use the actual field prime, coefficient and width. `PrimeFacts` states two
-field assumptions explicitly. Fermat's identity holds for canonical residues,
+use the actual field prime, coefficient and width. `Public.primeFacts`
+derives the two `PrimeFacts` laws used for SEC1 decompression from the
+same primality premise used for inversion. Fermat's identity holds for canonical residues,
 and residues with equal squares are equal or opposites. The exponent and
 parity proofs derive the result under those assumptions. `P521.unused_bits`
 relates a forbidden high bit in the first byte to both range checks.

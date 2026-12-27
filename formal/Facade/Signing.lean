@@ -1,4 +1,4 @@
-import Ecdsa.Signing
+import Ecdsa.Public
 import Facade.Contracts
 
 namespace Facade.Signing
@@ -56,5 +56,32 @@ theorem p384 : Correct .sha384 Rust.p384 :=
 
 theorem p521 : Correct .sha512 Rust.p521 :=
   linked _ (Or.inr rfl) Ecdsa.Signing.p521
+
+/-- The facade dispatches raw message verification. The first clause
+covers every input, independently of any call to signing. -/
+def Encoded (v : Variant) (tag : Nat × Nat × Bool) : Prop :=
+  ∀ {G : Type} (c : Ecdsa.Public.Curve v G),
+    (∀ key msg sig, Rust.verify c.rawMessage key msg sig ↔ c.accepts .raw key (.message msg) sig) ∧
+    ∀ {R : Type} (draw : R → Field (width v) × R) (n : Nat)
+      (available : Bool) (k : Key v) (msg : Bytes) (rng next : R) (out : Field (2*width v)),
+      Rust.sign (backend c.ops draw n) .borrowed available k msg rng = (.ok out, next) →
+      available = true ∧ Rust.verify c.rawMessage (publicKey c.ops k tag.2.2) msg out.toList = true
+
+private theorem encoded {tag : Nat × Nat × Bool} (correct : Correct v tag)
+    (verdict : Ecdsa.Public.Verdict v) : Encoded v tag := by
+  intro G c
+  constructor
+  · intro key msg sig
+    rw [Facade.verdict]
+    exact verdict c .raw key (.message msg) sig
+  · intro R draw n available k msg rng next out h
+    obtain ⟨available,ok⟩ := correct c.ops draw n available k msg rng next out h
+    exact ⟨available,by rw [Facade.verdict, c.checkRaw_eq]; exact ok⟩
+
+theorem p384_encoded : Encoded .sha384 Rust.p384 :=
+  encoded p384 Ecdsa.Public.p384_verdict
+
+theorem p521_encoded : Encoded .sha512 Rust.p521 :=
+  encoded p521 Ecdsa.Public.p521_verdict
 
 end Facade.Signing

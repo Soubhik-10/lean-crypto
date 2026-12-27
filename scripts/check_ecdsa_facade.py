@@ -139,6 +139,8 @@ def methods(text, curves, claims=None):
             if claims is not None:
                 lemma = {"sign": "forwarded", "verify": "verdict", "verifying_key": "uncompressed"}[method]
                 claims.add(("crypto/src/ecdsa.rs", method, "Facade." + lemma))
+                if method in ("sign", "verify"):
+                    claims.add(("crypto/src/ecdsa.rs", method, f"Facade.Signing.{curve}_encoded"))
         if code != " ".join(BLOCKS[method].split()):
             raise ValueError("unexpected " + method + " MIR")
     required = {"signer", "verifier", "compressed", "verifying_key", "sign", "verify"}
@@ -175,7 +177,7 @@ def main():
     proof, audit = (folder / name for name in ("Contracts.lean", "Audit.lean"))
     signed = folder / "Signing.lean"
     dependencies = [FORMAL / "Ecdsa" / f"{name}.lean" for name in
-                    ("Montgomery", "Common", "Sec1", "Prehash", "Nonce", "Signing")]
+                    check_ecdsa.SHARED + check_ecdsa.PUBLIC]
     sources = check_ecdsa.checked_sources()
     for path in (proof, signed, audit, *dependencies):
         check_proof(path, path.read_bytes())
@@ -228,6 +230,9 @@ def main():
     backend.parent.mkdir()
     backend.write_text(check_ecdsa.translate(sources), encoding="utf-8")
     compile_module(backend, logs)
+    witness = logs / "Ecdsa/Witness.lean"
+    witness.write_text(check_ecdsa.witnesses(sources), encoding="utf-8")
+    compile_module(witness, logs)
     for path in [*dependencies, signed]:
         compile_module(path, FORMAL)
     result = subprocess.check_output([*cmd, "--run", audit], cwd=FORMAL, env=env, text=True).strip()
@@ -245,7 +250,7 @@ def main():
         "audit": result, "features": rows,
         "source": {p.relative_to(ROOT).as_posix(): sha(p.read_text(encoding="utf-8")) for p in inputs},
         "generated": {p.relative_to(logs).as_posix(): sha(p.read_text(encoding="utf-8"))
-                      for p in [rust, backend, *logs.glob("*.mir")]},
+                      for p in [rust, backend, witness, *logs.glob("*.mir")]},
         "lean": subprocess.check_output(["lean", "--version"], cwd=FORMAL, text=True).strip(),
         "rustc": subprocess.check_output(["rustc", "+1.97.1", "-vV"], cwd=ROOT, text=True).strip(),
         "rejected": ["sign RNG", "verify arguments", "scheme", "missing theorem", "injected assumption"],
