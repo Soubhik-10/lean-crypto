@@ -116,8 +116,24 @@ nine-limb Montgomery reducer. For reduced inputs, the two halves of the
 product add to less than twice the field prime. One subtraction gives the
 canonical residue. The proofs cover the nine-bit mask, cross-limb shifts,
 squaring and the repeated-square exponent for the square-root candidate.
-For a nonzero canonical root, negation selects the other parity. The inverse
-identity assumes Fermat's equation for the input.
+For a nonzero canonical root, negation selects the other parity. Both inverse
+proofs use the modulus-level primality dependency described above.
+
+[P521Arithmetic](P521Arithmetic.lean) takes the actual nine-limb product
+and square buffers from [Indexed](Indexed.lean). It proves the low mask
+retains exactly 521 bits. Each high word joins bits from adjacent limbs
+with shifts of nine and 55, giving the corresponding digit of the product
+divided by 2⁵²¹. The folded result is canonical and the high limb contains
+at most nine bits. The field conversion handles any nine-limb input.
+
+The scalar order selects Montgomery reduction, including the extra high
+word, and uses the ordinary multiplication loop for squares. The two
+inversion exponents have highest bit 520. Both schedules start at nibble
+130 and reconstruct the modulus minus two. Field powers use canonical
+products and repeated squaring, while scalar powers use the shared
+Montgomery proof. The checker recognizes both constructors and translates
+the reducer condition. Reversing it or changing a cross-word shift
+fails the Lean audit independently of the outer file hashes.
 
 [Window](Window.lean) proves the public double-scalar schedule, including
 the two pending indices, odd-digit selection, every table bound and the
@@ -169,7 +185,7 @@ check. Both controls run independently of the outer file hashes.
 | Source | The [checker](../../scripts/check_ecdsa.py) pins the Rust API, point and arithmetic files, curve definition and constants. It reads the macro call, hash selections, widths, domain parameters, wrapper routes and high carry boundary. | The specialized recognizer, macro expansion, integer operations, loop lowering and library calls are trusted. Unrecognized file changes stop the run. |
 | Wrappers | Count one message hash on signing and on verification after successful parsing. Prehash calls use zero message hashes. Malformed public inputs fail before hashing. Model caller draws, scalar rejection, entropy failure, affine errors, nonce retries and both s ranges. | External library correspondence, RNG quality and progress are inputs. Counts exclude the nonce generator's internal hashes. No termination claim for unbounded rejection sampling. |
 | Wire | Both curves have byte-level acceptance and round-trip contracts for public keys and signatures. | The checker trusts Rust slice, integer and field operations, including Montgomery representation, exponentiation and the low-bit operation. The external ASN.1 and field assumptions are above. |
-| Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | P-384 uses the indexed model and primality assumptions above. The P-521 field inverse still assumes the input’s Fermat identity. |
+| Arithmetic | Carry, borrow, multiply-accumulate bounds, diagonal and doubled cross terms, final high-word selection, [Montgomery cancellation and conversions](Montgomery.lean), product and exponent folding. | Both curves use the indexed model with external primality and Rust operation assumptions described above. |
 | Points | [Fixed-base comb, odd-window lookup and exceptional cases](Point.lean), reduction of the signature coordinate, and a generated-key signing round trip under the stated hypotheses. | Correct table multiples, bit extraction, field arithmetic and scalar inverses remain assumptions. The algebraic verdict uses the generated public key and a successful nonzero signature. |
 
 [Jacobian](Jacobian.lean) checks the straight-line Rust coordinate operations

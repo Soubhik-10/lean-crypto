@@ -44,6 +44,11 @@ private def audit : CoreM Unit := do
     `Ecdsa.Window.step, `Ecdsa.Window.run_correct, `Ecdsa.Window.mul_add_public,
     `Ecdsa.P521.public_multiplication, `Ecdsa.P521.widths, `Ecdsa.P521.parameters, `Ecdsa.P521.source, `Ecdsa.P521.inputs,
     `Ecdsa.P521.digest, `Ecdsa.P521.projective, `Ecdsa.P521.montgomery, `Ecdsa.P521.high_bits,
+    `Ecdsa.P521.low_eq, `Ecdsa.P521.high_word, `Ecdsa.P521.high_eq,
+    `Ecdsa.P521.field_fold, `Ecdsa.P521.field_mul, `Ecdsa.P521.field_square,
+    `Ecdsa.P521.field_convert, `Ecdsa.P521.scalar_modulus, `Ecdsa.P521.scalar_mul,
+    `Ecdsa.P521.scalar_convert, `Ecdsa.P521.table, `Ecdsa.P521.field_power,
+    `Ecdsa.P521.digits_521, `Ecdsa.P521.field_inverse, `Ecdsa.P521.scalar_inverse,
     `Ecdsa.P521.mask, `Ecdsa.P521.fold, `Ecdsa.P521.product, `Ecdsa.P521.square_field,
     `Ecdsa.P521.split_product, `Ecdsa.P521.inverse, `Ecdsa.P521.repeated_square,
     `Ecdsa.P521.sqrt_candidate, `Ecdsa.P521.sqrt_exponent, `Ecdsa.P521.parity]
@@ -52,6 +57,7 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P384Arithmetic, `Ecdsa.P521, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.Sec1, `Ecdsa.Nonce, `Ecdsa.P384, `Ecdsa.P384Arithmetic,
+                   `Ecdsa.P521Arithmetic, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }
