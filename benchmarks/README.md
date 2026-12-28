@@ -3,6 +3,9 @@
 Run these commands from the repository root. Use the same toolchain, target
 and CPU settings for both sides of a comparison.
 
+See the [signature and hash comparison](SIGNATURES.md) and the
+[benchmark commands](SUITE.md#all-signature-profiles-and-hashes) for all eight profiles.
+
 ## Crate benchmarks
 
 ```sh

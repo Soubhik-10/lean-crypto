@@ -43,6 +43,12 @@ omit both. For protocol 13, reconstruct the expected claims independently
 and call [`Verifier::verify`](crates/verifier). See the
 [migration guide](crates/sphincs/MIGRATION.md) before importing archived records.
 
+## Benchmarks
+
+The [signature and hash comparison](benchmarks/SIGNATURES.md) covers key
+generation, signing and verification for all eight profiles, plus Keccak-256,
+SHAKE128 and SHAKE256. It includes both default and opt-in hash configurations.
+
 ## Development
 
 The signing crates support `no_std` on Rust 1.90. Aggregation claims and the
