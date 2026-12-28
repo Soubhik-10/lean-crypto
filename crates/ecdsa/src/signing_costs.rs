@@ -1,4 +1,6 @@
 //! Release timings for the two signing paths on deterministic test fixtures.
+#![cfg(all(test, feature = "p384", feature = "p521"))]
+
 extern crate std;
 
 #[cfg(feature = "native-sha2")]

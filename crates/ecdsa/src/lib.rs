@@ -23,5 +23,4 @@ pub use api::DerSignature;
 #[cfg(any(feature = "p384", feature = "p521"))]
 pub use signature::{Error, rand_core};
 
-#[cfg(all(test, feature = "p384", feature = "p521"))]
 mod signing_costs;
