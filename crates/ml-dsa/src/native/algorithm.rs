@@ -472,6 +472,76 @@ fn decompose<const GAMMA2: i32>(value: i32) -> (i32, i32) {
 mod tests {
     use super::*;
 
+    // All rows use the same public key and the same empty-context, 32-byte workload.
+    #[test]
+    #[ignore = "release benchmark"]
+    fn verification_costs() {
+        extern crate std;
+        use crate::{MlDsa44, MlDsa65};
+        use core::hint::black_box;
+        use std::{println, time::Instant};
+
+        fn measure<T>(label: &str, mut f: impl FnMut() -> T) {
+            let mut samples = [0; 7];
+            black_box(f());
+            for sample in &mut samples {
+                let start = Instant::now();
+                for _ in 0..256 {
+                    black_box(f());
+                }
+                *sample = start.elapsed().as_nanos() / 256;
+            }
+            samples.sort_unstable();
+            println!(
+                "{label} median {} ns [{}..{}]",
+                samples[3], samples[0], samples[6]
+            );
+        }
+
+        fn profile<P: MlDsaParams<Public = Public<K, L>>, const K: usize, const L: usize>() {
+            let signing = SigningKey::<P>::from_seed(&[7; 32]);
+            let encoded = signing.verifying_key_ref().as_ref();
+            let key = VerifyingKey::<P>::try_from(encoded).unwrap();
+            let rho: &[u8; 32] = encoded[..32].try_into().unwrap();
+            let msg = [0xa5; 32];
+            let sig = signing.sign_with_context(&msg, &[]).unwrap();
+            assert!(key.verify_with_context(&msg, &[], &sig));
+            assert!(!key.verify_with_context(&[0; 32], &[], &sig));
+
+            println!(
+                "ML-DSA-{K}{L}, prepared key {} bytes",
+                core::mem::size_of_val(&key)
+            );
+            measure("import", || {
+                VerifyingKey::<P>::try_from(black_box(encoded)).unwrap()
+            });
+            measure("prepared verify", || {
+                black_box(&key).verify_with_context(black_box(&msg), &[], black_box(&sig))
+            });
+            measure("import + verify", || {
+                VerifyingKey::<P>::try_from(black_box(encoded))
+                    .unwrap()
+                    .verify_with_context(black_box(&msg), &[], black_box(&sig))
+            });
+            measure("expand matrix", || matrix::<K, L>(black_box(rho)));
+
+            // Isolated kernels on public coefficients. Their timings are not additive.
+            let row = &key.key.matrix[0];
+            let mut poly = row[0].clone();
+            poly.ntt();
+            poly.intt();
+            assert_eq!(poly.0, row[0].0);
+            measure("NTT", || black_box(&mut poly).ntt());
+            measure("inverse NTT", || black_box(&mut poly).intt());
+            measure("one row product", || {
+                row_product(black_box(row), black_box(&key.key.matrix[1]))
+            });
+        }
+
+        profile::<MlDsa44, 4, 4>();
+        profile::<MlDsa65, 6, 5>();
+    }
+
     #[test]
     fn signed_low_bits_at_hint_boundaries() {
         fn check<const GAMMA2: i32>() {
