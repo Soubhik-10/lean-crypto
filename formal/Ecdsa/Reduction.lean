@@ -101,17 +101,22 @@ theorem sub_eq (x y : Nat) (hx : x < m) (hy : y < m) : sub n m x y = (x+m-y) % m
       show x+m-y = x-y+m by omega, Nat.add_mod_right,
       Nat.mod_eq_of_lt (by omega : x-y < B^n), Nat.mod_eq_of_lt (by omega)]
 
-def shiftConstant (n m : Nat) : Nat → Nat
-  | 0 => 1
-  | j+1 => let x := shiftConstant n m j; add n m x x
+def shiftFrom (n m a : Nat) : Nat → Nat
+  | 0 => a
+  | j+1 => let x := shiftFrom n m a j; add n m x x
+
+theorem shift_from (a : Nat) (ha : a < m) (j : Nat) : shiftFrom n m a j = a*2^j % m := by
+  induction j with
+  | zero => rw [shiftFrom, Nat.pow_zero, Nat.mul_one, Nat.mod_eq_of_lt ha]
+  | succ j ih =>
+    have b := Nat.mod_lt (a*2^j) (Nat.lt_trans (by decide) h.large)
+    rw [shiftFrom, ih, add_eq h _ _ (by omega), Nat.mod_add_mod, Nat.add_mod_mod,
+      Nat.pow_succ, ← Nat.mul_assoc, Nat.mul_two]
+
+abbrev shiftConstant (n m : Nat) := shiftFrom n m 1
 
 theorem shift_eq (j : Nat) : shiftConstant n m j = 2^j % m := by
-  induction j with
-  | zero => rw [shiftConstant, Nat.pow_zero, Nat.mod_eq_of_lt h.large]
-  | succ j ih =>
-    have b := Nat.mod_lt (2^j) (Nat.lt_trans (by decide) h.large)
-    simp only [shiftConstant, ih, add_eq h _ _ (by omega : 2^j % m + 2^j % m < 2*m)]
-    rw [Nat.mod_add_mod, Nat.add_mod_mod, Nat.pow_succ, Nat.mul_two]
+  simpa only [Nat.one_mul] using shift_from h 1 h.large j
 
 theorem conversions (a : Nat) (ha : a < B^n) :
     mul n m a (shiftConstant n m (n*128)) = montEncode m n a ∧

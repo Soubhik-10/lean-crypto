@@ -4,6 +4,15 @@ open Lean
 
 private def audit : CoreM Unit := do
   let required : List Name := [
+    `Ecdsa.Indexed.shift_from, `Ecdsa.Tables.entry_coords, `Ecdsa.digit_lt,
+    `Ecdsa.Live.constant_eq, `Ecdsa.Live.enter_eq, `Ecdsa.Live.leave_enc,
+    `Ecdsa.Live.enc_add, `Ecdsa.Live.enc_sub, `Ecdsa.Live.enc_mul, `Ecdsa.Live.enc_sq,
+    `Ecdsa.Live.double_decode, `Ecdsa.Live.add_decode, `Ecdsa.Live.select,
+    `Ecdsa.Live.double_rep, `Ecdsa.Live.add_rep, `Ecdsa.Live.normalize,
+    `Ecdsa.Live.tablePoint_eq, `Ecdsa.Live.slot_rep, `Ecdsa.Live.rows_rep,
+    `Ecdsa.Live.base_rep, `Ecdsa.Live.odd_rep, `Ecdsa.Live.run_rep, `Ecdsa.Live.joint_rep,
+    `Ecdsa.Live.compare_eq, `Ecdsa.Live.verify_eq, `Ecdsa.Live.liveX_eq,
+    `Ecdsa.Live.public_eq, `Ecdsa.Live.p384, `Ecdsa.Live.p521,
     `Ecdsa.Public.montInv_spec, `Ecdsa.Public.scalar_inverse, `Ecdsa.Public.field_inverse,
     `Ecdsa.Public.primeFacts, `Ecdsa.Public.Curve.roots,
     `Ecdsa.Public.Scalar.modulus, `Ecdsa.Public.Scalar.quotient_eq, `Ecdsa.Public.Scalar.signStep_eq,
@@ -86,6 +95,6 @@ private def audit : CoreM Unit := do
 
 def main : IO Unit := do
   initSearchPath (← findSysroot)
-  let modules := #[`Ecdsa.Public, `Ecdsa.P384, `LeanCrypto.Audit]
+  let modules := #[`Ecdsa.LiveTables, `Ecdsa.P384, `LeanCrypto.Audit]
   let env ← importModules (modules.map fun name => { module := name }) {}
   audit.toIO' { fileName := "Ecdsa/Audit.lean", fileMap := default } { env }

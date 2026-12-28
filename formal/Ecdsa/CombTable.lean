@@ -56,17 +56,21 @@ def checked (p rows : Nat) (u : XY) (t : Seven) (xs ys : List (XY × Nat))
 
 /-- The table scanner starts at infinity, with Z set to one only for
     nonzero digits. Each update selects both coordinates together. -/
-def scan (t : Seven) (digit : Nat) :=
+def pick (t : Seven) (digit : Nat) :=
   let points := [t.a,t.b,t.c,t.d,t.e,t.f,t.h]
-  let xy := points.zipIdx.foldl (fun acc (x,i) => if digit = i+1 then x else acc) (0,0)
-  if digit = 0 then A.zero else F.read xy
+  points.zipIdx.foldl (fun acc (x,i) => if digit = i+1 then x else acc) (0,0)
+
+def scan (t : Seven) (digit : Nat) :=
+  if digit = 0 then A.zero else F.read (pick t digit)
 
 def bound (t : Seven) (g : G) (rows : Nat) : Prop :=
   ∀ d < 8, scan F t d = A.mul g (weight rows d)
 
-theorem entries {t : Seven} {g : G} {u : XY} {rows : Nat} {xs ys : List (XY × Nat)}
+include F in
+theorem entry_coords {t : Seven} {g : G} {u : XY} {rows : Nat} {xs ys : List (XY × Nat)}
     {s : Nat × Nat × Nat × Nat} (hg : A.coord g = some u)
-    (h : checked p rows u t xs ys s) : bound F t g rows := by
+    (h : checked p rows u t xs ys s) : ∀ d < 8, A.coord (A.mul g (weight rows d)) =
+      if d = 0 then none else some (pick t d) := by
   simp only [checked, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨ha,lx⟩,ly⟩,ab⟩,bd⟩,ac⟩,ae⟩,bf⟩,ch⟩ := h
   have a : A.coord (A.mul g 1) = some t.a := by simp [Group.mul, A.left, hg, ha]
@@ -84,14 +88,24 @@ theorem entries {t : Seven} {g : G} {u : XY} {rows : Nat} {xs ys : List (XY × N
     rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
   all_goals simp only [weight, Nat.reduceDiv, Nat.reduceMod, Nat.zero_add, Nat.mul_zero,
     Nat.mul_one, Nat.add_zero]
-  · rfl
-  · exact F.recover _ _ a
-  · exact F.recover _ _ b
-  · exact F.recover _ _ c
-  · exact F.recover _ _ d
-  · exact F.recover _ _ e
-  · exact F.recover _ _ f
-  · exact F.recover _ _ h
+  · exact A.infinity
+  · exact a
+  · exact b
+  · exact c
+  · exact d
+  · exact e
+  · exact f
+  · exact h
+
+theorem entries {t : Seven} {g : G} {u : XY} {rows : Nat} {xs ys : List (XY × Nat)}
+    {s : Nat × Nat × Nat × Nat} (hg : A.coord g = some u)
+    (h : checked p rows u t xs ys s) : bound F t g rows := by
+  intro d hd
+  have coord := entry_coords F hg h d hd
+  rw [scan]
+  split
+  next zero => rw [ite_eq_left zero] at coord; exact A.injective _ _ (A.infinity.trans coord.symm)
+  next live => rw [ite_eq_right live] at coord; exact F.recover _ _ coord
 
 def comb (t : Seven) (g : G) (rows : Nat) (ok : bound F t g rows) : Comb G rows where
   zero := A.zero

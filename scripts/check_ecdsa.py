@@ -374,15 +374,17 @@ def wire_bindings(api, point):
 
 
 def point_formulas(point, claims=None):
-    """Translate the straight-line coordinates before exceptional selection."""
+    """Translate once for both the indexed operations and the ring identities."""
     result = ["variable {F : Type} [Lean.Grind.CommRing F]"]
     for method, inputs, output, stop in [
-        ("double", "X Y Z", "x, y, z", "let result = Self { x, y, z };"),
+        ("double", "X Y Z", "x, y, z",
+         "let result = Self { x, y, z };\n"
+         "        Self::conditional_select(&result, &Self::identity(), z.ct_eq(&Uint::ZERO))"),
         ("add_distinct", "X Y Z U V W", "x, y, z, h, r",
          "(Self { x, y, z }, h.ct_eq(&Uint::ZERO), r.ct_eq(&Uint::ZERO))"),
     ]:
         source = one(r"fn " + method + r"\([^{]+\{\s*let f = &curve\.field;\s*(.*?)\s*" +
-                     re.escape(stop), point)
+                     re.escape(stop) + r"\s*\}", point)
         args = dict(zip(("self.x", "self.y", "self.z", "other.x", "other.y", "other.z"), inputs.split()))
 
         def term(node):
@@ -393,18 +395,20 @@ def point_formulas(point, claims=None):
             op = ast.unparse(node.func)
             if op == "f.square":
                 a, = node.args
-                return f"({term(a)} ^ 2)"
+                return f"(sq {term(a)})"
             a, b = node.args
-            symbol = {"f.mul": "*", "f.add": "+", "f.sub": "-"}[op]
-            return f"({term(a)} {symbol} {term(b)})"
+            op = {"f.mul": "mul", "f.add": "add", "f.sub": "sub"}[op]
+            return f"({op} {term(a)} {term(b)})"
 
-        result.append(f"def {method} ({inputs} : F) :=")
+        result.append(f"def {method}With (add sub mul : F → F → F) (sq : F → F) ({inputs} : F) :=")
         for line in source.splitlines():
             name, expr = one(r"^\s*let (\w+) = (.*);$", line)
             value = term(ast.parse(expr, mode="eval").body)
             args[name] = name
             result.append(f"  let {name} := {value}")
         result.append(f"  ({output})")
+        result.append(f"def {method} ({inputs} : F) :=")
+        result.append(f"  {method}With (· + ·) (· - ·) (· * ·) (· ^ 2) {inputs}")
         if claims is not None:
             lemma = "double_affine" if method == "double" else "add_affine"
             claims.add(("ecdsa/src/point.rs", method, "Ecdsa." + lemma))
@@ -496,7 +500,7 @@ def main():
     audit = FORMAL / "Ecdsa/Audit.lean"
     rust = folder / "Rust.lean"
     shared = [FORMAL / "Ecdsa" / f"{name}.lean" for name in SHARED]
-    curves = [FORMAL / "Ecdsa" / f"{name}.lean" for name in ("P384", *PUBLIC)]
+    curves = [FORMAL / "Ecdsa" / f"{name}.lean" for name in ("P384", *PUBLIC, "Live", "LiveTables")]
     jacobian = FORMAL / "Ecdsa/Jacobian.lean"
     modules = [*shared, jacobian, *curves]
     references = [FORMAL / "LeanCrypto/Bytes.lean", FORMAL / "LeanCrypto/BigEndian.lean",
@@ -524,6 +528,9 @@ def main():
     swapped = b.group() + params[a.end():b.start()] + a.group()
     second = one(r"(let \(alternate, carry\) = r\.add_with_carry.*?)(?=\n    \})", sources["point.rs"])
     controls = [
+        ("z-update", "point.rs", "f.mul(f.mul(self.z, other.z), h)",
+         "f.mul(f.mul(self.z, other.z), r)", "Jacobian"),
+        ("exception", "point.rs", "same_x & !same_y", "same_x & same_y", None),
         ("comb", "constants/p384.rs", params[a.start():b.end()], swapped, "PointCurves"),
         ("alternate", "point.rs", second, "false", "PointCurves"),
         ("doubling", "point.rs", "f.add(four_beta, four_beta)",
@@ -581,6 +588,8 @@ def main():
                     raise
                 if name == "alternate-x" and str(err) != "unexpected ECDSA operation: has_signature_x":
                     raise
+                if name == "exception" and str(err) != "unexpected ECDSA operation: add":
+                    raise
                 if name in ("finish", "magnitude") and str(err) != "unexpected wire wrapper: from_der":
                     raise
                 expected = {"prehash": "sign_prehash", "restart": "sign_prehash_with_rng",
@@ -615,7 +624,7 @@ def main():
     report = {
         "scope": "ECDSA source contracts with trusted Rust lowering, ASN.1 and field operations",
         "point_assumptions": ["Ecdsa.Public.Curve", "Ecdsa.Tables.Group", "Ecdsa.Tables.Affine",
-                              "Ecdsa.Indexed.Prime", "decoded field operations"],
+                              "Ecdsa.Indexed.Prime", "Ecdsa.Live.Laws", "conditional word operations"],
         "wire_assumptions": ["Ecdsa.Wire.Reader", "Ecdsa.Wire.Writer"],
         "both_representatives_assumptions": ["Ecdsa.Public.Curve.Opposites"],
         "rust": PINS, "audit": result.strip(),

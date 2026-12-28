@@ -255,6 +255,30 @@ Swapping complete comb entries or skipping the second representative
 changes the generated Lean input and fails the proof even with refreshed
 file pins.
 
+### Live Jacobian coordinates
+
+[Live](Live.lean) evaluates one translation of the Rust doubling and
+distinct-addition expressions with both indexed operations and field
+operations. `Rep` relates the three stored integers to an affine point at
+any nonzero scale or to the all-zero identity. P-384 stores Montgomery
+coordinates. P-521 stores canonical residues. The conversion proofs check
+the constant-table shift separately from runtime imports.
+
+[LiveTables](LiveTables.lean) derives the representation of all seven
+entries from the coordinate certificate, handles the zero digit, and
+tracks the accumulator through comb rows, odd multiples and both pending
+windows. The two profile theorems compare live X and Z against both
+signature candidates, prove the public verdict on arbitrary bytes and
+use the live nonce multiplication and public key in the successful trace.
+They require no scale or representation witnesses for intermediate states.
+
+`Live.Laws` assumes the affine tangent and chord laws and that doubling
+a point at y = 0 gives infinity. The underlying group, primality, external
+encoding, hash and nonce assumptions remain those of `Public.Curve` and
+the public theorems above. The proof uses source recognition and assumes
+the compiler, limb and conditional word semantics. It concerns functional
+correctness, including zero tests, without a machine-level timing claim.
+
 ## Wire acceptance
 
 [Sec1](Sec1.lean) characterizes accepted packets as the compressed or
@@ -305,15 +329,16 @@ for both curves. The checker translates each add, subtract, multiply and square
 in `double` and `add_distinct` to Lean. For arbitrary projective scales, the
 output satisfies the affine group formulas under the tangent or chord slope
 relation. The calculation includes zero-scale doubling, zero y, equality
-flags, affine recovery and cancellation of Z squared given inverses. These
-algebraic identities assume the field representation implements the ring
-operations. The proofs do not establish prime-field construction, inversion
-without primality assumptions or the full Rust implementation.
+flags, affine recovery and cancellation of Z squared given inverses.
+[Live](Live.lean) proves that the indexed operations implement those ring
+operations. The proof assumes primality and does not cover the full
+Rust implementation.
 
-Controls bypass the outer pins and alter a generator coordinate, drop the
+Controls bypass the outer pins and swap table entries, alter the Z update,
+change the exceptional selector, alter a generator coordinate, drop the
 carry propagation word, duplicate a DER component, change the signing call
 or replace eight times beta with six times beta in the doubling calculation.
-The checker also requires
-rejection of an undeclared assumption and a missing theorem. The result does
+The checker also requires rejection of an undeclared assumption and a
+missing theorem. The result does
 not establish full Rust refinement, compiler behavior, constant time, memory
 safety or secret erasure.

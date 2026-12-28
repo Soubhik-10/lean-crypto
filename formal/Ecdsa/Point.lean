@@ -27,6 +27,9 @@ private theorem digit_bits {a b c : Nat} (ha : a < 2) (hb : b < 2) (hc : c < 2) 
     rcases (show b = 0 ∨ b = 1 by omega) with rfl|rfl <;>
     rcases (show c = 0 ∨ c = 1 by omega) with rfl|rfl <;> decide
 
+theorem digit_lt (k rows i : Nat) : digit k rows i < 8 :=
+  (digit_bits (bit_lt k i) (bit_lt k (i+rows)) (bit_lt k (i+2*rows))).1
+
 /-- A functional contract on the multiples of G only. It leaves projective
     arithmetic and the seven concrete precomputed points to the backend. -/
 structure Comb (P : Type) (rows : Nat) where
