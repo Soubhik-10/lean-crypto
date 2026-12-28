@@ -108,27 +108,29 @@ macro_rules! measure {
                 signed
             },
         );
-        compare(
-            stringify!($curve),
-            "verification",
-            || {
-                assert!(curve::verify(
-                    black_box(public_key.as_bytes()),
-                    black_box(message),
-                    black_box(&signature)
-                ));
-            },
-            || {
-                let parsed_key =
-                    VerifyingKey::from_sec1_bytes(black_box(public_key.as_bytes())).unwrap();
-                let parsed_signature = Signature::from_slice(black_box(&signature)).unwrap();
-                assert!(
+        // Both byte-input rows import the same SEC1 key and parse each signature.
+        let verify_bytes = |name, message: &[u8], signature: &[u8]| {
+            compare(
+                stringify!($curve),
+                name,
+                || {
+                    assert!(curve::verify(
+                        black_box(public_key.as_bytes()),
+                        black_box(message),
+                        black_box(signature)
+                    ))
+                },
+                || {
+                    let parsed_key =
+                        VerifyingKey::from_sec1_bytes(black_box(public_key.as_bytes())).unwrap();
+                    let parsed_signature = Signature::from_slice(black_box(signature)).unwrap();
                     parsed_key
                         .verify(black_box(message), &parsed_signature)
-                        .is_ok()
-                );
-            },
-        );
+                        .unwrap();
+                },
+            );
+        };
+        verify_bytes("verification", message, &signature);
         compare(
             stringify!($curve),
             "compressed key parsing",
@@ -171,25 +173,10 @@ macro_rules! measure {
                 signed
             },
         );
-        compare(
-            stringify!($curve),
-            "4096-byte verification",
-            || {
-                assert!(curve::verify(
-                    black_box(public_key.as_bytes()),
-                    black_box(&long_message),
-                    black_box(&long_signature)
-                ))
-            },
-            || {
-                reference_key
-                    .verifying_key()
-                    .verify(
-                        black_box(&long_message),
-                        &Signature::from_slice(black_box(&long_signature)).unwrap(),
-                    )
-                    .unwrap()
-            },
+        verify_bytes(
+            "4096-byte verification from bytes",
+            &long_message,
+            &long_signature,
         );
         let native = curve::Signature::from_slice(&signature).unwrap();
         let reference = Signature::from_slice(&signature).unwrap();

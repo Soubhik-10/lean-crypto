@@ -70,6 +70,13 @@ they should not be interpreted as hashing improvements.
 | P-521 | 4096-byte verify | 1301546 / 1304084 (1300540..1310687) | 1306387 / 1306706 (1305731..1309790) |
 | P-521 | Prepared prehash verify | 1281725 / 1286871 (1279509..1312459) | 1282721 / 1280084 (1278300..1284003) |
 
+**Historical comparison limit.** Both independent 4096-byte verification
+rows below reused a parsed key. The corresponding lean-ecdsa rows included
+SEC1 import. Both parsed each signature. Only the comparison between the two
+lean-ecdsa hash backends used matched key handling. New runs label the
+corrected operation `4096-byte verification from bytes` and import the
+same key on both sides, as in the short-message `verification` row.
+
 For context, the independent curve reference in the first native pass gives
 these medians and seven-sample ranges, also in nanoseconds:
 

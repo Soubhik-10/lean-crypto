@@ -1,68 +1,88 @@
-//! Short and streaming SHAKE latency; run on an otherwise idle machine.
+//! SHAKE split-stream latency. Run on an otherwise idle machine.
 use lean_shake::{ExtendableOutput, Shake, Update, XofReader};
 use std::{hint::black_box, time::Instant};
 
-fn measure(name: &str, input_len: usize, output_len: usize, mut run: impl FnMut()) {
-    let iterations = if input_len < 136 { 10_000 } else { 1_000 };
-    let mut samples = [0; 7];
-    for sample in &mut samples {
-        let start = Instant::now();
-        for _ in 0..iterations {
-            run();
-        }
-        *sample = start.elapsed().as_nanos() / iterations;
+fn stream<H: Default + ExtendableOutput + Update>(
+    input: &[u8],
+    output: &mut [u8],
+    read_chunk: usize,
+) {
+    let mut state = H::default();
+    for chunk in input.chunks(97) {
+        state.update(chunk);
     }
-    samples.sort();
-    println!(
-        "{name},{input_len},{output_len},{},{},{}",
-        samples[0], samples[3], samples[6]
-    );
+    let mut reader = state.finalize_xof();
+    for chunk in output.chunks_mut(read_chunk) {
+        reader.read(chunk);
+    }
+}
+
+fn sample<H: Default + ExtendableOutput + Update>(
+    input: &[u8],
+    output: &mut [u8],
+    read_chunk: usize,
+) -> u128 {
+    let iterations = if input.len() < 136 { 10_000 } else { 1_000 };
+    let start = Instant::now();
+    for _ in 0..iterations {
+        stream::<H>(black_box(input), output, read_chunk);
+        black_box(&*output);
+    }
+    start.elapsed().as_nanos() / iterations
 }
 
 fn compare<const RATE: usize>()
 where
     shake::Shake<RATE>: Default + ExtendableOutput + Update,
 {
-    let input = [0xab; 4096];
-    for (input_len, output_len) in [(32, 64), (136, 272), (4096, 4096)] {
-        let mut expected = [0; 4096];
+    let data = [0xab; 4096];
+    let mut expected = [0; 4096];
+    let mut storage = [0; 4096];
+    for (input_len, output_len, read_chunk) in [
+        (32, 64, 113),
+        (RATE - 1, RATE + 1, 113),
+        (RATE, 2 * RATE, 113),
+        (RATE + 1, RATE - 1, 113),
+        (74, 800, 20),
+        (4096, 4096, 113),
+    ] {
+        let input = &data[..input_len];
+        let output = &mut storage[..output_len];
         let mut reference = shake::Shake::<RATE>::default();
-        reference.update(&input[..input_len]);
+        reference.update(input);
         reference.finalize_xof().read(&mut expected[..output_len]);
-        let mut check = [0; 4096];
-        let mut shared = Shake::<RATE>::default();
-        shared.update(&input[..input_len]);
-        shared.finalize_xof().read(&mut check[..output_len]);
-        assert_eq!(check, expected);
-        measure(&format!("shared-{RATE}"), input_len, output_len, || {
-            let mut state = Shake::<RATE>::default();
-            for chunk in black_box(&input[..input_len]).chunks(97) {
-                state.update(chunk);
+
+        stream::<Shake<RATE>>(input, output, read_chunk);
+        assert_eq!(output, &expected[..output_len]);
+        output.fill(0);
+        stream::<shake::Shake<RATE>>(input, output, read_chunk);
+        assert_eq!(output, &expected[..output_len]);
+
+        let mut shared = [0; 7];
+        let mut independent = [0; 7];
+        for i in 0..7 {
+            if i % 2 == 0 {
+                shared[i] = sample::<Shake<RATE>>(input, output, read_chunk);
+                independent[i] = sample::<shake::Shake<RATE>>(input, output, read_chunk);
+            } else {
+                independent[i] = sample::<shake::Shake<RATE>>(input, output, read_chunk);
+                shared[i] = sample::<Shake<RATE>>(input, output, read_chunk);
             }
-            let mut reader = state.finalize_xof();
-            let mut output = [0; 4096];
-            for chunk in output[..output_len].chunks_mut(113) {
-                reader.read(chunk);
-            }
-            black_box(output);
-        });
-        measure(&format!("reference-{RATE}"), input_len, output_len, || {
-            let mut state = shake::Shake::<RATE>::default();
-            for chunk in black_box(&input[..input_len]).chunks(97) {
-                state.update(chunk);
-            }
-            let mut reader = state.finalize_xof();
-            let mut output = [0; 4096];
-            for chunk in output[..output_len].chunks_mut(113) {
-                reader.read(chunk);
-            }
-            black_box(output);
-        });
+        }
+        for (name, mut times) in [("shared", shared), ("reference", independent)] {
+            times.sort_unstable();
+            println!(
+                "{name}-{RATE}-split,{input_len},{output_len},97,{read_chunk},{},{},{}",
+                times[0], times[3], times[6]
+            );
+        }
     }
 }
 
 fn main() {
-    println!("implementation,input_bytes,output_bytes,min_ns,median_ns,max_ns");
+    println!(
+        "implementation,input_bytes,output_bytes,update_chunk,read_chunk,min_ns,median_ns,max_ns"
+    );
     compare::<168>();
     compare::<136>();
     eprintln!(
