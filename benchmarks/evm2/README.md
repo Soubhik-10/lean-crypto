@@ -130,6 +130,23 @@ Only the preparation case times construction of the cache. Each alternative
 signer must match the owned bytes and pass public verification before timing.
 CI runs this suite once on the x86-64 baseline.
 
+The [main run at `bc51cd4`](https://github.com/Soubhik-10/lean-crypto/actions/runs/51798537964/job/160136284853)
+reported 29 distinct DSA `Measured:` rows. It preserved all 15 identifiers
+from the [main run at `41533bc`](https://github.com/Soubhik-10/lean-crypto/actions/runs/51767348904/job/160036422279)
+and added five `_sign_into` rows plus three each for `_prepare_top_tree`,
+`_sign_cached` and `_sign_cached_into`. Both validation steps passed.
+
+| Main revision | DSA rows | Simulation and upload | Whole benchmark job |
+| --- | ---: | ---: | ---: |
+| `41533bc` | 15 | 4 min 23 s | 6 min 12 s |
+| `bc51cd4` | 29 | 11 min 37 s | 13 min 6 s |
+
+The hosted job took 6 min 54 s longer. The simulation and upload step
+grew by 7 min 14 s. Both jobs ran only the DSA suite. The workflow and
+signer changed between runs, so these elapsed times cannot isolate the
+cost of the new rows. For native timings and stack observations see
+[the separate signing probes](dsa/SIGNING_STACK.md).
+
 ```sh
 cd benchmarks/evm2
 cargo codspeed build --locked --measurement-mode simulation -p lean-dsa-bench --bench codspeed_dsa
