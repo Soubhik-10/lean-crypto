@@ -84,10 +84,10 @@ ok 'Verified Linux CPU pinning before the child start gate'
     cat >"$TEST_DIR/fake-signatures" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $1 == --run && $BENCH_CPU == "$EXPECTED_CPU" ]]
+[[ $1 == --run && $BENCH_CPU == "$(awk '/^Cpus_allowed_list:/{print $2}' /proc/self/status)" ]]
 printf '%s-%s\n' "$BENCH_SIGNATURE_PASS" "${0##*/}" >>"$BENCH_ROOT/order"
 jq -n --argjson pass "$BENCH_SIGNATURE_PASS" --arg build "${0##*/}" '
-    {pass:$pass, shared_shake:($build=="shared-shake" or $build=="both"),
+    {pass:$pass, cpu:env.BENCH_CPU, shared_shake:($build=="shared-shake" or $build=="both"),
      fast_keccak:($build=="fast-keccak" or $build=="both"),
      summary:[("leanSPHINCS-160-v1","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
                "SLH-DSA-SHAKE-256s","SLH-DSA-SHAKE-256f","P-384","P-521") as $s |
@@ -105,6 +105,15 @@ FAKE
     grep -F 'leanSPHINCS-160-v1 | in-house fast Keccak |' "$TEST_DIR/table" >/dev/null
     grep -F 'leanSPHINCS-160-v1 | in-house SHAKE |' "$TEST_DIR/table" >/dev/null
     grep -F 'P-521 | SHA-512, second build' "$TEST_DIR/table" >/dev/null
+    expect_failure bash "$HERE/compare.sh" signatures matrix --session "$dir-invalid" --cpu 0,0,0,0
+    if (( ${#available[@]} >= 4 )); then
+        cpus=$(IFS=,; echo "${available[*]:0:4}")
+        bash "$HERE/compare.sh" signatures matrix --session "$dir-parallel" --cpu "$cpus" >"$TEST_DIR/parallel"
+        cmp "$TEST_DIR/table" "$TEST_DIR/parallel"
+        for pass in {1..4}; do
+            [[ $(jq -r .cpu "$dir-parallel/pass-$pass-default.json") == "${available[pass-1]}" ]]
+        done
+    fi
     cp "$dir/pass-1-default.json" "$dir/pass-2-default.json"
     expect_failure bash "$HERE/compare.sh" signatures report "$dir"
 )

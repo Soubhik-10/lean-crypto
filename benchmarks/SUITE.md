@@ -88,6 +88,10 @@ Each build uses the same CPU, compiler flags and corpus within a pass.
 The runner starts a fresh process for every build and pass, rotating the order
 so each build occupies each position once. All four builds run the P-curve
 cases as controls since both curves keep the same SHA-2 paths.
+With one CPU, the four passes run sequentially. Supply four logical CPU IDs
+on separate physical cores, e.g. `--cpu 6,12,22,28`, to run passes concurrently.
+Each pass stays on its assigned CPU and writes its own log. Compare builds
+within each pass because concurrent runs share power and memory bandwidth.
 Each of four passes uses five new deterministic seed/message pairs and seven
 randomized rounds. That gives 20 distinct pairs and 28 rounds per build.
 Known-answer and zero-input checks run separately before timing.

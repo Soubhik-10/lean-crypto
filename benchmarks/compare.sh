@@ -8,7 +8,7 @@ usage() {
     cat <<'HELP'
 Usage: bash benchmarks/compare.sh [native|backends|sphincs|sphincs-full|hashes|verifier] [plan|build|run|report] [options]
        bash benchmarks/compare.sh signatures [check|run] [--features shared-shake,fast-keccak] [--cpu N]
-       bash benchmarks/compare.sh signatures matrix --session PATH [--cpu N]
+       bash benchmarks/compare.sh signatures matrix --session PATH [--cpu N|N,N,N,N]
        bash benchmarks/compare.sh signatures report PATH
        bash benchmarks/compare.sh signatures report DEFAULT.json SECOND.json
 Default: native run (builds, measures, then reports).
@@ -70,12 +70,11 @@ if [[ $preset == signatures ]]; then
             if length != $count or .[0].shared_shake != false or .[0].fast_keccak != false
                 or (.[1].shared_shake != true and .[1].fast_keccak != true)
             then error("Expected complete default and feature-enabled runs") else . end |
-            if (map([.revision, .cpu, .arch, .rustc, .rustflags, .fixture_count, .rounds]) | unique | length) != 1
+            if (map([.revision, .arch, .rustc, .rustflags, .fixture_count, .rounds]) | unique | length) != 1
+                or any(group_by(.pass)[]; (map([.cpu, .order_seed]) | unique | length) != 1)
                 or (.[0].pass != .[1].pass)
-                or ($count == 16 and (
-                    map([.pass, .fast_keccak, .shared_shake]) !=
-                    [range(1;5) as $pass | (false,true) as $shake | (false,true) as $keccak | [$pass,$keccak,$shake]]
-                    or any(group_by(.pass)[]; (map(.order_seed) | unique | length) != 1)))
+                or ($count == 16 and map([.pass, .fast_keccak, .shared_shake]) !=
+                    [range(1;5) as $pass | (false,true) as $shake | (false,true) as $keccak | [$pass,$keccak,$shake]])
             then error("Mismatched benchmark inputs or builds") else . end |
             # RustCrypto and AWS-LC share the same native keygen and verify samples.
             (if $count == 16 then 4 else 2 end) as $width |
@@ -116,7 +115,14 @@ if [[ $preset == signatures ]]; then
         esac
         shift 2
     done
-    check_cpu "$cpu"
+    if [[ $action == matrix && $cpu == *,* ]]; then
+        [[ $cpu =~ ^[0-9]+(,[0-9]+){3}$ ]] || fail 'Provide one CPU or four distinct CPUs'
+        IFS=, read -ra pass_cpus <<<"$cpu"
+        [[ $(printf '%s\n' "${pass_cpus[@]}" | sort -u | wc -l) == 4 ]] || fail 'Pass CPUs must be distinct'
+    else
+        check_cpu "$cpu"
+        pass_cpus=("$cpu")
+    fi
     toolchain=$(jq -r .toolchain "$HERE/suite/config.json")
     signature_binary() {
         cargo "+$toolchain" build --locked --profile bench --manifest-path "$HERE/crypto/signatures/Cargo.toml" \
@@ -153,7 +159,10 @@ if [[ $preset == signatures ]]; then
         cp -- "$binary" "$session/$build"
     done
     # Each build occupies each position once and follows every other build once.
-    for pass in {1..4}; do
+    signature_pass() {
+        local pass=$1 cpu=$2 build binary
+        local -a order
+        export BENCH_CPU="$cpu"
         case "$pass" in
             1) order=(default fast-keccak both shared-shake);;
             2) order=(fast-keccak shared-shake default both);;
@@ -166,7 +175,19 @@ if [[ $preset == signatures ]]; then
             BENCH_SIGNATURE_PASS="$pass" BENCH_BINARY_SHA256="$BENCH_BINARY_SHA256" \
                 taskset -c "$cpu" "$binary" --run > "$session/pass-$pass-$build.json"
         done
-    done
+    }
+    if (( ${#pass_cpus[@]} == 1 )); then
+        for pass in {1..4}; do signature_pass "$pass" "$cpu"; done
+    else
+        pids=()
+        for pass in {1..4}; do
+            signature_pass "$pass" "${pass_cpus[pass-1]}" 2>"$session/pass-$pass.log" &
+            pids+=("$!")
+        done
+        failed=0
+        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+        (( failed == 0 )) || fail "Matrix failed. Check $session/pass-*.log"
+    fi
     exec bash "$HERE/compare.sh" signatures report "$session"
 fi
 if [[ $preset == verifier ]]; then exec bash "$HERE/verifier.sh" "$action" "$@"; fi
