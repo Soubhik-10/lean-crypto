@@ -1,5 +1,9 @@
 # Shared SHAKE measurements
 
+The [split-stream experiment](SPLIT.md) uses the corrected benchmark to
+compare four scalar loop variants. Its timings are separate from the
+historical shared-backend comparison below.
+
 Measured on AMD Ryzen 9 8940HX, with processes run sequentially, pinned to
 logical processor 16 at AboveNormal priority. Executables were compiled with
 `cargo +1.97.1`, Thin LTO and one codegen unit, at source commit
