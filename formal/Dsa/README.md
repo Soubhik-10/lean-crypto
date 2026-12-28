@@ -34,6 +34,29 @@ in this checkout. Each required module proves five claims.
 | `traits` | Both scheme tags agree with the parameter set. Key derivation, signing and verification delegate unchanged, using an empty context. |
 | `signer_verifies` | A successful trait signature verifies with the corresponding trait public key under the correctness hypothesis. |
 
+## Native trait verification
+
+[The composition proofs](Native/TraitComposition.lean) specialize the generated
+methods for all five profiles. The native audit requires `ml44`, `ml65`,
+`slh128s`, `slh256s` and `slh256f`. Each checks both scheme tags and
+reimports the public bytes as the very key used by the trait verifier.
+`Accepts` applies to every successful signature with the original message and
+an empty context. The `digest` corollary gives pure-mode framing for a 32-byte
+message, with no prehash identifier. A control changes the expected SHAKE-256
+profile while keeping the same key width and requires Lean to reject it.
+
+ML-DSA assumes deterministic primitive inputs and finite successful eta
+and challenge prefixes as described in [the sampler model](Native/ML-DSA.md).
+The resulting native codec accepts the first successful trial. The trait
+propagates the error on exhaustion, so verification requires signing success.
+SLH-DSA uses [checked construction](Native/SLH-DSA.md), including generated
+keys. An unchecked key of the right length alone carries no verification
+guarantee. The proof assumes at least 32-bit indexing, ordered scalar or
+batched operations and agreement with the same SHAKE function. The scalar
+and lane proofs supply these contracts under their documented primitive
+assumptions. Both families rely on normal Rust execution and the trusted
+MIR and source matchers.
+
 ## What connects to the Rust code
 
 The checker compiles [the trait implementations](../../crates/crypto/src/dsa.rs)
