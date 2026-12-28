@@ -1,11 +1,14 @@
 //! Paired signature and hash benchmarks. Timing requires an explicit --run.
 
+mod aws_lc;
 mod hashes;
 #[path = "../reference.rs"]
 mod reference;
 #[path = "../suite/sampling.rs"]
 mod sampling;
 
+use alloy_primitives::FixedBytes;
+use aws_lc_rs::signature as aws;
 use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
 use lean_crypto::{ml_dsa, slh_dsa};
 use lean_sphincs as native;
@@ -75,13 +78,6 @@ impl Suite {
             .map(|(key, (seed, msg))| {
                 let pk = public(key);
                 let sig = sign(key, &seed, &msg, &mut sign_rng);
-                assert!(verify(&pk, &msg, sig.as_ref()), "{scheme} {implementation}");
-                let mut wrong = msg;
-                wrong[0] ^= 1;
-                assert!(
-                    !verify(&pk, &wrong, sig.as_ref()),
-                    "{scheme} accepted changed message"
-                );
                 (pk, sig.as_ref().to_vec())
             })
             .collect();
@@ -100,17 +96,34 @@ impl Suite {
                 }
             },
         );
-        let encoded = wire.clone();
-        self.add(
+        self.verification(
             format!("{scheme}/verify/{implementation}"),
-            count,
-            move || {
-                for ((pk, sig), (_, msg)) in encoded.iter().zip(&inputs) {
-                    black_box(verify(black_box(pk), black_box(msg), black_box(sig)));
-                }
-            },
+            &wire,
+            inputs.map(|(_, msg)| msg),
+            verify,
         );
         wire
+    }
+
+    fn verification<const N: usize>(
+        &mut self,
+        name: String,
+        wire: &Wire,
+        messages: [FixedBytes<N>; 3],
+        verify: impl Fn(&[u8], &FixedBytes<N>, &[u8]) -> bool + 'static,
+    ) {
+        assert_eq!(wire.len(), messages.len());
+        for ((pk, sig), mut msg) in wire.iter().zip(messages) {
+            assert!(verify(pk, &msg, sig), "{name} rejected valid signature");
+            msg[0] ^= 1;
+            assert!(!verify(pk, &msg, sig), "{name} accepted changed message");
+        }
+        let encoded = wire.clone();
+        self.add(name, messages.len() as u64, move || {
+            for ((pk, sig), msg) in encoded.iter().zip(&messages) {
+                black_box(verify(black_box(pk), black_box(msg), black_box(sig)));
+            }
+        });
     }
 
     fn sphincs(&mut self, expected: &[native::Signature; 3]) {
@@ -142,6 +155,8 @@ impl Suite {
     fn ml<P: ml_dsa::MlDsaParams + 'static, R: ml_dsa_reference::MlDsaParams + 'static>(
         &mut self,
         name: &str,
+        signing: &'static aws::PqdsaSigningAlgorithm,
+        verifying: &'static aws::PqdsaVerificationAlgorithm,
     ) {
         use ml_dsa_reference::{self as rust, Keypair};
         let keys = self.keygen(name, "native", |seed, _| {
@@ -156,11 +171,7 @@ impl Suite {
             keys,
             |key| key.verifying_key().as_ref().to_vec(),
             |key, _, msg, _| key.sign_with_context(msg.as_slice(), &[]).unwrap(),
-            |pk, msg, sig| {
-                ml_dsa::VerifyingKey::<P>::try_from(pk)
-                    .unwrap()
-                    .verify_with_context(msg.as_slice(), &[], sig)
-            },
+            verify_ml::<P, _>,
         );
         let other = self.operations(
             name,
@@ -173,15 +184,9 @@ impl Suite {
                     .unwrap()
                     .encode()
             },
-            |pk, msg, sig| {
-                let bytes = rust::EncodedVerifyingKey::<R>::try_from(pk).unwrap();
-                rust::VerifyingKey::decode(&bytes).verify_with_context(
-                    msg.as_slice(),
-                    &[],
-                    &rust::Signature::<R>::try_from(sig).unwrap(),
-                )
-            },
+            verify_ml_reference::<R, _>,
         );
+        aws_lc::register::<P>(self, name, signing, verifying, &ours);
         check_pair(name, ours, other);
     }
 
@@ -227,6 +232,30 @@ impl Suite {
         );
         check_pair(name, ours, other);
     }
+}
+
+fn verify_ml<P: ml_dsa::MlDsaParams, const N: usize>(
+    pk: &[u8],
+    msg: &FixedBytes<N>,
+    sig: &[u8],
+) -> bool {
+    ml_dsa::VerifyingKey::<P>::try_from(pk)
+        .unwrap()
+        .verify_with_context(msg.as_slice(), &[], sig)
+}
+
+fn verify_ml_reference<R: ml_dsa_reference::MlDsaParams, const N: usize>(
+    pk: &[u8],
+    msg: &FixedBytes<N>,
+    sig: &[u8],
+) -> bool {
+    use ml_dsa_reference as rust;
+    let bytes = rust::EncodedVerifyingKey::<R>::try_from(pk).unwrap();
+    rust::VerifyingKey::decode(&bytes).verify_with_context(
+        msg.as_slice(),
+        &[],
+        &rust::Signature::<R>::try_from(sig).unwrap(),
+    )
 }
 
 fn check_pair(name: &str, ours: Wire, other: Wire) {
@@ -288,18 +317,25 @@ macro_rules! ecdsa {
     }};
 }
 
-fn pairs(cases: &[Case<'_>]) -> BTreeMap<String, [usize; 2]> {
-    let mut pairs = BTreeMap::new();
+fn pairs(cases: &[Case<'_>]) -> Vec<(String, [usize; 2])> {
+    let mut groups = BTreeMap::new();
     for (i, case) in cases.iter().enumerate() {
         let (name, provider) = case.name.rsplit_once('/').unwrap();
-        let pair = pairs.entry(name.to_owned()).or_insert([usize::MAX; 2]);
-        let slot = if provider == "native" { 0 } else { 1 };
-        assert_eq!(pair[slot], usize::MAX, "duplicate {name}/{provider}");
-        pair[slot] = i;
+        let group = groups.entry(name).or_insert_with(BTreeMap::new);
+        assert!(
+            group.insert(provider, i).is_none(),
+            "duplicate {}",
+            case.name
+        );
     }
-    for (name, &[a, b]) in &pairs {
-        assert!(a < cases.len() && b < cases.len(), "incomplete pair {name}");
-        assert_eq!(cases[a].work_items, cases[b].work_items, "{name}");
+    let mut pairs = Vec::new();
+    for (name, mut providers) in groups {
+        let a = providers.remove("native").expect("missing native case");
+        assert!(!providers.is_empty(), "missing reference for {name}");
+        for b in providers.into_values() {
+            assert_eq!(cases[a].work_items, cases[b].work_items, "{name}");
+            pairs.push((name.to_owned(), [a, b]));
+        }
     }
     pairs
 }
@@ -331,13 +367,23 @@ fn main() {
     ecdsa!(suite, "P-384", p384, p384_reference);
     ecdsa!(suite, "P-521", p521, p521_reference);
     suite.sphincs(&fixtures.map(|(_, _, sig)| sig));
-    suite.ml::<ml_dsa::MlDsa44, ml_dsa_reference::MlDsa44>("ML-DSA-44");
-    suite.ml::<ml_dsa::MlDsa65, ml_dsa_reference::MlDsa65>("ML-DSA-65");
+    suite.ml::<ml_dsa::MlDsa44, ml_dsa_reference::MlDsa44>(
+        "ML-DSA-44",
+        &aws::ML_DSA_44_SIGNING,
+        &aws::ML_DSA_44,
+    );
+    suite.ml::<ml_dsa::MlDsa65, ml_dsa_reference::MlDsa65>(
+        "ML-DSA-65",
+        &aws::ML_DSA_65_SIGNING,
+        &aws::ML_DSA_65,
+    );
+    aws_lc::tempo(&mut suite);
     suite.slh::<slh_dsa::Shake128s, slh_dsa_reference::Shake128s>("SLH-DSA-SHAKE-128s");
     suite.slh::<slh_dsa::Shake256s, slh_dsa_reference::Shake256s>("SLH-DSA-SHAKE-256s");
     suite.slh::<slh_dsa::Shake256f, slh_dsa_reference::Shake256f>("SLH-DSA-SHAKE-256f");
-    assert_eq!(suite.cases.len() - hashes, 8 * 3 * 2);
     let comparisons = pairs(&suite.cases);
+    // Eight profiles, two extra ML-DSA references and two Tempo comparisons.
+    assert_eq!(comparisons.len() - hashes / 2, 8 * 3 + 2 * 3 + 2);
     eprintln!(
         "Validated {} pairs (shared-shake={}, fast-keccak={})",
         comparisons.len(),

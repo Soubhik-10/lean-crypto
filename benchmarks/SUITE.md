@@ -18,6 +18,7 @@ The scripts do not change power settings or CPU frequency policy.
 
 Both commands build the same native and reference implementations into one
 binary per configuration. They check fixtures without starting the sampler.
+The AWS-LC reference requires a C toolchain.
 
 ```sh
 bash benchmarks/compare.sh signatures check
@@ -28,17 +29,29 @@ bash benchmarks/compare.sh signatures check --features shared-shake,fast-keccak
 | --- | --- | --- |
 | leanSPHINCS 160-v1 | leanVM bindings v0.26.0 | Public key derivation, one-shot signing from a seed, wire verification |
 | ML-DSA-44 and 65 | RustCrypto ml-dsa 0.1.3 | Seed expansion, deterministic signing, wire verification |
+| ML-DSA-44 and 65 | aws-lc-rs 1.19.0 | Seed expansion, randomized signing into a caller buffer, wire verification |
+| ML-DSA-65 `verify-tempo-32` | AWS-LC and RustCrypto | Pure ML-DSA verification over precomputed 32-byte digests with an empty context |
 | SLH-DSA-SHAKE-128s, 256s and 256f | RustCrypto slh-dsa 0.2.0 | Random key generation, deterministic signing, wire verification |
 | P-384 and P-521 | RustCrypto p384 0.14.0 and p521 0.14.1 | Random key generation, randomized signing, uncompressed SEC1 and raw signature verification |
 | Keccak-256 | Uncached Alloy | 11 scalar lengths from 0 to 4,096 bytes and five four-message batches on x86-64 with SSE2 |
 | SHAKE128 and SHAKE256 | RustCrypto shake 0.1.0 | Six split-update and split-read cases per rate, including rate boundaries |
 
-Each signature batch processes all three 40-byte message fixtures with empty
-DSA contexts. Both implementations must produce identical public keys and
-signature bytes, accept each signature and reject a changed message. ECDSA
+Signature batches use three 40-byte messages and empty DSA contexts, except
+for `verify-tempo-32`, which uses their Keccak-256 digests. The AWS-LC path
+in that case includes Tempo's length checks and SPKI wrapping on each call.
+Digest generation and transaction processing are outside the comparison.
+
+All verifiers must accept the fixtures and reject changed messages. Matched
+seeds and randomness must produce identical keys and signatures. ECDSA
 uses each library's key generator and cross-imports the scalars before signing.
 ChaCha20 initialization is outside the timed operations. The seeds are public
 benchmark fixtures.
+
+ML-DSA `sign-randomized-into` includes each signer's randomness source
+(native ChaCha20 and AWS-LC's internal generator) and reuses output buffers.
+The harness cross-verifies these signatures in both directions. Deterministic
+`sign` remains a separate RustCrypto comparison. Key generation and verification
+share one native measurement across references.
 
 The standalone hash comparisons always include the in-house implementations.
 `shared-shake` selects the shared scalar SHAKE paths for the post-quantum
