@@ -1,5 +1,5 @@
 module
-public import Dsa.Native.SlhBatchSigning
+public import Dsa.Native.SlhLiveVerify
 
 @[expose] public section
 namespace Dsa.Native.SlhDsaShake256f
@@ -23,6 +23,9 @@ theorem batched_signing : Slh.Batch.Signing RustSlh.SlhDsaShake256f :=
 
 theorem verifier : Slh.Verify.Source RustSlh.SlhDsaShake256f :=
   Slh.Verify.source ⟨core.2.1, by decide, by decide, by decide⟩
+
+theorem live_verifier : Slh.Live.Selected RustSlh.SlhDsaShake256f :=
+  Slh.Live.selected verifier (by decide)
 
 theorem source : SlhWrapper.Source RustSlh.SlhDsaShake256f RustSlhApi.SlhDsaShake256f :=
   SlhWrapper.source ⟨core.2.1, by decide, by decide, by decide⟩ (by decide)
