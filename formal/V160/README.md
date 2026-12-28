@@ -22,11 +22,13 @@ audit also checks a model of the `v160-parallel` fork using the scalar
 kernels. The production checker then composes the accelerated lane and fork
 models under explicit external hash and scheduling contracts.
 
-At `1d897ee`, Charon extracted all five 160-v1 configurations. Aeneas
-rejected SSE2 and AVX2 with and without assembly. It reported unsupported
-outer loop exits in `find_randomizer` and `find_encoding` and a context mismatch
-in the batched FORS signer. The x86 results obtained at `46ff406` apply only
-to that older source. The scalar proof uses a separate, fresh extraction.
+With the Rust sources at `e284a29`, Charon extracted all five configurations
+with `--features v160`. Pinned Aeneas translated the scalar build. For SSE2
+and AVX2, with and without assembly, it rejected outer loop exits in
+`find_randomizer` and `find_encoding` and failed to match contexts at the
+mutable group loop in `fors::sign` (`fors.rs:204–208`). The x86 results at
+`46ff406` apply only to that older source. The scalar proof uses a separate,
+fresh extraction.
 The [x86 checker](check_x86.py) now lowers the selected schedules directly
 from structured Charon LLBC. The four fallback builds each get their own
 source and kernel evidence. The original whole-crate Aeneas translation
@@ -275,6 +277,17 @@ cargo test --release --locked -p lean-sphincs --tests
 python3 -I -m unittest discover -s scripts -p 'test_*.py'
 ```
 
+To reproduce the whole-crate diagnostics separately, use the complete
+matrix. The compatibility feature must be enabled on all five profiles or
+none. Scalar-only translation still requires it. The second command writes
+each profile's `aeneas.log` and a combined `report.json`, then exits nonzero
+when any translation fails.
+
+```bash
+matrix=$(python3 -I scripts/extract_sphincs.py --charon "$(command -v charon)" --v160 | tail -1)
+python3 -I scripts/translate_sphincs.py --aeneas "$(command -v aeneas)" --extraction-run "$matrix"
+```
+
 ## Evidence and limits
 
 The [source workflow](../../.github/workflows/sphincs-source.yml) runs a
@@ -316,6 +329,7 @@ byte is replaced with zero.
 
 | Local check | SHA-256 |
 | --- | --- |
+| Failed five-configuration report using Rust sources at `e284a29` | `943882fd00ab0a2723692e7437ddd797f2ba1cbf471eecc8a41521a527abce18` |
 | Scalar extraction manifest at `1d897ee` | `3af25ee111f988e45a4dc3f91143a9f64cc495f96d837d34246758e6b8a49517` |
 | Scalar translation report at `1d897ee` | `32ef24d36c4a0939751ba64e9194dc5fa259b6f39f3295ca61173f8fcae95c20` |
 | Failed five-configuration report at `1d897ee` | `6e29866974840244d26cfe73ba397890ef968673c99cee4ab7f28f07590f7d98` |
