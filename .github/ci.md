@@ -99,8 +99,8 @@ The executable checks leave the separate Keccak permutation proof unchanged.
 ## Formal verification
 
 The [formal workflow](workflows/formal.yml) runs daily at 00:17 UTC on the
-default branch. It checks the shared Lean library, DSA proofs, SPHINCS models and
-source, VM proofs and Rust conformance. A failed scheduled run opens an issue
+default branch. It checks the shared Lean library, DSA and ECDSA proofs,
+160-v1 sources, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
 add a comment while that issue is open.
 
@@ -114,12 +114,8 @@ Each failed check still fails its job.
 The extraction manifest, translation report, audit logs and negative controls
 record the scope of each run.
 
-The nightly beta.3 jobs use the frozen `f751beef` checkout for the historical
-Rust and Lean sources. Their evidence stays separate from the current 160-v1
-checks and the pinned aggregate verifier.
-
 Manual runs support the full suite, `verifier_only` or the separate
-[SPHINCS source workflow](workflows/sphincs-source.yml). Manual runs and
+[160-v1 source workflow](workflows/sphincs-source.yml). Manual runs and
 cancellations do not open issues.
 
 ## Selection details

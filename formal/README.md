@@ -26,9 +26,8 @@ reserves `Scheme::LeanSphincs` for historical beta.3 records.
 | [Production features](V160/README.md#production-feature-boundaries) | Models of lane selection, search and [parallel signing](V160/README.md#parallel-cached-signing) assume hash, reader and scheduler contracts. Connecting the reader and mutable tree operations to signing remains in [#235](https://github.com/Soubhik-10/lean-crypto/issues/235). |
 | [Four x86 fallback builds](V160/README.md#sse2-and-avx2-fallback-paths) | For SSE2 and AVX2, each with and without assembly, a trusted checker projects selected control flow and lane operations from Charon output. Lean relates these schedules to the scalar interface. Whole-crate x86 translation remains open in [#182](https://github.com/Soubhik-10/lean-crypto/issues/182). |
 
-The [historical source job](../.github/workflows/sphincs-source.yml) uses the
-144-bit sources, fixtures and proofs at `f751beeff890e55645951216a1cd095275e35cc3`.
-Its scalar and four x86 results apply only to that snapshot.
+The [source job](../.github/workflows/sphincs-source.yml) checks 160-v1 at the
+workflow revision. Historical 144-bit proofs remain in Git at `f751beef`.
 
 ## ML-DSA, SLH-DSA and ECDSA
 

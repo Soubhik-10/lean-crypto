@@ -25,7 +25,7 @@ archived transactions before upgrading.
 | [Native verifier](../verifier/src/lib.rs) and [claims](../verifier/src/claims.rs) | Export the protocol 13 program and check it with `Verifier::new`. Its fingerprint and the 576-byte deferred proof prefix have changed. Keep a matching verifier and program for historical proofs. |
 | [Known answers](tests/vectors), [differential cases](../../testing/src/cases.rs), [fuzz targets](../../fuzz/fuzz_targets), [seed generation](../../scripts/seed_fuzz.sh) | Retain historical fixture provenance and replay metadata. Separate corpora by profile. A 160-v1 wire case starts with 80 key and message bytes, compared with 72 for beta.3. Exercise wrong-profile rejection in both directions. |
 | [Native matrix](../../benchmarks/evm2/matrix.rs), [CodSpeed](../../benchmarks/evm2/codspeed.rs), [160-v1 timings](benches/keccak_backend.rs) | Keep published rows tied to the measured format. Establish new baselines under separate names, including cached signing. |
-| [160-v1 proofs](../../formal/V160/README.md), [source CI](../../.github/workflows/sphincs-source.yml) | Nightly historical checks use the pre-migration revision `f751beef`. Only fresh checks on the migrated source can establish 160-v1 coverage. |
+| [160-v1 proofs](../../formal/V160/README.md), [source CI](../../.github/workflows/sphincs-source.yml) | Nightly checks use the 160-v1 sources at the workflow revision. Keep historical evidence with the corresponding release. |
 
 ## Cutover
 
