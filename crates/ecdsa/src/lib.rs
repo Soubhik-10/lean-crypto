@@ -12,7 +12,6 @@ mod constants;
 mod point;
 #[cfg(all(feature = "native-sha2", any(feature = "p384", feature = "p521")))]
 mod sha2;
-#[cfg(all(test, feature = "p384", feature = "p521"))]
 mod verification_costs;
 
 #[cfg(feature = "p384")]

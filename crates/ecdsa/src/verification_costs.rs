@@ -1,5 +1,7 @@
 //! Time public verification phases on the same uncompressed SEC1 input.
 //! Run alongside fixed_moduli_timings for isolated field arithmetic.
+#![cfg(all(test, feature = "p384", feature = "p521"))]
+
 extern crate std;
 
 use crate::{api, arithmetic::Uint, point::Curve};
