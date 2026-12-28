@@ -13,10 +13,13 @@ separate native comparisons.
 ## Rust formal verification coverage
 
 The advisory [report](workflows/lean-coverage.yml) follows open PRs independently
-of Rust CI. A new head, a new base branch, opening, reopening or changing draft
-status triggers a refresh. One queued publisher checks all open PRs after each
-scheduled proof run and every six hours to recover missed events. Manual runs
-on the default branch accept one PR number. These refreshes do not run Lean.
+of Rust CI. Opening, reopening, pushing, retargeting or changing draft status
+starts a [request](workflows/lean-coverage-request.yml) with no token permissions
+and no checkout. When it succeeds, the default-branch publisher reads the PR
+from GitHub and updates the comment. It checks all open PRs if the run has
+no unique PR association, after each scheduled proof run and every six hours.
+These sweeps also cover conflicts that prevent PR workflows from starting.
+Manual runs on the default branch accept one PR number. Refreshes do not run Lean.
 
 The comment identifies the head, base tip, merge base and refresh time.
 It measures the share of Rust function definitions with at least one

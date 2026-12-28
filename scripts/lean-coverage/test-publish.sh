@@ -5,7 +5,7 @@ source "$(dirname "$0")/publish.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 GITHUB_REPOSITORY=example/repo
-GITHUB_EVENT_NAME=pull_request_target
+GITHUB_EVENT_NAME=workflow_run
 PROOF_RUN=20 PROOF_ATTEMPT=1 PROOF_STATUS=available
 EVENT_HEAD=$(printf 'a%.0s' {1..40})
 EVENT_BASE=$(printf 'b%.0s' {1..40})
@@ -135,6 +135,8 @@ check 0 "refreshed 1"
 grep -q ' ok$' "$RUNNER_TEMP/1-100"
 fixture sweep
 NUMBER=
+EVENT_HEAD=$new_head
 check 1 "Selected 2, refreshed 1, skipped 0, failed 1"
+if grep -q 'event superseded' "$RUNNER_TEMP/log"; then exit 1; fi
 [[ -f $RUNNER_TEMP/2-100 && ! -e $RUNNER_TEMP/1-100 ]]
 echo "Coverage publisher fixtures passed."
