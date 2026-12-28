@@ -1,0 +1,19 @@
+name: Lean coverage request
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
+
+# Signal the default-branch publisher without checking out code or granting write access.
+permissions: {}
+
+jobs:
+  request:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Record the requested revision
+        run: |
+          jq -r '.pull_request | "PR #\(.number) at \(.head.sha) against \(.base.sha)"' \
+            "$GITHUB_EVENT_PATH" >> "$GITHUB_STEP_SUMMARY"

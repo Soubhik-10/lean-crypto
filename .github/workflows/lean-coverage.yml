@@ -1,11 +1,8 @@
 name: Lean coverage report
 
 on:
-  # Read the PR as metadata and Git objects only. This also works on conflicts.
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
   workflow_run:
-    workflows: [Lean proofs and Rust conformance]
+    workflows: [Lean coverage request, Lean proofs and Rust conformance]
     types: [completed]
   # Reconcile missed events without rerunning proofs.
   schedule:
@@ -32,10 +29,12 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
-      (github.event_name == 'pull_request_target' &&
-        (github.event.action != 'edited' || github.event.changes.base != null)) ||
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main')
+      (github.event.workflow_run.name == 'Lean coverage request' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success') ||
+      (github.event.workflow_run.name == 'Lean proofs and Rust conformance' &&
+        github.event.workflow_run.event == 'schedule' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -52,8 +51,12 @@ jobs:
       - name: Refresh coverage comments
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
-          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          # An absent or ambiguous PR association falls back to the open-PR sweep.
+          NUMBER: >-
+            ${{ inputs.pr || (github.event.workflow_run.event == 'pull_request' &&
+              !github.event.workflow_run.pull_requests[1] &&
+              github.event.workflow_run.pull_requests[0].number) || '' }}
+          EVENT_HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          EVENT_BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           RUSTUP_TOOLCHAIN: 1.97.1
         run: bash scripts/lean-coverage/publish.sh

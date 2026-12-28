@@ -54,7 +54,8 @@ publish() {
         before=$(revision "$pr") || return 1
         if [[ $before == closed ]]; then reason=closed; return 2; fi
         read -r base head _ <<< "$before"
-        if [[ (-n ${EVENT_HEAD:-} && $EVENT_HEAD != "$head") ||
+        if [[ -n ${NUMBER:-} ]] &&
+           [[ (-n ${EVENT_HEAD:-} && $EVENT_HEAD != "$head") ||
               (-n ${EVENT_BASE:-} && $EVENT_BASE != "$base") ]]; then
             echo "PR #$pr event superseded. Refreshing the current revision."
         fi
