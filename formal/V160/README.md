@@ -1,4 +1,4 @@
-# leanSPHINCS 160-v1
+# leanSPHINCS
 
 The Lean proofs connect scalar Rust key generation, signing and verification
 to the reference. For every 32-byte seed and 40-byte message, a successful
@@ -41,7 +41,7 @@ still fails on the x86 loops.
 | [Semantics](Semantics.lean) | Running the specification with leanVM's forward Keccak permutation gives leanVM's hash, chain and path computations. |
 | [Encoding](Encoding.lean) | Public seed then root, all 40 message bytes after the frame, and concatenation of the 20-byte randomizer, 17 FORS openings and three layers reconstruct the original bytes. Each layer preserves the counter, chain values and path in order. |
 | [Digest](Digest.lean), [Verify](Verify.lean) | `V160.verify_slices` equates the specification verdict with the length-guarded v0.26.0 verifier on **every** key, message and signature byte list. Only lengths 40, 40 and 6,772 reach the typed verifier. |
-| [Adapter](Adapter.lean) | With leanVM recovery, the [shared 160-v1 adapter](../Adapters/V160.lean) agrees with the reference verifier for every signature slice. Its input to the message digest preserves all 40 message bytes. |
+| [Adapter](Adapter.lean) | With reference recovery, the [shared adapter](../Adapters/V160.lean) agrees with the reference verifier for every signature slice. Its digest input preserves all 40 message bytes. |
 | [Facade](Facade.lean) | Both translated `scheme` methods return `LeanSphincs160`. `verifying_key`, `From` and `AsRef` preserve all 40 bytes. `Signer::sign` forwards the entire message and preserves the exact signature or search error, including its layer. `Verifier::verify` agrees with the adapter on arbitrary slices, rejects lengths other than 6,772 and accepts successful signatures under the generated key. |
 | [Roots](Roots.lean), [Openings](Openings.lean) | For any in-range leaf, climbing the sibling path reaches the root of the constructed tree. The 17 FORS openings occupy 3,740 bytes and reconstruct the FORS public key signed by the bottom layer. |
 | [Chains](Chains.lean), [Layers](Layers.lean) | The signed WOTS+C chains resume at their encoded digits. Each lower layer recovers its rebuilt root. At the top, the kept subtree and ten right siblings recover the key-generation root. |
@@ -215,7 +215,7 @@ signing, including randomizer exhaustion and layer-specific counter errors.
 of successful signatures.
 
 The [production audit](ProductionAudit.lean) regenerates the shared stream
-and 160-v1 reader bindings directly from two release MIR invocations for
+and leanSPHINCS reader bindings directly from two release MIR invocations for
 `lean-shake` and `lean-sphincs`. The library job additionally generates
 the three DSA inputs for [its separate proofs](../SharedShake/Dsa.lean).
 Each job logs the invocation count and elapsed time for this step.
@@ -267,7 +267,7 @@ mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`.
 
 From the repository root in Bash, set `RUNTIME` to the prepared proof runtime
 and `SCHEME` to the canonical specification's built `formal` directory.
-Run the workflow’s **Build the pinned 160-v1 specification dependencies** step
+Run the workflow’s **Build the pinned leanSPHINCS specification dependencies** step
 from the repository root. It builds the Rust proof imports in the same Mathlib
 tree as the scheme. Use absolute paths. The checker fetches missing pinned Lean files into
 `formal/.cache/v160-inputs` and checks their hashes before compiling.
@@ -306,8 +306,8 @@ python3 -I scripts/translate_sphincs.py --aeneas "$(command -v aeneas)" --extrac
 
 ## Evidence and limits
 
-The [source workflow](../../.github/workflows/sphincs-source.yml) runs a
-separate 160-v1 job nightly and on manual dispatch. Its `sphincs-v160-scalar-evidence`
+The [source workflow](../../.github/workflows/sphincs-source.yml) runs nightly
+and on manual dispatch. Its `sphincs-v160-scalar-evidence`
 artifact contains the extraction manifest, translation report, standard-library
 model manifest, specialized signer, audit logs and proof evidence. A successful run writes
 `formal/.cache/v160-runs/<run>/evidence.json` with source and module hashes.
@@ -342,14 +342,6 @@ theorems and their dependencies. `Facade.json` records source, translation
 and scalar evidence hashes. Two controls type-check modified bindings and
 require the proofs to fail when the scheme tags change or the last message
 byte is replaced with zero.
-
-| Local check | SHA-256 |
-| --- | --- |
-| Failed five-configuration report using Rust sources at `e284a29` | `943882fd00ab0a2723692e7437ddd797f2ba1cbf471eecc8a41521a527abce18` |
-| Scalar extraction manifest at `1d897ee` | `3af25ee111f988e45a4dc3f91143a9f64cc495f96d837d34246758e6b8a49517` |
-| Scalar translation report at `1d897ee` | `32ef24d36c4a0939751ba64e9194dc5fa259b6f39f3295ca61173f8fcae95c20` |
-| Failed five-configuration report at `1d897ee` | `6e29866974840244d26cfe73ba397890ef968673c99cee4ab7f28f07590f7d98` |
-| Historical five-configuration report at `46ff406` | `ff6159a6018013c70b0ae0b856f755def65210883184dc9646cb6e9364766424` |
 
 The [Rust vector tests](../../crates/sphincs/tests/v160.rs) cover public
 keys, signing paths and cross-format rejection. The [conformance

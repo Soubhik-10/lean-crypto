@@ -35,7 +35,7 @@ case ${PROOF_STATUS:-} in
     pre-publication) echo 'This run predates publication of coverage receipts.' ;;
     metadata-error) echo 'Scheduled job or artifact metadata could not be loaded.' ;;
     available)
-        printf '160-v1 — %s · DSA — %s · Library — %s\n' "$PROOF_V160" "$PROOF_DSA" "$PROOF_LIBRARY"
+        printf 'leanSPHINCS — %s · DSA — %s · Library — %s\n' "$PROOF_V160" "$PROOF_DSA" "$PROOF_LIBRARY"
         ;;
 esac
 echo

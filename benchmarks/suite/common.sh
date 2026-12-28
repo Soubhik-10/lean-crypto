@@ -8,7 +8,7 @@ export LC_ALL=C
 fail() { printf 'error: %s\n' "$*" >&2; return 1; }
 need() { local name; for name in "$@"; do command -v "$name" >/dev/null || { fail "Missing command: $name"; return 1; }; done; }
 linux_requirements() {
-    [[ $(uname -s) == Linux ]] || { fail 'Use Linux or WSL.'; return 1; }
+    [[ $(uname -s) == Linux ]] || { fail 'This benchmark suite requires Linux.'; return 1; }
     need bash jq awk sha256sum taskset flock timeout setsid realpath git sort date
 }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -69,7 +69,7 @@ source_snapshot() {
         hash=$(digest "$BENCH_ROOT/$name")
         files=$(jq -c --arg name "$name" --arg hash "$hash" '.+{($name):$hash}' <<<"$files")
     done < <(git -C "$BENCH_ROOT" ls-files -z --cached --others --exclude-standard -- \
-        Cargo.toml Cargo.lock crates/sphincs benchmarks/evm2 benchmarks/suite benchmarks/run.sh benchmarks/compare.sh benchmarks/prover "$@")
+        Cargo.toml Cargo.lock crates/sphincs benchmarks/evm2 benchmarks/suite benchmarks/run.sh benchmarks/compare.sh "$@")
     hash=$(printf '%s' "$(jq -cS . <<<"$files")" | sha256sum | cut -d ' ' -f 1)
     jq -n --arg revision "$revision" --arg changes "$changes" --arg hash "$hash" --argjson files "$files" \
         '{revision:$revision,tracked_changes:($changes!=""),source_sha256:$hash,files:$files}'

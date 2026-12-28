@@ -92,7 +92,9 @@ awk '
             name=names[i]
             if (!(name in head)) continue
             if (!seen[2,name] || !seen[3,name] || !seen[4,name]) exit 1
-            printf "| %s | %.1f | %.1f | %+.2f%% |\n", name, base[name], head[name], 100*(head[name]/base[name]-1)
+            label=name
+            sub(/\/(lean_sphincs_)?v160_/, "/leanSPHINCS/", label)
+            printf "| %s | %.1f | %.1f | %+.2f%% |\n", label, base[name], head[name], 100*(head[name]/base[name]-1)
             compared++
         }
         if (!compared) exit 1

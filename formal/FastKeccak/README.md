@@ -43,7 +43,7 @@ chi operands to the unrolled kernel and Lean compares its literal tables
 with the reference. Both call sites must take consecutive groups and copy
 the results back at the same offset. The group bounds and lane identities
 establish reference output for each message, including the second pair
-in a two-lane build. The 160-v1 helper returns the first 20 digest bytes.
+in a two-lane build. The leanSPHINCS helper returns the first 20 digest bytes.
 The two whole words and four bytes copied by its portable path give the
 same prefix as the accelerated path.
 

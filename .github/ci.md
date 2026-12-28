@@ -38,7 +38,7 @@ Reviewed maps supplement the checker output only for unchanged source files
 and witnesses required by the same successful job. The comments in each map
 describe the scope of those links.
 
-* [160-v1](../scripts/lean-coverage/v160.txt) covers scalar AArch64 key
+* [leanSPHINCS](../scripts/lean-coverage/v160.txt) covers scalar AArch64 key
   generation, signing, recovery, verification and facade methods. Parallel
   signing and x86 control flow have narrower, conditional claims.
 * [DSA](../scripts/lean-coverage/dsa.txt) covers trait delegation, selected
@@ -53,9 +53,6 @@ describe the scope of those links.
   The assembly function, CPU feature probe and portable loop lowering are
   assumptions. The shared lane checker emits bindings for the rotation helper,
   round and permutation loop.
-* [Archived beta.3](../scripts/lean-coverage/beta.txt) applies only to old trees
-  with the root verifier and its source audit. Its historical evidence at
-  `9a020e6` cannot certify live code.
 
 The reporter reads the most recent completed scheduled run on `main`. It
 checks the commit, run, job and attempt against GitHub. It ignores expired
@@ -86,9 +83,9 @@ baselines. Lockfile updates follow the changed dependency's consumers.
 | --- | --- |
 | ML-DSA or SLH-DSA | The affected crate and `lean-crypto` |
 | ECDSA, Keccak or `lean-crypto` | Affected crates and consumers |
-| SPHINCS production code or dependencies | SPHINCS and consumer checks, security, fuzzing and benchmark adapter checks |
-| SPHINCS `src/hash/avx512.rs` or `src/hash/batch.rs` | SPHINCS checks plus `lean-keccak` conformance and `short_inputs` benchmark compilation |
-| SPHINCS test vectors | Rust and security checks |
+| leanSPHINCS production code or dependencies | leanSPHINCS and consumer checks, security, fuzzing and benchmark adapter checks |
+| leanSPHINCS `src/hash/avx512.rs` or `src/hash/batch.rs` | leanSPHINCS checks plus `lean-keccak` conformance and `short_inputs` benchmark compilation |
+| leanSPHINCS test vectors | Rust and security checks |
 | Verifier code or reference pin | Verifier Rust checks, aggregate fuzzing and benchmark adapter checks |
 | Formal verification files or root documentation alone | Selection only |
 
@@ -100,11 +97,11 @@ The executable checks leave the separate Keccak permutation proof unchanged.
 
 The [formal workflow](workflows/formal.yml) runs daily at 00:17 UTC on the
 default branch. It checks the shared Lean library, DSA and ECDSA proofs,
-160-v1 sources, VM proofs and Rust conformance. A failed scheduled run opens an issue
+leanSPHINCS sources, VM proofs and Rust conformance. A failed scheduled run opens an issue
 labeled `formal` and `ci` with the failed jobs, commit and run link. Further failures
 add a comment while that issue is open.
 
-The standalone job checks 160-v1 scalar key generation, signing and verification.
+The leanSPHINCS job checks scalar key generation, signing and verification.
 It also checks the cached parallel signing model, production configurations,
 facade dispatch, search and selected x86 schedules across SSE2 and AVX2 with
 and without assembly. The x86 checks cover selected control flow and lane
@@ -115,7 +112,7 @@ The extraction manifest, translation report, audit logs and negative controls
 record the scope of each run.
 
 Manual runs support the full suite, `verifier_only` or the separate
-[160-v1 source workflow](workflows/sphincs-source.yml). Manual runs and
+[leanSPHINCS source workflow](workflows/sphincs-source.yml). Manual runs and
 cancellations do not open issues.
 
 ## Selection details

@@ -6,7 +6,7 @@ pretty-print indentation. For these methods, absent width and explicit zero
 have the same rendering behavior.
 
 From the repository root, prepare the runtime for the
-[160-v1 source checker](../V160/README.md#reproduction).
+[leanSPHINCS source checker](../V160/README.md#reproduction).
 
 ```sh
 python3 -I scripts/prepare_rust_runtime.py --runtime /absolute/path/to/runtime --stdlib-model
@@ -14,8 +14,7 @@ python3 -I scripts/prepare_rust_runtime.py --runtime /absolute/path/to/runtime -
 
 Preparation preserves the stock runtime and builds the four allowed modules
 and their importers in `stdlib-model`. The model manifest records the original
-and replacement source hashes. The model is trusted. The historical 144-bit
-formatting proofs apply only to their pinned sources.
+and replacement source hashes. The model is trusted.
 
 The replacements for `Core/Fmt.lean`, `Scalar/Display.lean` and
 `Scalar/Fmt.lean` modify the pinned Aeneas sources under the

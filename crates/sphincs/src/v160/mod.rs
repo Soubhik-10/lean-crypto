@@ -1,5 +1,4 @@
-//! leanSPHINCS 160-v1 from leanVM bindings v0.26.0 at
-//! `5693a0f899bf77f02e59c567e88c8ac22302555a`.
+//! leanSPHINCS signing and verification, also available at the crate root.
 
 #[path = "../fors.rs"]
 mod fors;
@@ -66,11 +65,11 @@ pub const SIGNATURE_LIMIT: u64 = 130_687;
 pub type PublicKey = alloy_primitives::FixedBytes<PUBLIC_KEY_BYTES>;
 /// The exact message to sign, without padding or transaction hashing.
 pub type Message = alloy_primitives::FixedBytes<MESSAGE_BYTES>;
-/// A complete encoded 160-v1 signature.
+/// A complete encoded leanSPHINCS signature.
 pub type Signature = alloy_primitives::FixedBytes<SIGNATURE_BYTES>;
 pub(crate) type Node = alloy_primitives::FixedBytes<{ params::NODE_BYTES }>;
 
-/// Verifies a 160-v1 signature over all 40 bytes of `message`.
+/// Verifies a leanSPHINCS signature over all 40 bytes of `message`.
 ///
 /// Rejects malformed signatures and any length other than [`SIGNATURE_BYTES`].
 /// Reads the signature in place without heap allocation.

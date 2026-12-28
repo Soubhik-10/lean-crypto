@@ -1,4 +1,4 @@
-//! Canonical leanSPHINCS 160-v1 claims and optional aggregation with the pinned leanVM backend.
+//! Canonical leanSPHINCS claims and optional aggregation under protocol 13.
 //!
 //! [`Claims`] and [`B256`] are available with `no_std` and `alloc` when default
 //! features are disabled. This mode requires Rust 1.90 and does not build leanVM.

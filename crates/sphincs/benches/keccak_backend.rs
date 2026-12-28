@@ -31,7 +31,7 @@ fn main() {
         backend
     };
     println!(
-        "160-v1 batch backend: {backend}, fast-keccak: {}, asm-keccak: {}",
+        "leanSPHINCS batch backend: {backend}, fast-keccak: {}, asm-keccak: {}",
         cfg!(feature = "fast-keccak"),
         cfg!(feature = "asm-keccak")
     );

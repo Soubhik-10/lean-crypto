@@ -37,26 +37,6 @@ for bad in 'plan --targets unknown' 'plan --groups typo' 'plan --samples 5' 'pla
     expect_failure bash -c 'set -Eeuo pipefail; source "$1/run.sh"; STUB_CAPS=$2; cpu_capabilities(){ printf "%s\n" "$STUB_CAPS"; }; read -ra options <<<"$3"; main "${options[@]}"' _ "$HERE" "$capabilities" "$bad"
 done
 ok 'Invalid targets, groups, corpus weighting and duplicate selections rejected'
-(
-    source "$HERE/prover/run.sh"
-    preset=quick;target=native;revisions=;provers=;threads=;workloads=;repeat=;rate=
-    physical_cpu_ids(){ printf '%s\n' {0..15}; }
-    prover_plan "$capabilities" >"$TEST_DIR/prover-plan.json"
-    jq -e '(.jobs|length)==24 and ([.jobs[].prover]|unique)==["experimental","stable"] and .repeat==5' "$TEST_DIR/prover-plan.json" >/dev/null
-    physical_cpu_ids(){ printf '%s\n' 0 1; }
-    prover_plan "$capabilities" >"$TEST_DIR/small-host.json"
-    jq -e '([.jobs[].threads]|unique)==[1,2]' "$TEST_DIR/small-host.json" >/dev/null
-    threads=1,1.0 expect_failure prover_plan "$capabilities"
-    fixture_counts <"$TEST_DIR/prover-plan.json" >"$TEST_DIR/counts.json"
-    jq -e '.sphincs==32 and .xmss==128' "$TEST_DIR/counts.json" >/dev/null
-)
-expect_failure bash "$HERE/prover/run.sh" run
-ok 'Prover matrix, adaptive workers, recursive cache scope and execution gate'
-jq -n '{stdout:"proof size : 220.4 KiB\nproving time : 1.234 s  peak memory 3.25 GiB\nverifying : 4.21 ms\n",stderr:"passes : 1.235 s  1.233 s  1.234 s\n"}' >"$TEST_DIR/cli.json"
-jq --argjson repeat 3 -f "$HERE/prover/parse.jq" "$TEST_DIR/cli.json" >"$TEST_DIR/metrics.json"
-jq -e '.proof_samples_s==[1.235,1.233,1.234] and .sample_precision_s==0.001 and .reported_proof_size_kib==220.4' "$TEST_DIR/metrics.json" >/dev/null
-expect_failure jq --argjson repeat 5 -f "$HERE/prover/parse.jq" "$TEST_DIR/cli.json"
-ok 'Stock CLI parsing retains every pass and rejects partial reports'
 for p in 1 2; do for i in {1..20}; do printf 'example\tconstant\t%s\t100\n' "$p"; done; done >"$TEST_DIR/stats.tsv"
 awk -v resamples=100 -v seed=42 -f "$HERE/suite/stats.awk" "$TEST_DIR/stats.tsv" >"$TEST_DIR/stats-a.json"
 awk -v resamples=100 -v seed=42 -f "$HERE/suite/stats.awk" "$TEST_DIR/stats.tsv" >"$TEST_DIR/stats-b.json"
@@ -185,68 +165,6 @@ cp -- "$TEST_SESSION/session.json" "$TEST_DIR/session-backup.json"
 jq 'del(.finished_utc)' "$TEST_DIR/session-backup.json" >"$TEST_SESSION/session.json"
 expect_failure bash "$HERE/run.sh" report --session "$TEST_SESSION" --bootstrap 100
 ok 'Inconsistent timing denominators and unfinished sessions cannot be reported'
-# A synthetic stock-CLI-shaped executable exercises the prover orchestration.
-export MOCK_PROVER_CACHE=$TEST_DIR/prover-cache MOCK_PROVER_CALLS=$TEST_DIR/prover-calls
-mkdir -p -- "$MOCK_PROVER_CACHE/current" "$MOCK_PROVER_CACHE/previous"
-cat >"$TEST_DIR/fake-prover" <<'PROVER'
-#!/usr/bin/env bash
-set -euo pipefail
-repeat=1
-while (($#));do
- case "$1" in --repeat) repeat=$2;shift 2;; --prover|--cooldown|--log-inv-rate|--sphincs|--xmss) shift 2;; aggregate) shift;; *) exit 2;;esac
-done
-prefix=${0%/bin/leanvm};revision=${prefix##*/};revision=${revision%-native}
-printf 'deterministic fixture bytes\n' >"$MOCK_PROVER_CACHE/$revision/lean_sphincs_signers_synthetic.bin"
-printf 'call\n' >>"$MOCK_PROVER_CALLS"
-printf 'proof size : 220.4 KiB\nproving time : 1.234 s  peak memory 3.25 GiB\nverifying : 4.21 ms\n'
-printf 'passes :' >&2
-for ((i=0;i<repeat;i++));do printf ' 1.234 s' >&2;done
-printf '\n' >&2
-PROVER
-chmod +x "$TEST_DIR/fake-prover"
-(
- source "$HERE/prover/run.sh"
- preset=quick;target=native;revisions=;provers=;threads=1;workloads=sphincs-16;repeat=3;rate=
- physical_cpu_ids(){ printf '%s\n' "$EXPECTED_CPU"; }
- prover_plan "$capabilities" >"$TEST_DIR/prover-one-plan.json"
-)
-export PROVER_TEST_PLAN=$TEST_DIR/prover-one-plan.json PROVER_TEST_SESSION=$TEST_DIR/prover-session
-model=$(machine_snapshot "$EXPECTED_CPU"|jq -r .model_name)
-for revision in current previous;do
- directory=$BENCH_BUILD/prover/$revision-native
- mkdir -p -- "$directory/bin"
- cp -- "$TEST_DIR/fake-prover" "$directory/bin/leanvm"
- sha=$(jq -r --arg revision "$revision" '.jobs[]|select(.revision==$revision)|.sha' "$PROVER_TEST_PLAN"|sort -u)
- jq -n --arg sha "$sha" --arg model "$model" --arg cache "$MOCK_PROVER_CACHE/$revision" --arg hash "$(digest "$directory/bin/leanvm")" \
-  --argjson capabilities "$capabilities" '{sha:$sha,build_cpu_model:$model,capabilities:$capabilities,cache_directory:$cache,
-  binary_sha256:$hash,rustc:"rustc synthetic",rustflags:["-C","target-cpu=native"],cargo_lock_sha256:"synthetic"}' >"$directory/build.json"
-done
-cat >"$TEST_DIR/prover-driver" <<'DRIVER'
-#!/usr/bin/env bash
-set -Eeuo pipefail
-source "$TEST_HERE/prover/run.sh"
-rustc(){ printf 'rustc synthetic\n'; }
-session=$PROVER_TEST_SESSION;resume=$1;execute=true;timeout_seconds=5
-run_provers "$(cat "$PROVER_TEST_PLAN")"
-DRIVER
-bash "$TEST_DIR/prover-driver" false >"$TEST_DIR/prover.out"
-[[ $(wc -l <"$MOCK_PROVER_CALLS") == 6 ]]
-bash "$TEST_DIR/prover-driver" true >>"$TEST_DIR/prover.out"
-[[ $(wc -l <"$MOCK_PROVER_CALLS") == 6 ]]
-bash "$HERE/prover/run.sh" report --session "$PROVER_TEST_SESSION" >"$TEST_DIR/prover-report.out"
-jq -e 'length==4 and all(.[];.proving_mean_s==1.234)' "$PROVER_TEST_SESSION/summary.json" >/dev/null
-ok 'Stock CLI invocation, matched caches, report export and no-op prover resume'
-printf 'changed fixture\n' >"$MOCK_PROVER_CACHE/current/lean_sphincs_signers_synthetic.bin"
-expect_failure bash "$TEST_DIR/prover-driver" true
-grep -F 'Cached inputs changed' "$TEST_DIR/rejected.err" >/dev/null
-printf 'deterministic fixture bytes\n' >"$MOCK_PROVER_CACHE/current/lean_sphincs_signers_synthetic.bin"
-cp -- "$PROVER_TEST_SESSION/session.json" "$TEST_DIR/prover-session-backup.json"
-jq '.fixture_cache_sha256={}|.completed={}|.complete=false' "$TEST_DIR/prover-session-backup.json" >"$PROVER_TEST_SESSION/session.json"
-bash "$TEST_DIR/prover-driver" true >>"$TEST_DIR/prover.out"
-[[ $(wc -l <"$MOCK_PROVER_CALLS") == 12 ]]
-jq -e '.complete==true and (.completed|length)==4' "$PROVER_TEST_SESSION/session.json" >/dev/null
-ok 'Modified cached inputs rejected; interrupted cache preparation can resume'
-
 # Compare preset orchestration: planning never builds; resume/report never rebuild.
 compare_root="$TEST_DIR/comparison fixture"
 mkdir -p -- "$compare_root/benchmarks"

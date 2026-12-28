@@ -1,6 +1,6 @@
 # lean-aggregation
 
-This crate aggregates leanSPHINCS 160-v1 signatures under protocol 13.
+This crate aggregates leanSPHINCS signatures under protocol 13.
 It accepts the standalone signer's 40-byte public keys, exact 40-byte messages
 and 6,772-byte signatures. Store the protocol version alongside the proof
 and claims. Archived beta.3 proofs need their original verifier and claims.
@@ -41,9 +41,3 @@ commitment absent. It performs no transaction hashing or signing-domain mapping.
 cargo test -p lean-aggregation --release
 cargo test -p lean-aggregation --release --no-default-features
 ```
-
-## Benchmark scope
-
-The [prover benchmarks](../../benchmarks/archive/PROVING_RESULTS.md) use older
-revisions. The [benchmark reports](../../benchmarks/README.md) identify the
-protocol measured in each run.

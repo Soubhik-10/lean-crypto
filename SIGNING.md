@@ -30,7 +30,7 @@ public verification inputs need a separate review before use in signing.
   lane state. Scalar chains overwrite their running value.
 * **[leanSPHINCS](crates/sphincs/src/signing.rs)** borrows the secret seed.
   The reusable cache holds the public key and top tree. Signing derives the
-  PRF key on demand. Count every 160-v1 signing request, including retries
+  PRF key on demand. Count every signing request, including retries
   and failures, against the seed's `SIGNATURE_LIMIT` across devices.
   Bounded searches return a complete signature or
   `RandomizerExhausted` or `CounterExhausted { layer }`. Tests exercise a
@@ -54,32 +54,8 @@ any output part may change the entire buffer. Lean checks that such a use
 cannot reach either error assignment and that neither error path can use
 the output before returning. This covers arbitrary retries, including
 exhaustion. It assumes correct MIR lowering, exclusive access and ordinary
-slice semantics. The reviewed default builds are x86-64 Linux and Windows.
-Unwinding, successful signature contents and the rejection arithmetic are
-outside this contract.
-
-Windows x64 release checks used Rust 1.97.1 and the same public fixtures.
-The portable run followed the [scalar procedure](benchmarks/evm2/dsa/SIGNING_STACK.md)
-in temporary ML-DSA, SLH-DSA and leanSPHINCS sources. The unmodified x64
-builds used baseline SSE2 and AVX2. The latter enabled `shared-shake`,
-ECDSA `native-sha2` and leanSPHINCS `fast-keccak,asm-keccak`.
-Both x64 builds passed the ECDSA and leanSPHINCS allocation tests. A
-separate run with the ECDSA counting allocator around the 33 calls in the
-[signing probe](benchmarks/evm2/dsa/signing_stack.rs) counted zero
-allocations or reallocations in each build.
-
-| Signing into a caller buffer | SSE2 bytes | AVX2 with shared SHAKE bytes |
-| --- | ---: | ---: |
-| ML-DSA-44 | 19,168 | 20,208 |
-| ML-DSA-65 | 24,304 | 25,296 |
-| SLH-DSA SHAKE-128s | 5,088 | 5,872 |
-| SLH-DSA SHAKE-256s and SHAKE-256f | 5,424 | 6,128 |
-
-These are observed stack peaks using the linked probe with nightly
-`f7575a9da` and `-Zinstrument-mcount`. Key setup, cache and destination
-storage are excluded. Prepared SLH-DSA had the same peaks. These test and
-CI changes leave production code unchanged. Measurements depend on the
-build and inputs and give no worst-case bound.
+slice semantics. The contract excludes unwinding, successful signature
+contents and rejection arithmetic.
 
 [Functional proofs](formal/README.md) cover the stated models and source
 checks. Neither proofs nor fixtures establish constant-time execution,

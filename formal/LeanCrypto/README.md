@@ -91,10 +91,10 @@ Recreating a FORS reader for each leaf must fail source recognition.
 | --- | --- |
 | [ML-DSA](../../crates/ml-dsa/src/native/polynomial.rs) `uniform`, `seeded_xof`, `sample_eta` | After any number of refills on one reader, the next 168 or 136 bytes match SHAKE128 on rho, column, row or SHAKE256 on the seed and little-endian nonce, respectively. |
 | [SLH-DSA](../../crates/slh-dsa/src/algorithm/hash.rs) `Hashes::new`, `node`, `parent` | A copy of the seeded state absorbs the 32-byte address followed by the value or both children in order. The first N bytes match one-shot SHAKE256. |
-| [160-v1](../../crates/sphincs/src/signing.rs) `expand_key` and [HashContext](../../crates/sphincs/src/hash.rs) | The tag, kept height and domain form the exact 42-byte prefix before the 32-byte seed. Two reads on the same reader produce the first 20 bytes and the next 32 bytes. |
+| [leanSPHINCS](../../crates/sphincs/src/signing.rs) `expand_key` and [HashContext](../../crates/sphincs/src/hash.rs) | The tag, kept height and domain form the exact 42-byte prefix before the 32-byte seed. Two reads on the same reader produce the first 20 bytes and the next 32 bytes. |
 
 The library checks both the [DSA consumers](../SharedShake/Dsa.lean)
-and the [160-v1 reader](../SharedShake/Contracts.lean) for these production
+and the [leanSPHINCS reader](../SharedShake/Contracts.lean) for these production
 uses of `shared-shake`.
 
 * ML-DSA-44 and ML-DSA-65 split the 128-byte expansion after bytes 32
@@ -109,7 +109,7 @@ uses of `shared-shake`.
   compression proofs start from a cloned public seed and absorb the
   addressed chain ends or roots in order, including grouped slices and
   scalar tails. The values supplied by those groups are inputs.
-* The 160-v1 address base contains the public seed, layer and tree.
+* The leanSPHINCS address base contains the public seed, layer and tree.
   WOTS+ domain 5 starts at position zero. FORS domain 6 starts at the
   tree index times 1,024. The kth 20-byte read uses offset 20k even
   across a rate boundary. Reading one FORS tree preserves every other
@@ -129,12 +129,11 @@ proof supplies the word and permutation laws used by the
 [short-hash](../Dsa/Native/SlhBatch.lean) proofs. The translation trusts
 Rust target selection, slice operations, byte grouping, inlined reader
 updates and the digest traits' `chain` and `finalize_xof_into` semantics.
-[Execution tests](../../crates/shake/tests/shake.rs) and
-[timings](../../crates/shake/benchmarks/README.md) provide separate evidence.
+The [SHAKE tests](../../crates/shake/tests/shake.rs) exercise the Rust implementation.
 
 ## Adapter claims
 
-[160-v1](../Adapters/V160.lean) models the 40-byte key and message, the
+[leanSPHINCS](../Adapters/V160.lean) models the 40-byte key and message, the
 `leanSPHINCS:160-v1` frame and the 6,772-byte signature. The digest input preserves
 all 40 message bytes. The slice verifier agrees with typed verification for every
 input, including a failed recovery or a wrong length. A successful signature
@@ -153,7 +152,7 @@ once. Passing a preframed message to such an API could frame it twice.
 backend input. A claim that the backend rejects a signature on that changed
 input requires a separate backend property. Neither adapter model proves a
 Rust binding, algorithm correctness, unforgeability or constant-time execution.
-The [160-v1 source proofs](../V160/README.md) bind the standalone Rust
+The [leanSPHINCS source proofs](../V160/README.md) bind the standalone Rust
 implementation to the pinned reference separately.
 
 [SHA-384 and SHA-512](../Adapters/Sha2.lean) model byte-aligned messages
@@ -202,7 +201,7 @@ key handling, state transitions and candidate selection.
    Register the proof modules in the scheme's build and import them directly in
    its source audit. Pass the exact namespaces and required names to
    `LeanCrypto.audit`. Run `audit_controls` with the same imports and namespace.
-   The [160-v1 runner](../../scripts/check_sphincs_v160.py) shows how to bind
+   The [leanSPHINCS runner](../../scripts/check_sphincs_v160.py) shows how to bind
    proof inputs, generated bodies and evidence to the same run.
 
 From the repository root, run the standalone proofs and all negative controls.
@@ -215,5 +214,5 @@ For just the Lean build, run `lake build LeanCrypto Adapters` in `formal`.
 The runner records model hashes, reference Rust file hashes and rejected
 mutations under `formal/.cache/library-evidence/`. The hashes identify the inputs
 for comparison. The [source workflow](../../.github/workflows/sphincs-source.yml)
-checks translated scalar 160-v1 Rust bodies. The [DSA checker](../Dsa/README.md)
+checks translated scalar leanSPHINCS Rust bodies. The [DSA checker](../Dsa/README.md)
 maintains its own source contracts and assumption audit.

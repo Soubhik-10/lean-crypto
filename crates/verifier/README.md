@@ -6,7 +6,7 @@ are development dependencies.
 
 The first 576 bytes encode a 23-coordinate deferred point and its claimed
 value as 24 field elements of 24 bytes each. The rest is the VM proof.
-Supply the XMSS and SPHINCS claims separately as strictly sorted, distinct
+Supply the XMSS and leanSPHINCS claims separately as strictly sorted, distinct
 pairs of a 40-byte public key and a 40-byte message, plus an optional
 32-byte DA root. Keep historical proofs with their original verifier and program.
 
@@ -44,9 +44,3 @@ Tests compare valid proofs at every supported rate, recursive merge/pruning,
 both schemes, DA binding, malformed proofs and wrong claims with the pinned
 reference. The [VM proofs](../../formal/README.md#aggregate-verifier) cover
 the mathematical model. The Rust verifier has no source certificate.
-
-## Validation and benchmarks
-
-The [aggregate verifier results](../../benchmarks/README.md#historical-aggregation-results)
-and [raw measurements](../../benchmarks/data/verifier-2026-11-23.json) use the
-pre-beta.3 proof format at `84780fb`.

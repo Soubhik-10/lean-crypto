@@ -40,6 +40,6 @@ pub enum Scheme {
     EcdsaP384,
     /// ECDSA over P-521 with SHA-512.
     EcdsaP521,
-    /// Standalone leanSPHINCS 160-v1.
+    /// Standalone leanSPHINCS.
     LeanSphincs160,
 }

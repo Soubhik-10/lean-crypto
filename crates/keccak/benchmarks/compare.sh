@@ -13,7 +13,7 @@ valgrind --version
 # Both drivers print exactly one dispatch line, also in KECCAK_STACK_ONLY mode.
 backend() {
     awk '/^Assembly implementation: / { assembly=$0 " | " }
-         /^(existing SIMD: |160-v1 batch backend: |SIMD batches unavailable$)/ {
+         /^(existing SIMD: |leanSPHINCS batch backend: |SIMD batches unavailable$)/ {
              print assembly $0
              seen++
          }

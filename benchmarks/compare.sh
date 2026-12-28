@@ -8,12 +8,12 @@ usage() {
     cat <<'HELP'
 Usage: bash benchmarks/compare.sh [native|backends|sphincs|sphincs-full|hashes|verifier] [plan|build|run|report] [options]
 Default: native run (builds, measures, then reports).
-  native    Our native APIs, unmodified leanVM and C-backed evm2 ecrecover
+  native    Native signing APIs, reference implementation and ecrecover
   backends  Also compare RustCrypto/assembly hashing and evm2 k256 recovery
-  sphincs   Pinned leanVM SPHINCS comparison on SSE2/AVX2, portable/assembly
+  sphincs   leanSPHINCS comparison on SSE2/AVX2, portable/assembly
   sphincs-full  Also cover direct APIs, individual fixtures and hash kernels
   hashes    Isolated Alloy/upstream hash kernels across input sizes
-  verifier  Aggregate proof verification versus the pinned leanVM verifier
+  verifier  Aggregate proof verification against the pinned reference
   --session PATH      Output directory; required for report or --resume
   --cpu N             Pin to an allowed logical CPU (default: first allowed)
   --cc PROGRAM        C compiler executable (default: CC or cc)
@@ -24,7 +24,7 @@ Default: native run (builds, measures, then reports).
   --timeout SECONDS   Per-binary timeout; 0 means no limit
   --bootstrap N       Report resamples (default: 2000)
   --resume            Resume validated tasks without rebuilding
-Requires Linux and the tooling in benchmarks/SUITE.md.
+Requires Linux and the tools listed in benchmarks/README.md.
 HELP
 }
 

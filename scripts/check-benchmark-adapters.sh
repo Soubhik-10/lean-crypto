@@ -2,7 +2,7 @@
 # Shared by the Linux quality job and the manual benchmark check.
 set -euo pipefail
 shopt -s nullglob
-for script in scripts/*.sh benchmarks/*.sh benchmarks/suite/*.sh benchmarks/prover/*.sh; do
+for script in scripts/*.sh benchmarks/*.sh benchmarks/suite/*.sh; do
     bash -n "$script"
 done
 
