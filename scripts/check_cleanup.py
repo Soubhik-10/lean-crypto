@@ -40,7 +40,11 @@ def exit_rows(method):
 
 
 def generate(graphs):
+    def events(ops):
+        return "[" + ", ".join("." + " ".join(map(str, op)) for op in ops) + "]"
+
     lines = ["import Cleanup", "namespace Cleanup", "set_option maxRecDepth 4096"]
+    arrays = {slot: [] for slot in cleanup_mir.ARRAYS}
     for crate, methods in graphs.items():
         group = crate.replace("-", "_")
         names = []
@@ -52,10 +56,17 @@ def generate(graphs):
             lines.append(f"def {name} : Frame := ⟨[{layout}], [")
             entries = []
             for start, ops, end in method["edges"]:
-                events = ", ".join("." + " ".join(map(str, op)) for op in ops)
-                entries.append(f"  ⟨{list(start)}, [{events}], {list(end)}⟩")
+                entries.append(f"  ⟨{list(start)}, {events(ops)}, {list(end)}⟩")
             lines.append(",\n".join(entries) + "]⟩")
             exits.extend(exit_rows(method))
+            if method["returns"]:
+                (n, slot), = method["locations"].items()
+                rows = ", ".join(f"(.{kind}, {events(ops)})" for kind, ops in method["returns"])
+                lifetime = f"({n}, [{rows}])"
+                if slot == "sk_prf":
+                    caller = method["function"].split("(", 1)[0].rsplit("::", 1)[-1]
+                    lifetime = f'("{caller}", {lifetime})'
+                arrays[slot].append(lifetime)
         lines.append(f"theorem {group} (es : Frame) (h : es ∈ [{', '.join(names)}]) : Sound es := by")
         lines.append(f"  have ok : [{', '.join(names)}].all checked = true := by decide")
         lines.append("  intro s xs t path\n  exact of_checked (List.all_eq_true.mp ok es h) path")
@@ -63,7 +74,24 @@ def generate(graphs):
         lines.append(f"theorem {group}_unwind (e : Unwind) (h : e ∈ {group}Exits) : Resumes e := by")
         lines.append(f"  have ok : {group}Exits.all checkUnwind = true := by decide")
         lines.append("  exact unwind_checked (List.all_eq_true.mp ok e h)")
+    input_frame, = arrays["input"]
+    signature, = arrays["serialized"]
+    lines.append("def prfCallers : List (String × Lifetime) := [" + ", ".join(arrays["sk_prf"]) + "]")
+    lines.append(f"def randomizerInput : Lifetime := {input_frame}")
+    lines.append(f"def signingOutput : Lifetime := {signature}")
     lines.append("""
+theorem sphincs_prf :
+    prfCallers.map Prod.fst = ["key_gen", "from_seed", "sign_with_limit", "sign", "sign_parallel"] ∧
+    ∀ frame ∈ prfCallers.map Prod.snd, frame.2 = [(.normal, cleared frame.1)] := by decide
+
+theorem sphincs_input :
+    randomizerInput.2 = [(.normal, cleared randomizerInput.1)] := by decide
+
+theorem sphincs_serialized : signingOutput.2 = [
+    (.counter, cleared signingOutput.1),
+    (.randomizer, [.finish]),
+    (.success, [.own signingOutput.1, .publish signingOutput.1, .finish])] := by decide
+
 def signingDraws := (ml_dsaExits ++ slh_dsaExits ++ ecdsaExits).filter (·.draw.isSome)
 
 theorem signing_rng : signingDraws.length = 4 ∧
@@ -115,6 +143,8 @@ def main():
         graphs[crate] = cleanup_mir.extract(crate, mir.read_text(encoding="utf-8"))
     cleanup_mir.reject_early_return((build / "ecdsa.mir").read_text(encoding="utf-8"))
     controls.append("early-point-return")
+    cleanup_mir.reject_counter_bypass((build / "sphincs.mir").read_text(encoding="utf-8"))
+    controls.append("v160-early-counter-return")
     source = build / "RustCleanup.lean"
     source.write_text(generate(graphs), encoding="utf-8")
     audit = FORMAL / "CleanupAudit.lean"

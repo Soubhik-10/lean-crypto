@@ -2299,6 +2299,7 @@ dependencies = [
  "cpufeatures 0.2.17",
  "sha3",
  "wide",
+ "zeroize",
 ]
 
 [[package]]

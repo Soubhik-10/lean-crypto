@@ -50,7 +50,7 @@ theorem from_seed_cache (seed : Block 32#usize) (sk : Spec.SecretKey)
   unfold signing.SigningKey.from_seed
   step with expand_key as ⟨p,prf,hp,_⟩
   rw [hk] at hp
-  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, bind_ok]
+  simp only [alloy_primitives.bits.fixed.FixedBytes.ZERO, Array.Insts.ZeroizeZeroize.zeroize, bind_ok]
   step with build_top seed p sk hp keep htop as ⟨_,_,h,hkeep⟩
   exact ⟨h,hkeep⟩
 

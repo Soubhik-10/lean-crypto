@@ -194,7 +194,7 @@ theorem cached_eq_one_shot (seed : Block 32#usize) (msg : Block 40#usize) :
     | div => simp [h] at ht
     | vis e k => simp [h] at ht
   obtain ⟨⟨pk, prf⟩, h⟩ := total
-  simp only [h, alloy_primitives.bits.fixed.FixedBytes.ZERO, bind_ok]
+  simp only [h, alloy_primitives.bits.fixed.FixedBytes.ZERO, Array.Insts.ZeroizeZeroize.zeroize, bind_ok]
   let build := signing.build_top seed pk (Aeneas.Std.Array.repeat 40#usize 0#u8)
   have assoc := Aeneas.Std.bind_assoc build
     (fun (top, key) => ok (⟨seed, key, top⟩ : signing.SigningKey))
@@ -202,7 +202,7 @@ theorem cached_eq_one_shot (seed : Block 32#usize) (msg : Block 40#usize) :
   refine assoc.trans ?_
   refine congrArg (Aeneas.Std.bind build) ?_
   funext ⟨top, key⟩
-  simp [signing.SigningKey.sign, h, limit]
+  simp [signing.SigningKey.sign, h, limit, Array.Insts.ZeroizeZeroize.zeroize]
 
 private theorem byte_ne (x y : U8) : core.cmp.PartialEqU8.ne x y ⦃ b => b ↔ ¬(x = y) ⦄ := by
   simp [WP.spec_ok]

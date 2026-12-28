@@ -596,6 +596,7 @@ dependencies = [
  "rayon-core",
  "sha3",
  "wide",
+ "zeroize",
 ]
 
 [[package]]

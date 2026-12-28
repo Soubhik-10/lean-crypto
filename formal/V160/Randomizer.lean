@@ -258,7 +258,7 @@ theorem randomizer_exhausted (key : signing.SigningKey) (msg : Key)
   rw [hseed] at hp hprf
   step with randomizer_bytes as ⟨rho,hr⟩
   rw [hp,hprf] at hr
-  simp only [limit, bind_ok, signing.sign_prepared]
+  simp only [limit, Array.Insts.ZeroizeZeroize.zeroize, bind_ok, signing.sign_prepared]
   step with context_new_spec
   step with find_randomizer key.public_key msg rho 4294967296#u64 sk hkey hh as ⟨o,ho⟩
   rw [hr, show 4294967296 = Spec.ATTEMPTS from rfl, h] at ho
