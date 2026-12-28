@@ -5,6 +5,11 @@ edition = "2024"
 rust-version = "1.96"
 publish = false
 
+# Curve references are used through ecdsa!. The sampler uses serde and the
+# runtime dispatcher uses cpufeatures through source files imported by path.
+[package.metadata.cargo-machete]
+ignored = ["cpufeatures", "p384_reference", "p521_reference", "serde"]
+
 [[bin]]
 name = "signatures"
 path = "main.rs"
