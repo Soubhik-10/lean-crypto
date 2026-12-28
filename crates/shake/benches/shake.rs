@@ -43,8 +43,17 @@ where
         (RATE - 1, RATE + 1, 113),
         (RATE, 2 * RATE, 113),
         (RATE + 1, RATE - 1, 113),
+        // Fixed input, output and permutation count. 20-byte reads alternate
+        // between word-aligned and half-word cursors. 16 and 24 bracket that
+        // call count with aligned cursors, and 40 consumes two nodes at once.
+        (74, 800, 16),
         (74, 800, 20),
+        (74, 800, 24),
+        (74, 800, 40),
+        (74, 800, RATE),
+        (74, 800, 800),
         (4096, 4096, 113),
+        (4096, 4096, 4096),
     ] {
         let input = &data[..input_len];
         let output = &mut storage[..output_len];
