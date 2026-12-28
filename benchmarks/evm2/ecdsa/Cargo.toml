@@ -9,8 +9,8 @@ publish = false
 chacha20.workspace = true
 divan.workspace = true
 lean-ecdsa = { path = "../../../crates/ecdsa" }
-p384_reference = { package = "p384", version = "0.14.0", default-features = false, features = ["ecdsa"] }
-p521_reference = { package = "p521", version = "0.14.1", default-features = false, features = ["ecdsa"] }
+p384_reference.workspace = true
+p521_reference.workspace = true
 signature = { version = "3.0", default-features = false, features = ["rand_core"] }
 
 [[bench]]

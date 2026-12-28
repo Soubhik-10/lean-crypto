@@ -7,7 +7,9 @@ ROOT=$(cd -- "$HERE/.." && pwd -P)
 usage() {
     cat <<'HELP'
 Usage: bash benchmarks/compare.sh [native|backends|sphincs|sphincs-full|hashes|verifier] [plan|build|run|report] [options]
+       bash benchmarks/compare.sh signatures [check|run] [--features shared-shake,fast-keccak] [--cpu N]
 Default: native run (builds, measures, then reports).
+  signatures  All eight signatures, Keccak and SHAKE vs references. Defaults to check only.
   native    Native signing APIs, reference implementation and ecrecover
   backends  Also compare RustCrypto/assembly hashing and evm2 k256 recovery
   sphincs   leanSPHINCS comparison on SSE2/AVX2, portable/assembly
@@ -31,7 +33,38 @@ HELP
 [[ ${1-} != --help && ${1-} != -h ]] || { usage; exit 0; }
 preset=native; action=run
 if (($#)) && [[ $1 != --* ]]; then preset=$1; shift; fi
+if [[ $preset == signatures ]]; then action=check; fi
 if (($#)) && [[ $1 != --* ]]; then action=$1; shift; fi
+if [[ $preset == signatures ]]; then
+    # shellcheck source=suite/common.sh
+    source "$HERE/suite/common.sh"
+    case "$action" in check|run) ;; *) usage >&2; exit 2;; esac
+    features=()
+    cpu=$(allowed_cpu_ids | sed -n '1p')
+    while (($#)); do
+        case "$1" in
+            --features) features=(--features "${2:?missing features}");;
+            --cpu) cpu=${2:?missing cpu};;
+            --help|-h) usage; exit 0;;
+            *) fail "Unknown signature option: $1";;
+        esac
+        shift 2
+    done
+    check_cpu "$cpu"
+    toolchain=$(jq -r .toolchain "$HERE/suite/config.json")
+    binary=$(cargo "+$toolchain" build --locked --profile bench --manifest-path "$HERE/evm2/signatures/Cargo.toml" \
+        "${features[@]}" --message-format=json-render-diagnostics |
+        jq -ser '[.[] | select(.target.name=="signatures" and .executable!=null) | .executable] |
+            if length==1 then .[0] else error("Expected one signatures executable") end')
+    if [[ $action == run ]]; then
+        lock_cpus "$cpu"
+        BENCH_RUSTC=$(rustc "+$toolchain" -V)
+        BENCH_REVISION=${BENCH_REVISION:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}
+        BENCH_BINARY_SHA256=$(digest "$binary")
+        export BENCH_CPU="$cpu" BENCH_RUSTC BENCH_REVISION BENCH_BINARY_SHA256
+    fi
+    exec taskset -c "$cpu" "$binary" "--$action"
+fi
 if [[ $preset == verifier ]]; then exec bash "$HERE/verifier.sh" "$action" "$@"; fi
 case "$preset" in
     native) options=(--profile raw --targets native --hashing assembly --recovery libsecp256k1 --groups direct,ecrecover --samples 44 --passes 3 --sample-ms 20);;
