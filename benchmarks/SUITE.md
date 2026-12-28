@@ -36,7 +36,7 @@ bash benchmarks/compare.sh signatures check --features shared-shake,fast-keccak
 | Keccak-256 | Uncached Alloy | 11 scalar lengths from 0 to 4,096 bytes and five four-message batches on x86-64 with SSE2 |
 | SHAKE128 and SHAKE256 | RustCrypto shake 0.1.0 | Six split-update and split-read cases per rate, including rate boundaries |
 
-Signature batches use three 40-byte messages and empty DSA contexts, except
+Signature batches use five distinct 40-byte messages and empty DSA contexts, except
 for `verify-tempo-32`, which uses their Keccak-256 digests. The AWS-LC path
 in that case includes Tempo's length checks and SPKI wrapping on each call.
 Digest generation and transaction processing are outside the comparison.
@@ -58,12 +58,52 @@ The standalone hash comparisons always include the in-house implementations.
 schemes. `fast-keccak` enables leanSPHINCS short-batch dispatch. These options
 can be selected independently. Neither replaces every hash in a signature.
 
-Timing requires `signatures run`. Use the same flags and CPU for both builds.
-The runner pins one logical CPU and writes JSON to stdout. Each pair reports
+`signatures run` times a single configuration on one logical CPU and writes
+JSON to stdout. Each pair reports
 the two medians in ns/op and the reference median divided by the native median.
 Values above 1 mean the native implementation took less time. The report
-retains all 21 randomized rounds of batch averages. Four-message Keccak rows
+retains all 21 randomized rounds for a single run. Four-message Keccak rows
 report throughput per message.
+
+### Signature benchmark matrix
+
+Use a new session directory for each comparison. The first command starts
+timing. The second reprints the table from the saved reports.
+
+```sh
+bash benchmarks/compare.sh signatures matrix --session benchmarks/results/signatures
+bash benchmarks/compare.sh signatures report benchmarks/results/signatures
+```
+
+The matrix runs the full suite for every combination of the two hash features.
+
+| Build | `fast-keccak` | `shared-shake` |
+| --- | --- | --- |
+| Default | Off | Off |
+| Fast Keccak only | On | Off |
+| In-house SHAKE only | Off | On |
+| Both | On | On |
+
+Each build uses the same CPU, compiler flags and corpus within a pass.
+The runner starts a fresh process for every build and pass, rotating the order
+so each build occupies each position once. All four builds run the P-curve
+cases as controls since both curves keep the same SHA-2 paths.
+Each of four passes uses five new deterministic seed/message pairs and seven
+randomized rounds. That gives 20 distinct pairs and 28 rounds per build.
+Known-answer and zero-input checks run separately before timing.
+
+The first table compares default and both features. The second compares
+the two single-feature builds. Each row shows the median of four pass
+medians followed by their minimum and maximum in brackets. These ranges
+describe variation across passes and do not estimate confidence levels.
+The 16 JSON files retain individual samples, randomized signing, the
+32-byte digest case, reference timings and standalone hashes. Compare
+each single-feature build with the default in the same pass before
+attributing a change to that feature.
+
+For a single default run and a single feature-enabled run, use
+`bash benchmarks/compare.sh signatures report default.json shared-fast.json`.
+The report also accepts the [archived compressed JSON files](SIGNATURES.md#reproduction).
 
 ## Compare ours, leanVM and ecrecover
 

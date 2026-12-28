@@ -9,7 +9,10 @@ mod sampling;
 
 use alloy_primitives::FixedBytes;
 use aws_lc_rs::signature as aws;
-use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
+use chacha20::{
+    ChaCha20Rng,
+    rand_core::{Rng, SeedableRng},
+};
 use lean_crypto::{ml_dsa, slh_dsa};
 use lean_sphincs as native;
 use native::{B256, Message};
@@ -21,12 +24,32 @@ use std::{collections::BTreeMap, hint::black_box, io};
 const KNOWN_ANSWER: &str =
     include_str!("../../../crates/sphincs/tests/vectors/v160/known_answer.hex");
 
-type Inputs = [(B256, Message); 3];
+const FIXTURES: usize = 5;
+type Inputs = [(B256, Message); FIXTURES];
 type Wire = Vec<(Vec<u8>, Vec<u8>)>;
 
 struct Suite {
+    pass: u8,
     inputs: Inputs,
     cases: Vec<Case<'static>>,
+}
+
+// Public, reproducible streams. Both builds and their references use the
+// same stream for a given pass, with separate streams for keys and nonces.
+fn stream(pass: u8, domain: u8) -> ChaCha20Rng {
+    let mut seed = [domain; 32];
+    seed[0] = pass;
+    ChaCha20Rng::from_seed(seed)
+}
+
+fn inputs(pass: u8) -> Inputs {
+    let mut rng = stream(pass, 1);
+    std::array::from_fn(|_| {
+        let (mut seed, mut msg) = (B256::ZERO, Message::ZERO);
+        rng.fill_bytes(&mut seed.0);
+        rng.fill_bytes(&mut msg.0);
+        (seed, msg)
+    })
 }
 
 impl Suite {
@@ -45,9 +68,9 @@ impl Suite {
         scheme: &str,
         implementation: &str,
         generate: impl Fn(&B256, &mut ChaCha20Rng) -> K + 'static,
-    ) -> [K; 3] {
+    ) -> [K; FIXTURES] {
         let inputs = self.inputs;
-        let mut rng = ChaCha20Rng::from_seed([7; 32]);
+        let mut rng = stream(self.pass, 7);
         let keys = inputs.map(|(seed, _)| generate(&seed, &mut rng));
         self.add(
             format!("{scheme}/keygen/{implementation}"),
@@ -65,13 +88,13 @@ impl Suite {
         &mut self,
         scheme: &str,
         implementation: &str,
-        keys: [K; 3],
+        keys: [K; FIXTURES],
         public: impl Fn(&K) -> Vec<u8>,
         sign: impl Fn(&K, &B256, &Message, &mut ChaCha20Rng) -> S + 'static,
         verify: impl Fn(&[u8], &Message, &[u8]) -> bool + 'static,
     ) -> Wire {
         let inputs = self.inputs;
-        let mut sign_rng = ChaCha20Rng::from_seed([42; 32]);
+        let mut sign_rng = stream(self.pass, 42);
         let wire: Wire = keys
             .iter()
             .zip(inputs)
@@ -109,7 +132,7 @@ impl Suite {
         &mut self,
         name: String,
         wire: &Wire,
-        messages: [FixedBytes<N>; 3],
+        messages: [FixedBytes<N>; FIXTURES],
         verify: impl Fn(&[u8], &FixedBytes<N>, &[u8]) -> bool + 'static,
     ) {
         assert_eq!(wire.len(), messages.len());
@@ -126,7 +149,17 @@ impl Suite {
         });
     }
 
-    fn sphincs(&mut self, expected: &[native::Signature; 3]) {
+    fn sphincs(&mut self) {
+        // Keep the known-answer and zero-input controls outside the timed corpus.
+        for (seed, message, expected) in reference::fixtures() {
+            let signature = native::sign(&seed, &message).unwrap();
+            assert_eq!(signature, expected);
+            assert!(native::verify(
+                &native::key_gen(&seed),
+                &message,
+                signature.as_slice()
+            ));
+        }
         let name = "leanSPHINCS-160-v1";
         let keys = self.keygen(name, "native", |seed, _| native::key_gen(seed));
         let reference = self.keygen(name, "leanVM", |seed, _| reference::key_gen(seed));
@@ -146,9 +179,6 @@ impl Suite {
             |_, seed, msg, _| reference::sign(seed, msg),
             |pk, msg, sig| reference::verify(&native::PublicKey::from_slice(pk), msg, sig),
         );
-        for ((_, sig), known) in ours.iter().zip(expected) {
-            assert_eq!(sig.as_slice(), known.as_slice());
-        }
         check_pair(name, ours, other);
     }
 
@@ -357,16 +387,20 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let fixtures = reference::fixtures();
+    let pass: u8 = std::env::var("BENCH_SIGNATURE_PASS")
+        .map_or(0, |value| value.parse().expect("invalid signature pass"));
+    let rounds = if pass == 0 { 21 } else { 7 };
+    let order_seed = 20261115 + u64::from(pass);
     let mut suite = Suite {
-        inputs: fixtures.map(|(seed, msg, _)| (seed, msg)),
+        pass,
+        inputs: inputs(pass),
         cases: Vec::new(),
     };
     hashes::register(&mut suite);
     let hashes = suite.cases.len();
     ecdsa!(suite, "P-384", p384, p384_reference);
     ecdsa!(suite, "P-521", p521, p521_reference);
-    suite.sphincs(&fixtures.map(|(_, _, sig)| sig));
+    suite.sphincs();
     suite.ml::<ml_dsa::MlDsa44, ml_dsa_reference::MlDsa44>(
         "ML-DSA-44",
         &aws::ML_DSA_44_SIGNING,
@@ -385,7 +419,7 @@ fn main() {
     // Eight profiles, two extra ML-DSA references and two Tempo comparisons.
     assert_eq!(comparisons.len() - hashes / 2, 8 * 3 + 2 * 3 + 2);
     eprintln!(
-        "Validated {} pairs (shared-shake={}, fast-keccak={})",
+        "Validated {} pairs ({FIXTURES} fixtures, pass={pass}, shared-shake={}, fast-keccak={})",
         comparisons.len(),
         cfg!(feature = "shared-shake"),
         cfg!(feature = "fast-keccak")
@@ -393,7 +427,7 @@ fn main() {
     if !run {
         return;
     }
-    let rows = sampling::measure(&mut suite.cases, 21, 20, 100, 20261115, |_| {});
+    let rows = sampling::measure(&mut suite.cases, rounds, 20, 100, order_seed, |_| {});
     let summary = comparisons
         .into_iter()
         .map(|(name, [a, b])| {
@@ -408,6 +442,7 @@ fn main() {
         .collect::<Vec<_>>();
     let env = |name| std::env::var(name).ok();
     let report = json!({
+        "pass": pass, "fixture_count": FIXTURES, "rounds": rounds, "order_seed": order_seed,
         "revision": env("BENCH_REVISION"), "binary_sha256": env("BENCH_BINARY_SHA256"),
         "rustc": env("BENCH_RUSTC"), "rustflags": env("RUSTFLAGS"),
         "arch": std::env::consts::ARCH, "cpu": env("BENCH_CPU"),
@@ -415,4 +450,18 @@ fn main() {
         "keccak_x4": hashes::batch_backend(), "summary": summary, "measurements": rows
     });
     serde_json::to_writer_pretty(io::stdout().lock(), &report).unwrap();
+}
+
+#[test]
+fn paired_passes_use_distinct_reproducible_inputs() {
+    use std::collections::HashSet;
+    let mut seeds = HashSet::new();
+    let mut messages = HashSet::new();
+    for pass in 1..=4 {
+        let corpus = inputs(pass);
+        assert_eq!(corpus, inputs(pass));
+        for (seed, msg) in corpus {
+            assert!(seeds.insert(seed) && messages.insert(msg));
+        }
+    }
 }

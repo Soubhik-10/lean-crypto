@@ -5,7 +5,6 @@ use aws_lc_rs::signature::{
     KeyPair, ML_DSA_65, PqdsaKeyPair, PqdsaSigningAlgorithm, PqdsaVerificationAlgorithm,
     UnparsedPublicKey,
 };
-use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
 use lean_crypto::ml_dsa::{MlDsa65, MlDsaParams, SigningKey};
 use std::hint::black_box;
 
@@ -36,7 +35,7 @@ pub(super) fn register<P: MlDsaParams + 'static>(
     let native = suite
         .inputs
         .map(|(seed, _)| SigningKey::<P>::from_seed(&seed.0));
-    let mut rng = ChaCha20Rng::from_seed([42; 32]);
+    let mut rng = super::stream(suite.pass, 42);
     let mut ours = vec![0; signing.signature_len()];
     let mut theirs = vec![0; signing.signature_len()];
     for (i, msg) in messages.iter().enumerate() {

@@ -78,6 +78,37 @@ EXPECTED_CPU=${available[0]};export EXPECTED_CPU
 run_logged "$TEST_DIR/gated-result" "$EXPECTED_CPU" 5 "$TEST_DIR/gated"
 grep -F 'affinity verified' "$TEST_DIR/gated-result.stdout.log" >/dev/null
 ok 'Verified Linux CPU pinning before the child start gate'
+# Exercise the signature matrix without executing a cryptographic workload.
+(
+    export BENCH_ROOT="$TEST_DIR" BENCH_REVISION=synthetic
+    cat >"$TEST_DIR/fake-signatures" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 == --run && $BENCH_CPU == "$EXPECTED_CPU" ]]
+printf '%s-%s\n' "$BENCH_SIGNATURE_PASS" "${0##*/}" >>"$BENCH_ROOT/order"
+jq -n --argjson pass "$BENCH_SIGNATURE_PASS" --arg build "${0##*/}" '
+    {pass:$pass, shared_shake:($build=="shared-shake" or $build=="both"),
+     fast_keccak:($build=="fast-keccak" or $build=="both"),
+     summary:[("leanSPHINCS-160-v1","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
+               "SLH-DSA-SHAKE-256s","SLH-DSA-SHAKE-256f","P-384","P-521") as $s |
+               ("keygen","sign","verify") | {case:($s+"/"+.),native_median_ns:($pass*1000)}]}'
+FAKE
+    chmod +x "$TEST_DIR/fake-signatures"
+    cargo() { jq -n --arg exe "$BENCH_ROOT/fake-signatures" '{target:{name:"signatures"},executable:$exe}'; }
+    export -f cargo
+    dir="$TEST_DIR/signature results"
+    bash "$HERE/compare.sh" signatures matrix --session "$dir" --cpu "$EXPECTED_CPU" >"$TEST_DIR/table"
+    # Each build must occupy all four positions across the four passes.
+    [[ $(wc -l <"$TEST_DIR/order") == 16 ]]
+    [[ $(cut -d- -f2- "$TEST_DIR/order" | awk '{print NR%4,$0}' | sort -u | wc -l) == 16 ]]
+    grep -F 'leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 2.5 µs [1 µs–4 µs]' "$TEST_DIR/table" >/dev/null
+    grep -F 'leanSPHINCS-160-v1 | in-house fast Keccak |' "$TEST_DIR/table" >/dev/null
+    grep -F 'leanSPHINCS-160-v1 | in-house SHAKE |' "$TEST_DIR/table" >/dev/null
+    grep -F 'P-521 | SHA-512, second build' "$TEST_DIR/table" >/dev/null
+    cp "$dir/pass-1-default.json" "$dir/pass-2-default.json"
+    expect_failure bash "$HERE/compare.sh" signatures report "$dir"
+)
+ok 'Signature matrix order, per-pass medians, backend labels and mismatched inputs'
 # Timeout kills the command group, including a spawned child.
 cat >"$TEST_DIR/slow" <<'SLOW'
 #!/usr/bin/env bash

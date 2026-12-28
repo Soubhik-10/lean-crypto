@@ -2,14 +2,39 @@
 
 Measured on 28 December 2026 at `fec4d8a` on an AMD Ryzen 9 8940HX.
 The [default report](data/signatures-default-2026-12-28.json.gz) and
-[opt-in report](data/signatures-shared-fast-2026-12-28.json.gz) contain the
+[in-house hash build](data/signatures-shared-fast-2026-12-28.json.gz) contain the
 raw samples, binary hashes and unrounded summaries.
 
-Each time pair is **native / reference**. The ratio divides the reference
-median by the native median, so **above 1× favors native**. The Rounds
-columns count how often native took less time in the same round, out of 21.
-Each build uses its own reference measurements. Opt-in enables both
-`shared-shake` and `fast-keccak`.
+## Native results by hash configuration
+
+Each pair of rows shows the two builds of the same scheme. The second
+build enabled `fast-keccak` and `shared-shake` together. The ML-DSA and
+SLH-DSA rows use deterministic signing. P-384 and P-521 used the same
+SHA-2 implementation in both builds.
+
+| Scheme | Hash configuration | Keygen | Sign | Verify |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS-160-v1 | default | 98.58 ms | 111.94 ms | 154.56 µs |
+| leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 31.18 ms | 36.91 ms | 65.78 µs |
+| ML-DSA-44 | default | 49.41 µs | 129.34 µs | 40.85 µs |
+| ML-DSA-44 | in-house SHAKE | 47.88 µs | 126.51 µs | 40.35 µs |
+| ML-DSA-65 | default | 84.11 µs | 113.57 µs | 66.66 µs |
+| ML-DSA-65 | in-house SHAKE | 80.48 µs | 110.26 µs | 64.85 µs |
+| SLH-DSA-SHAKE-128s | default | 45.88 ms | 363.03 ms | 382.91 µs |
+| SLH-DSA-SHAKE-128s | in-house SHAKE | 44.38 ms | 354.06 ms | 367.19 µs |
+| SLH-DSA-SHAKE-256s | default | 45.16 ms | 587.56 ms | 824.28 µs |
+| SLH-DSA-SHAKE-256s | in-house SHAKE | 42.56 ms | 562.56 ms | 796.05 µs |
+| SLH-DSA-SHAKE-256f | default | 2.79 ms | 58.28 ms | 1.63 ms |
+| SLH-DSA-SHAKE-256f | in-house SHAKE | 2.66 ms | 56.11 ms | 1.58 ms |
+| P-384 | SHA-384, default build | 286.05 µs | 313.63 µs | 392.5 µs |
+| P-384 | SHA-384, second build | 273.03 µs | 302.25 µs | 376.9 µs |
+| P-521 | SHA-512, default build | 426.25 µs | 509.16 µs | 612.45 µs |
+| P-521 | SHA-512, second build | 411.76 µs | 490.29 µs | 596.71 µs |
+
+This initial run used three fixtures per build with two distinct seeds and
+two distinct messages. Treat small differences as inconclusive. The
+[expanded matrix](SUITE.md#signature-benchmark-matrix) uses new inputs and
+fresh processes to measure both single-feature builds separately.
 
 The largest change between builds was leanSPHINCS. Its signing median fell
 from 111.94 ms to 36.91 ms. Against RustCrypto, native took less time for
@@ -17,7 +42,13 @@ all three operations on P-384, ML-DSA and SLH-DSA. RustCrypto led on P-521
 signing and verification. AWS-LC had the lowest ML-DSA key generation,
 randomized signing and verification times.
 
-## Signatures
+## Reference comparisons
+
+Each time pair below is **native / reference**. The ratio divides the reference
+median by the native median, so **above 1× favors native**. The Rounds
+columns count how often native took less time in the same round, out of 21.
+Each build uses its own reference measurements. Opt-in means the second
+build in the table above.
 
 Key generation and signing use milliseconds for leanSPHINCS and SLH-DSA.
 All other signature times, including every verification, use microseconds.
@@ -163,8 +194,16 @@ isolate the contribution of either one.
 
 ## Reproduction
 
-Run from the repository root on a host with CPU 6 available, or replace
-the CPU number in both commands with the same available CPU.
+To display the two rows per scheme from the archived reports, run
+
+```sh
+bash benchmarks/compare.sh signatures report \
+    benchmarks/data/signatures-default-2026-12-28.json.gz \
+    benchmarks/data/signatures-shared-fast-2026-12-28.json.gz
+```
+
+The original timed runs used the harness at `fec4d8a` and logical CPU 6.
+Use that revision to reproduce the original three-fixture workload.
 
 ```sh
 export RUSTFLAGS=-Ctarget-cpu=x86-64
