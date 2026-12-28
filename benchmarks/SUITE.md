@@ -53,6 +53,40 @@ Values above 1 mean the native implementation took less time. The report
 retains all 21 randomized rounds for a single run. Four-message Keccak rows
 report throughput per message.
 
+### Full crypto benchmarks
+
+Select **Actions → Full crypto benchmarks → Run workflow** and choose a ref.
+The workflow runs on demand in one Linux x86-64 job. The job summary shows
+native times and matched reference speedups. Download the artifact for
+the Markdown report, runner details, logs and 64 raw JSON files.
+
+The full matrix runs every signature and hash case above with all 16 on/off
+combinations of the following features. Each build runs four passes on the
+same host. Enabled features and the selected leanSPHINCS and standalone
+Keccak batch backends are recorded separately, so a CPU fallback is visible.
+
+| Feature | Affected operations |
+| --- | --- |
+| `fast-keccak` | leanSPHINCS short batches, with AVX-512VL when available |
+| `asm-keccak` | Alloy single-message Keccak in leanSPHINCS and the standalone Alloy reference |
+| `shared-shake` | Scalar SHAKE in leanSPHINCS, ML-DSA and SLH-DSA |
+| `native-sha2` | SHA-384 and SHA-512 in P-384 and P-521 |
+
+The workflow also measures standalone SHA-384 and SHA-512, short Keccak
+inputs with and without assembly, and cached leanSPHINCS signing for all
+eight combinations of its three hash features. Each cached signing run
+compares serial execution with pools of 1, 2 and 4 workers. The workflow
+runs these per-crate benches after the matrix finishes.
+
+To run the 16 builds locally, use a new session directory. To read an
+existing run, point the final command at the extracted `matrix` directory.
+
+```sh
+export RUSTFLAGS=-Ctarget-cpu=x86-64
+bash benchmarks/compare.sh signatures matrix --all --session benchmarks/results/full/matrix
+bash benchmarks/compare.sh signatures report benchmarks/results/full/matrix
+```
+
 ### Signature benchmark matrix
 
 Use a new session directory for each comparison. The first command starts
@@ -63,7 +97,7 @@ bash benchmarks/compare.sh signatures matrix --session benchmarks/results/signat
 bash benchmarks/compare.sh signatures report benchmarks/results/signatures
 ```
 
-The matrix runs the full suite for every combination of the two hash features.
+Without `--all`, the matrix reproduces the original four configurations.
 
 | Build | `fast-keccak` | `shared-shake` |
 | --- | --- | --- |
@@ -74,10 +108,11 @@ The matrix runs the full suite for every combination of the two hash features.
 
 Each build uses the same CPU, compiler flags and corpus within a pass.
 The runner starts a fresh process for every build and pass, rotating the order
-so each build occupies each position once. All four builds run the P-curve
-cases as controls since both curves keep the same SHA-2 paths.
-With one CPU, the four passes run sequentially. Supply four logical CPU IDs
-on separate physical cores, e.g. `--cpu 6,12,22,28`, to run passes concurrently.
+so each build occupies each position once. In the 16-build matrix, every
+build visits each quarter of the order once. The original four builds run
+the P-curve cases as controls since both curves keep the same SHA-2 paths.
+With one CPU, the four passes run sequentially. Supply two or four logical
+CPU IDs on separate physical cores, e.g. `--cpu 6,12,22,28`, to run passes concurrently.
 Each pass stays on its assigned CPU and writes its own log. Compare builds
 within each pass because concurrent runs share power and memory bandwidth.
 Each of four passes uses five new deterministic seed/message pairs and seven

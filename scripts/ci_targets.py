@@ -20,6 +20,7 @@ WORKFLOWS = {
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
     "benchmark-tests.yml": {"quality", "benchmark_checks"},
+    "crypto-benchmarks.yml": {"quality", "benchmark_checks"},
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 FORMAL_ONLY = {

@@ -101,7 +101,8 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
 
     def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
-        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml"):
+        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml",
+                     ".github/workflows/crypto-benchmarks.yml"):
             plan = self.plan(path)
             self.assertEqual(plan.required_jobs("push"), ["quality"])
             self.assertEqual(plan.outputs(snapshot())["benchmark_checks"], "true")

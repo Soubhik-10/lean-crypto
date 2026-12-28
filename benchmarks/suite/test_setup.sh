@@ -87,11 +87,19 @@ set -euo pipefail
 [[ $1 == --run && $BENCH_CPU == "$(awk '/^Cpus_allowed_list:/{print $2}' /proc/self/status)" ]]
 printf '%s-%s\n' "$BENCH_SIGNATURE_PASS" "${0##*/}" >>"$BENCH_ROOT/order"
 jq -n --argjson pass "$BENCH_SIGNATURE_PASS" --arg build "${0##*/}" '
-    {pass:$pass, cpu:env.BENCH_CPU, shared_shake:($build=="shared-shake" or $build=="both"),
-     fast_keccak:($build=="fast-keccak" or $build=="both"),
-     summary:[("leanSPHINCS-160-v1","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
+    def row($case; $ref): {case:$case,reference:$ref,native_median_ns:($pass*1000),
+                            reference_median_ns:($pass*1000*(if $ref=="AWS-LC" then 0.5 else 2 end))};
+    {pass:$pass, cpu:env.BENCH_CPU, binary_sha256:env.BENCH_BINARY_SHA256,
+     shared_shake:($build=="both" or ($build|contains("shared-shake"))),
+     fast_keccak:($build=="both" or ($build|contains("fast-keccak"))),
+     asm_keccak:($build|contains("asm-keccak")), native_sha2:($build|contains("native-sha2")),
+     sphincs_batch:"SSE2", keccak_x4:"AVX-512VL",
+     summary:[(("leanSPHINCS-160-v1","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
                "SLH-DSA-SHAKE-256s","SLH-DSA-SHAKE-256f","P-384","P-521") as $s |
-               ("keygen","sign","verify") | {case:($s+"/"+.),native_median_ns:($pass*1000)}]}'
+               ("keygen","sign","verify") | row($s+"/"+.; if $s=="leanSPHINCS-160-v1" then "leanVM" else "RustCrypto" end)),
+              (("ML-DSA-44","ML-DSA-65") as $s | ("keygen","sign-randomized-into","verify") | row($s+"/"+.;"AWS-LC")),
+              row("ML-DSA-65/verify-tempo-32";"AWS-LC"),row("ML-DSA-65/verify-tempo-32";"RustCrypto"),
+              row("SHAKE128/example";"RustCrypto"),row("Keccak-256/32";"Alloy")]}'
 FAKE
     chmod +x "$TEST_DIR/fake-signatures"
     cargo() { jq -n --arg exe "$BENCH_ROOT/fake-signatures" '{target:{name:"signatures"},executable:$exe}'; }
@@ -116,6 +124,18 @@ FAKE
     fi
     cp "$dir/pass-1-default.json" "$dir/pass-2-default.json"
     expect_failure bash "$HERE/compare.sh" signatures report "$dir"
+    : >"$TEST_DIR/order"
+    cpus=$(IFS=,; echo "${available[*]:0:2}")
+    bash "$HERE/compare.sh" signatures matrix --all --session "$dir-full" --cpu "$cpus" >"$TEST_DIR/full"
+    [[ $(wc -l <"$TEST_DIR/order") == 64 ]]
+    # Even when two passes overlap, each build appears once per quarter per four passes.
+    [[ $(awk -F- '{print int(pos[$1]++/4),substr($0,3)}' "$TEST_DIR/order" | sort -u | wc -l) == 64 ]]
+    grep -F 'fast-keccak + asm-keccak + shared-shake + native-sha2 | SSE2 | 2.5 µs' "$TEST_DIR/full" >/dev/null
+    [[ $(grep -Fc '| ML-DSA-65 | AWS-LC | 2.5 µs (🔴 0.5×)' "$TEST_DIR/full") == 16 ]]
+    [[ $(grep -Fc '| ML-DSA-65 | RustCrypto | 2.5 µs (2×)' "$TEST_DIR/full") == 16 ]]
+    grep -F '| Keccak-256/32 | Alloy | 2.5 µs | 5 µs | 2× |' "$TEST_DIR/full" >/dev/null
+    cp "$dir-full/pass-1-default.json" "$dir-full/pass-1-asm-keccak.json"
+    expect_failure bash "$HERE/compare.sh" signatures report "$dir-full"
 )
 ok 'Signature matrix order, per-pass medians, backend labels and mismatched inputs'
 # Timeout kills the command group, including a spawned child.

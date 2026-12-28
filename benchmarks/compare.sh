@@ -7,8 +7,8 @@ ROOT=$(cd -- "$HERE/.." && pwd -P)
 usage() {
     cat <<'HELP'
 Usage: bash benchmarks/compare.sh [native|backends|sphincs|sphincs-full|hashes|verifier] [plan|build|run|report] [options]
-       bash benchmarks/compare.sh signatures [check|run] [--features shared-shake,fast-keccak] [--cpu N]
-       bash benchmarks/compare.sh signatures matrix --session PATH [--cpu N|N,N,N,N]
+       bash benchmarks/compare.sh signatures [check|run] [--features shared-shake,fast-keccak,asm-keccak,native-sha2] [--cpu N]
+       bash benchmarks/compare.sh signatures matrix [--all] --session PATH [--cpu N|N,N|N,N,N,N]
        bash benchmarks/compare.sh signatures report PATH
        bash benchmarks/compare.sh signatures report DEFAULT.json SECOND.json
 Default: native run (builds, measures, then reports).
@@ -41,6 +41,12 @@ if (($#)) && [[ $1 != --* ]]; then action=$1; shift; fi
 if [[ $preset == signatures ]]; then
     if [[ $action == report ]]; then
         if [[ $# == 1 && -d $1 ]]; then
+            files=("$1"/pass-*.json)
+            if (( ${#files[@]} != 16 )); then
+                # Drop individual samples before slurping the 64 pass reports.
+                jq -c 'del(.measurements)' "${files[@]}" | jq -ersf "$HERE/suite/signatures.jq"
+                exit
+            fi
             set -- "$1"/pass-{1..4}-{default,fast-keccak,shared-shake,both}.json
         fi
         [[ $# == 2 || $# == 16 ]] || { usage >&2; exit 2; }
@@ -51,9 +57,13 @@ if [[ $preset == signatures ]]; then
             def backend($scheme):
                 if $scheme == "P-384" or $scheme == "P-521" then
                     (if $scheme == "P-384" then "SHA-384" else "SHA-512" end) +
-                    (if .fast_keccak and .shared_shake then ", second build"
+                    (if .native_sha2 then ", in-house" elif .asm_keccak then ", ASM build"
+                     elif .fast_keccak and .shared_shake then ", second build"
                      elif .fast_keccak then ", Keccak build" elif .shared_shake then ", SHAKE build"
                      else ", default build" end)
+                elif $scheme == "leanSPHINCS-160-v1" and .asm_keccak then
+                    ["ASM", (if .fast_keccak then "fast Keccak" else empty end),
+                     (if .shared_shake then "SHAKE" else empty end)] | join(" + ")
                 elif $scheme == "leanSPHINCS-160-v1" and .fast_keccak then
                     if .shared_shake then "in-house fast Keccak + SHAKE" else "in-house fast Keccak" end
                 elif .shared_shake then "in-house SHAKE"
@@ -68,7 +78,9 @@ if [[ $preset == signatures ]]; then
                 ((.[$n / 2 | floor] + .[($n - 1) / 2 | floor]) / 2 | duration) +
                 (if $n > 1 then " [\(first | duration)–\(last | duration)]" else "" end);
             if length != $count or .[0].shared_shake != false or .[0].fast_keccak != false
-                or (.[1].shared_shake != true and .[1].fast_keccak != true)
+                or (.[0].asm_keccak or .[0].native_sha2)
+                or ($count == 16 and any(.[]; .asm_keccak or .native_sha2))
+                or (.[1].shared_shake != true and .[1].fast_keccak != true and .[1].asm_keccak != true and .[1].native_sha2 != true)
             then error("Expected complete default and feature-enabled runs") else . end |
             if (map([.revision, .arch, .rustc, .rustflags, .fixture_count, .rounds]) | unique | length) != 1
                 or any(group_by(.pass)[]; (map([.cpu, .order_seed]) | unique | length) != 1)
@@ -81,7 +93,7 @@ if [[ $preset == signatures ]]; then
             [range($width) as $i | [range($i; length; $width) as $j | .[$j]] |
                 if (map([.shared_shake, .fast_keccak, .binary_sha256]) | unique | length) != 1
                 then error("Build changed between passes") else . end |
-                map({shared_shake, fast_keccak, cases: INDEX(.summary[]; .case)})] as $runs |
+                map({shared_shake, fast_keccak, asm_keccak, native_sha2, cases: INDEX(.summary[]; .case)})] as $runs |
             ["leanSPHINCS-160-v1", "ML-DSA-44", "ML-DSA-65", "SLH-DSA-SHAKE-128s",
              "SLH-DSA-SHAKE-256s", "SLH-DSA-SHAKE-256f", "P-384", "P-521"] as $schemes |
             def table($builds):
@@ -103,10 +115,12 @@ if [[ $preset == signatures ]]; then
     source "$HERE/suite/common.sh"
     case "$action" in check|run|matrix) ;; *) usage >&2; exit 2;; esac
     features=()
+    full=false
     session=
     cpu=$(allowed_cpu_ids | sed -n '1p')
     while (($#)); do
         case "$1" in
+            --all) [[ $action == matrix ]] || fail '--all requires matrix'; full=true; shift; continue;;
             --features) features=(--features "${2:?missing features}");;
             --session) session=${2:?missing session path};;
             --cpu) cpu=${2:?missing cpu};;
@@ -116,9 +130,9 @@ if [[ $preset == signatures ]]; then
         shift 2
     done
     if [[ $action == matrix && $cpu == *,* ]]; then
-        [[ $cpu =~ ^[0-9]+(,[0-9]+){3}$ ]] || fail 'Provide one CPU or four distinct CPUs'
+        [[ $cpu =~ ^[0-9]+,[0-9]+(,[0-9]+,[0-9]+)?$ ]] || fail 'Provide one, two or four CPUs'
         IFS=, read -ra pass_cpus <<<"$cpu"
-        [[ $(printf '%s\n' "${pass_cpus[@]}" | sort -u | wc -l) == 4 ]] || fail 'Pass CPUs must be distinct'
+        [[ $(printf '%s\n' "${pass_cpus[@]}" | sort -u | wc -l) == "${#pass_cpus[@]}" ]] || fail 'Pass CPUs must be distinct'
     else
         check_cpu "$cpu"
         pass_cpus=("$cpu")
@@ -145,49 +159,56 @@ if [[ $preset == signatures ]]; then
         exec taskset -c "$cpu" "$binary" --run
     fi
     [[ -n $session ]] || fail 'matrix requires a new --session directory'
-    (( ${#features[@]} == 0 )) || fail 'matrix always builds all four feature combinations'
+    (( ${#features[@]} == 0 )) || fail 'matrix selects its own feature combinations'
     mkdir -p -- "$(dirname -- "$session")"
     mkdir -- "$session"
-    # Cargo uses the same output path for both configurations. Freeze each build.
-    for build in default fast-keccak shared-shake both; do
-        case "$build" in
-            default) features=();;
-            both) features=(--features shared-shake,fast-keccak);;
-            *) features=(--features "$build");;
-        esac
+    # Cargo reuses the executable path. Freeze each binary before the next build.
+    combinations=("")
+    switches=(fast-keccak shared-shake)
+    if $full; then switches+=(asm-keccak native-sha2); fi
+    for switch in "${switches[@]}"; do
+        for flags in "${combinations[@]}"; do combinations+=("${flags:+$flags,}$switch"); done
+    done
+    builds=()
+    for flags in "${combinations[@]}"; do
+        build=${flags//,/+}
+        build=${build:-default}
+        if ! $full && [[ $build == fast-keccak+shared-shake ]]; then build=both; fi
+        builds+=("$build")
+        features=()
+        if [[ -n $flags ]]; then features=(--features "$flags"); fi
         binary=$(signature_binary "${features[@]}")
         cp -- "$binary" "$session/$build"
     done
-    # Each build occupies each position once and follows every other build once.
+    # Rotate both the groups of four and the positions within each group.
+    # In the full matrix every build visits every quarter and each slot once.
     signature_pass() {
-        local pass=$1 cpu=$2 build binary
-        local -a order
+        local pass=$1 cpu=$2 build binary i group slot
+        local -a order=(0 1 3 2)
         export BENCH_CPU="$cpu"
-        case "$pass" in
-            1) order=(default fast-keccak both shared-shake);;
-            2) order=(fast-keccak shared-shake default both);;
-            3) order=(shared-shake both fast-keccak default);;
-            4) order=(both default shared-shake fast-keccak);;
-        esac
-        for build in "${order[@]}"; do
+        for ((i=0; i<${#builds[@]}; i++)); do
+            group=$(( (order[i/4] + pass - 1) % (${#builds[@]} / 4) ))
+            slot=$(( (order[i%4] + pass - 1) % 4 ))
+            build=${builds[group*4+slot]}
+            printf 'Pass %s, CPU %s, build %s\n' "$pass" "$cpu" "$build" >&2
             binary="$session/$build"
             BENCH_BINARY_SHA256=$(digest "$binary")
             BENCH_SIGNATURE_PASS="$pass" BENCH_BINARY_SHA256="$BENCH_BINARY_SHA256" \
-                taskset -c "$cpu" "$binary" --run > "$session/pass-$pass-$build.json"
+                taskset -c "$cpu" "$binary" --run >"$session/pass-$pass-$build.json" 2>>"$session/pass-$pass.log"
         done
     }
-    if (( ${#pass_cpus[@]} == 1 )); then
-        for pass in {1..4}; do signature_pass "$pass" "$cpu"; done
-    else
-        pids=()
-        for pass in {1..4}; do
-            signature_pass "$pass" "${pass_cpus[pass-1]}" 2>"$session/pass-$pass.log" &
-            pids+=("$!")
-        done
-        failed=0
-        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-        (( failed == 0 )) || fail "Matrix failed. Check $session/pass-*.log"
-    fi
+    pids=()
+    for index in "${!pass_cpus[@]}"; do
+        (
+            for ((pass=index+1; pass<=4; pass+=${#pass_cpus[@]})); do
+                signature_pass "$pass" "${pass_cpus[index]}"
+            done
+        ) &
+        pids+=("$!")
+    done
+    failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    (( failed == 0 )) || fail "Matrix failed. Check $session/pass-*.log"
     exec bash "$HERE/compare.sh" signatures report "$session"
 fi
 if [[ $preset == verifier ]]; then exec bash "$HERE/verifier.sh" "$action" "$@"; fi

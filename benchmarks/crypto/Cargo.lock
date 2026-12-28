@@ -2366,6 +2366,7 @@ dependencies = [
  "alloy-primitives",
  "aws-lc-rs",
  "chacha20",
+ "cpufeatures 0.2.17",
  "lean-crypto",
  "lean-keccak",
  "lean-shake",

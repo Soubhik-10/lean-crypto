@@ -50,6 +50,9 @@ generation, signing and verification for all eight profiles, plus Keccak-256,
 SHAKE128 and SHAKE256. It measures the default build, fast Keccak alone,
 shared SHAKE alone and both features together.
 
+Run **Full crypto benchmarks** from the Actions tab for [all 16 combinations](benchmarks/SUITE.md#full-crypto-benchmarks)
+of fast Keccak, assembly Keccak, shared SHAKE and native SHA-2.
+
 ## Development
 
 The signing crates support `no_std` on Rust 1.90. Aggregation claims and the

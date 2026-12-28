@@ -34,7 +34,7 @@ struct Suite {
     cases: Vec<Case<'static>>,
 }
 
-// Public, reproducible streams. Both builds and their references use the
+// Public, reproducible streams. All builds and their references use the
 // same stream for a given pass, with separate streams for keys and nonces.
 fn stream(pass: u8, domain: u8) -> ChaCha20Rng {
     let mut seed = [domain; 32];
@@ -419,10 +419,12 @@ fn main() {
     // Eight profiles, two extra ML-DSA references and two Tempo comparisons.
     assert_eq!(comparisons.len() - hashes / 2, 8 * 3 + 2 * 3 + 2);
     eprintln!(
-        "Validated {} pairs ({FIXTURES} fixtures, pass={pass}, shared-shake={}, fast-keccak={})",
+        "Validated {} pairs ({FIXTURES} fixtures, pass={pass}, shared-shake={}, fast-keccak={}, asm-keccak={}, native-sha2={})",
         comparisons.len(),
         cfg!(feature = "shared-shake"),
-        cfg!(feature = "fast-keccak")
+        cfg!(feature = "fast-keccak"),
+        cfg!(feature = "asm-keccak"),
+        cfg!(feature = "native-sha2")
     );
     if !run {
         return;
@@ -447,6 +449,8 @@ fn main() {
         "rustc": env("BENCH_RUSTC"), "rustflags": env("RUSTFLAGS"),
         "arch": std::env::consts::ARCH, "cpu": env("BENCH_CPU"),
         "shared_shake": cfg!(feature="shared-shake"), "fast_keccak": cfg!(feature="fast-keccak"),
+        "asm_keccak": cfg!(feature="asm-keccak"), "native_sha2": cfg!(feature="native-sha2"),
+        "sphincs_batch": hashes::sphincs_backend(),
         "keccak_x4": hashes::batch_backend(), "summary": summary, "measurements": rows
     });
     serde_json::to_writer_pretty(io::stdout().lock(), &report).unwrap();
