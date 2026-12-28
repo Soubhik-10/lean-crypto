@@ -1,0 +1,199 @@
+diff --git a/crates/slh-dsa/src/algorithm.rs b/crates/slh-dsa/src/algorithm.rs
+--- a/crates/slh-dsa/src/algorithm.rs
++++ b/crates/slh-dsa/src/algorithm.rs
+@@ -121,6 +121,10 @@
+     pub(crate) fn prepare_top_tree(&self, sk: &[u8], nodes: &mut [u8]) -> bool {
+         let sk_seed = &sk[..N];
+         let (pk_seed, root) = sk[2 * N..].split_at(N);
++        self.top_root(sk_seed, pk_seed, nodes) == root
++    }
++
++    pub(crate) fn top_root(&self, sk_seed: &[u8], pk_seed: &[u8], nodes: &mut [u8]) -> [u8; N] {
+         let hashes = Hashes::<N>::new(pk_seed);
+         let addr = Address::new(self.layers - 1, 0);
+         let tree = addr.domain(TREE, 0);
+@@ -145,7 +149,7 @@
+             rest = remaining;
+         }
+         let (left, right) = children.split_at(N);
+-        hashes.parent(tree.position(self.xmss_height, 0), left, right) == root
++        hashes.parent(tree.position(self.xmss_height, 0), left, right)
+     }
+
+     pub(crate) fn sign(
+diff --git a/crates/slh-dsa/src/params.rs b/crates/slh-dsa/src/params.rs
+--- a/crates/slh-dsa/src/params.rs
++++ b/crates/slh-dsa/src/params.rs
+@@ -20,6 +20,10 @@
+
+             fn public_root(seed: &[u8], pk_seed: &[u8], root: &mut [u8]) {
+                 root.copy_from_slice(&algorithm::$params.public_root(seed, pk_seed));
++            }
++
++            fn fill_top_tree(seed: &[u8], pk_seed: &[u8], root: &mut [u8], nodes: &mut [u8]) {
++                root.copy_from_slice(&algorithm::$params.top_root(seed, pk_seed, nodes));
+             }
+
+             fn prepare_top_tree(sk: &[u8], nodes: &mut [u8]) -> bool {
+diff --git a/crates/slh-dsa/src/lib.rs b/crates/slh-dsa/src/lib.rs
+--- a/crates/slh-dsa/src/lib.rs
++++ b/crates/slh-dsa/src/lib.rs
+@@ -18,6 +18,7 @@
+         const TOP_TREE_CACHE_LEN: usize;
+
+         fn public_root(seed: &[u8], pk_seed: &[u8], root: &mut [u8]);
++        fn fill_top_tree(seed: &[u8], pk_seed: &[u8], root: &mut [u8], nodes: &mut [u8]);
+         fn prepare_top_tree(sk: &[u8], nodes: &mut [u8]) -> bool;
+         fn sign(
+             sk: &[u8],
+@@ -60,12 +61,46 @@
+
+ impl<P: SlhDsaParams> ZeroizeOnDrop for SigningKey<P> {}
+
++/// Experiment only. Own the key and borrow its public nodes immutably.
++pub struct Fresh<'a, P: SlhDsaParams> {
++    key: SigningKey<P>,
++    nodes: &'a [u8],
++}
++
++impl<P: SlhDsaParams> Fresh<'_, P> {
++    pub fn key(&self) -> &SigningKey<P> {
++        &self.key
++    }
++
++    pub fn prepared(&self) -> PreparedSigningKey<'_, P> {
++        PreparedSigningKey {
++            key: &self.key,
++            nodes: self.nodes,
++        }
++    }
++}
++
+ impl<P: SlhDsaParams> SigningKey<P> {
+     /// Required buffer length for [`Self::prepare`].
+     pub const TOP_TREE_CACHE_LEN: usize = P::TOP_TREE_CACHE_LEN;
+
+     /// Generate a new key using the caller's cryptographic random number generator.
+     pub fn new<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
++        Self::generate(rng, None)
++    }
++
++    pub fn new_cached<'a, R: rand_core::CryptoRng + ?Sized>(
++        rng: &mut R,
++        nodes: &'a mut [u8],
++    ) -> Result<Fresh<'a, P>, Error> {
++        if nodes.len() != Self::TOP_TREE_CACHE_LEN {
++            return Err(Error::new());
++        }
++        let key = Self::generate(rng, Some(nodes));
++        Ok(Fresh { key, nodes })
++    }
++
++    fn generate<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, nodes: Option<&mut [u8]>) -> Self {
+         let n = P::N::USIZE;
+         let mut key = Self(Array::default());
+         let (seed, rest) = key.0.split_at_mut(n);
+@@ -74,7 +109,10 @@
+         rng.fill_bytes(seed);
+         rng.fill_bytes(prf);
+         rng.fill_bytes(pk_seed);
+-        P::public_root(seed, pk_seed, root);
++        match nodes {
++            None => P::public_root(seed, pk_seed, root),
++            Some(nodes) => P::fill_top_tree(seed, pk_seed, root, nodes),
++        }
+         key
+     }
+
+diff --git a/crates/slh-dsa/tests/top_tree_cache.rs b/crates/slh-dsa/tests/top_tree_cache.rs
+--- a/crates/slh-dsa/tests/top_tree_cache.rs
++++ b/crates/slh-dsa/tests/top_tree_cache.rs
+@@ -38,16 +38,57 @@
+
+ impl TryCryptoRng for FixedEntropy {}
+
++struct Recording(FixedEntropy, Vec<usize>);
++
++impl TryRng for Recording {
++    type Error = Infallible;
++
++    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
++        panic!("unexpected word draw")
++    }
++
++    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
++        panic!("unexpected word draw")
++    }
++
++    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
++        self.1.push(dst.len());
++        self.0.try_fill_bytes(dst)
++    }
++}
++
++impl TryCryptoRng for Recording {}
++
+ fn compare<P: SlhDsaParams>(node_bytes: usize) {
+     assert_eq!(SigningKey::<P>::TOP_TREE_CACHE_LEN, node_bytes);
+-    let generated = SigningKey::<P>::new(&mut FixedEntropy(7));
++    let entropy = || Recording(FixedEntropy(7), vec![]);
++    for len in [node_bytes - 1, node_bytes + 1] {
++        let mut rng = entropy();
++        let mut invalid = vec![0xa5; len];
++        assert!(SigningKey::<P>::new_cached(&mut rng, &mut invalid).is_err());
++        assert!(rng.1.is_empty());
++        assert!(invalid.iter().all(|&byte| byte == 0xa5));
++    }
++
++    let mut plain_rng = entropy();
++    let generated = SigningKey::<P>::new(&mut plain_rng);
+     let bytes = Zeroizing::new(generated.to_bytes());
++    let mut combined_rng = entropy();
++    let mut nodes = vec![0x5a; node_bytes];
++    let fresh = SigningKey::<P>::new_cached(&mut combined_rng, &mut nodes).unwrap();
++    assert_eq!(plain_rng.1, [bytes.len() / 4; 3]);
++    assert_eq!(combined_rng.1, plain_rng.1);
++    assert!(Zeroizing::new(fresh.key().to_bytes()) == bytes);
++    assert_eq!(
++        fresh.key().verifying_key().as_ref(),
++        generated.verifying_key().as_ref()
++    );
+     let imported = SigningKey::<P>::from_bytes_checked(bytes.as_slice()).unwrap();
+     assert!(Zeroizing::new(imported.to_bytes()) == bytes);
+     let mut storage = vec![0; node_bytes];
+
+     assert!(generated.prepare(&mut storage[..node_bytes - 1]).is_err());
+-    for key in [&generated, &imported] {
++    for (key, combined) in [(&generated, Some(fresh.prepared())), (&imported, None)] {
+         let prepared = key.prepare(&mut storage).unwrap();
+         assert!(format!("{prepared:?}") == "PreparedSigningKey { .. }");
+         for (message, context) in [
+@@ -74,6 +115,20 @@
+                 .sign_randomized(message, context, &mut FixedEntropy(19))
+                 .unwrap();
+             assert_eq!(cached.as_ref(), randomized.as_ref());
++            if let Some(single) = &combined {
++                let fixed = single.sign_with_context(message, context).unwrap();
++                let random = single
++                    .sign_randomized(message, context, &mut FixedEntropy(19))
++                    .unwrap();
++                for (actual, expected) in [(&fixed, &deterministic), (&random, &randomized)] {
++                    assert_eq!(actual.as_ref(), expected.as_ref());
++                    assert!(fresh.key().verifying_key().verify_with_context(
++                        message,
++                        context,
++                        actual.as_ref()
++                    ));
++                }
++            }
+             prepared
+                 .sign_randomized_into(message, context, &mut FixedEntropy(19), &mut output)
+                 .unwrap();
+@@ -99,6 +154,7 @@
+         );
+         assert_eq!(rng.0, 19);
+     }
++    assert_eq!(nodes, storage);
+ }
+
+ #[test]
