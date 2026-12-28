@@ -27,9 +27,9 @@ pub use alloy_primitives::B256;
 pub const PUBLIC_KEY_BYTES: usize = 40;
 /// Size of a message in either signature scheme.
 pub const MESSAGE_BYTES: usize = 40;
-/// A 160-v1 public key, encoded as the public parameter followed by the root.
+/// A leanSPHINCS public key, encoded as the public parameter followed by the root.
 pub type PublicKey = alloy_primitives::FixedBytes<PUBLIC_KEY_BYTES>;
-/// An exact 160-v1 message.
+/// An exact leanSPHINCS message.
 pub type Message = alloy_primitives::FixedBytes<MESSAGE_BYTES>;
 pub use claims::AggregateClaims;
 pub use error::VerifyError;

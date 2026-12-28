@@ -1,4 +1,4 @@
-//! Standalone leanSPHINCS 160-v1 keys and the low-level `lean_sphincs` API.
+//! Standalone leanSPHINCS keys and the low-level `lean_sphincs` API.
 
 use crate::{Scheme, Signer, Verifier};
 

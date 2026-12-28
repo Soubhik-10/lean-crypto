@@ -857,7 +857,7 @@ fn main() {
     for (group, state) in &head.groups {
         let name = match group {
             Group::Beta => "leanSPHINCS beta.3",
-            Group::V160 => "leanSPHINCS 160-v1",
+            Group::V160 => "leanSPHINCS",
             Group::Dsa => "DSA",
             Group::Ecdsa => "ECDSA P-384 / P-521",
             Group::Facade => "ECDSA facade",
@@ -881,7 +881,7 @@ fn main() {
     println!();
     println!(
         "One source-linked property on one target suffices. Shared definitions count once. \
-        The 160-v1 results include scalar AArch64, conditional parallel and selected x86 schedules. \
+        leanSPHINCS results include scalar AArch64, conditional parallel and selected x86 schedules. \
         DSA includes selected MIR and source checks. ECDSA facade contracts cover delegation. \
         Native SHA-2 and shared SHAKE require their respective features. Keccak wrapper results \
         assume the assembly contract or CPU probe where applicable. Models and tests alone are excluded."

@@ -1,54 +1,18 @@
-# Moving signing and aggregation to 160-v1
+# Migrating leanSPHINCS records
 
-This is a breaking change for callers of the old crate root. Both the root
-and `lean_sphincs::v160` now expose the same 160-v1 implementation. The
-`v160` feature remains accepted for compatibility. No feature selects the
-old standalone signer. Inventory external key stores, hardware signers and
-archived transactions before upgrading.
+The crate root and `lean_sphincs::v160` expose the same signer. The `v160`
+feature is optional and has no effect on the selected implementation.
 
-| Property | Historical beta.3 | 160-v1 |
-| --- | --- | --- |
-| Public key and exact message, each | 36 bytes | 40 bytes |
-| Serialized signature | 5,646 bytes | 6,772 bytes |
-| Secret seed | 32 bytes | 32 bytes |
-| Limit per seed | 340,000 distinct messages | 130,687 requests across all devices, including repeats and failures |
-| Shared API | `Scheme::LeanSphincs` (reserved) | `Scheme::LeanSphincs160` |
-| Aggregate protocol | beta.3 | leanVM v0.26.0, protocol 13 |
-
-## Inventory and compatibility decisions
-
-| Surface | Migration requirement |
-| --- | --- |
-| [Root types](src/lib.rs), [160-v1 types](src/v160/mod.rs), [public type checks](../../testing/public-types/src/lib.rs) | Pass the same 40-byte keys and messages to the signer, aggregator and verifier. |
-| [Facade](../crypto/src/sphincs.rs), [example](../crypto/examples/lean_sphincs.rs), [trait tests](../crypto/tests/sphincs.rs) | Select the record format by its scheme identifier. The shared signer and verifier both return `Scheme::LeanSphincs160`. |
-| [Aggregate claims](../aggregation/src/claims.rs) and [prover](../aggregation/src/prover.rs) | Submit 160-v1 signatures to the protocol 13 prover. Build new aggregation trees from matching inputs. Historical child proofs cannot be reused. |
-| [Native verifier](../verifier/src/lib.rs) and [claims](../verifier/src/claims.rs) | Export the protocol 13 program and check it with `Verifier::new`. Its fingerprint and the 576-byte deferred proof prefix have changed. Keep a matching verifier and program for historical proofs. |
-| [Known answers](tests/vectors), [differential cases](../../testing/src/cases.rs), [fuzz targets](../../fuzz/fuzz_targets), [seed generation](../../scripts/seed_fuzz.sh) | Retain historical fixture provenance and replay metadata. Separate corpora by profile. A 160-v1 wire case starts with 80 key and message bytes, compared with 72 for beta.3. Exercise wrong-profile rejection in both directions. |
-| [Native matrix](../../benchmarks/evm2/matrix.rs), [CodSpeed](../../benchmarks/evm2/codspeed.rs), [160-v1 timings](benches/keccak_backend.rs) | Keep published rows tied to the measured format. Establish new baselines under separate names, including cached signing. |
-| [160-v1 proofs](../../formal/V160/README.md), [source CI](../../.github/workflows/sphincs-source.yml) | Nightly checks use the 160-v1 sources at the workflow revision. Keep historical evidence with the corresponding release. |
-
-## Cutover
-
-1. Version each stored key, message, signature and aggregate record by the
-   originating protocol. For old records without tags, require an identified
-   historical format from the surrounding protocol. Reject ambiguous records.
-   Keep archived bytes unchanged and route them to the matching verifier.
-2. Generate fresh 160-v1 signing keys and register their public keys separately.
-   Discard stale prepared signing state on rotation. Have the application
-   provide all 40 message bytes under its versioned encoding. The algorithm
-   supplies the `leanSPHINCS:160-v1` frame. Do not pad, truncate or relabel
-   existing digests or signatures.
-3. Reserve a request against a durable per-seed counter **before** each signing
-   attempt, including cached signing and retries after errors. Coordinate
-   devices or partition the budget in advance. Stop on exhaustion or loss of
-   reliable accounting. Restoring a backup must not roll back this counter.
-4. Before releasing, verify both the standalone and shared entry
-   points on the supported targets. Require fresh source evidence for key
-   construction, signing errors, successful round trips and arbitrary-slice
-   verification, including x86 and facade dispatch. Check the evidence against
-   the old certificate by target. Scalar AArch64 evidence alone cannot replace
-   the x86 runs. Treat optional hash backends and parallel scheduling separately.
-5. Replay historical keys, signatures and aggregate proofs before and after
-   the switch. Keep compatible readers available. For beta.3
-   replay, the last pre-migration checkout is
-   `f751beeff890e55645951216a1cd095275e35cc3`.
+- Store the scheme and protocol with each record. `Scheme::LeanSphincs160`
+  identifies the current format. `Scheme::LeanSphincs` is reserved for
+  records with 36-byte keys and messages and 5,646-byte signatures.
+  Reject ambiguous records. Keep archived bytes unchanged.
+- Generate fresh keys, register their public keys separately and discard old
+  signing caches. Supply all 40 message bytes using the application encoding.
+  Do not pad or truncate older messages.
+- Reserve a request in durable storage before each signing attempt, including
+  retries. Coordinate the 130,687-request limit per seed across devices and
+  backups. Stop if the budget is exhausted or accounting becomes unreliable.
+- Build protocol 13 aggregates from matching inputs. Keep the original verifier
+  and program for archived proofs. The last pre-migration checkout was
+  `f751beeff890e55645951216a1cd095275e35cc3`.

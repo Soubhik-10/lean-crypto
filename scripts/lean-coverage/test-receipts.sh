@@ -21,7 +21,8 @@ gh() {
             fi ;;
         */jobs\?filter=all*)
             jq -n '{jobs: ([
-                "sphincs-v160 / Check 160-v1 scalar, x86 and parallel contracts",
+                (if env.scenario == "stale" then "sphincs-v160 / Check 160-v1 scalar, x86 and parallel contracts"
+                 else "leanSPHINCS / Check scalar, x86 and parallel contracts" end),
                 "Check DSA adapter proofs and Rust trait bindings",
                 "Shared Lean library and adapter models"
             ] | [ .[] as $name | (1,2) as $attempt |

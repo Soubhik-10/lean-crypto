@@ -132,13 +132,13 @@ jobs:
           if [[ "$PACKAGES" != "$ALL_PACKAGES" ]]; then
             cargo clippy "${packages[@]}" --release --locked --all-targets --all-features -- -D warnings
           fi
-      - name: Compare serial and parallel 160-v1 signing with both readers
+      - name: Compare serial and parallel leanSPHINCS signing with both readers
         if: contains(needs.changes.outputs.native_features, 'lean-sphincs/v160')
         run: |
           for features in v160-parallel v160-parallel,shared-shake; do
             cargo test -p lean-sphincs --release --locked --no-default-features --features "$features" --test v160
           done
-          echo "Parallel 160-v1 checks took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+          echo "Parallel leanSPHINCS checks took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
       - name: Check all five DSA profiles against independent implementations
         if: contains(needs.changes.outputs.adapter_packages, 'lean-crypto')
         run: |

@@ -1,4 +1,4 @@
-# Pinned leanSPHINCS 160-v1 vectors
+# Pinned leanSPHINCS vectors
 
 Copied from leanVM at `9e2be15fa108cebd2b374f20e7e5955af6cacdbf`
 (`bindings-v0.25.0`), directory `crates/lean_sphincs/tests/lean_sphincs`.

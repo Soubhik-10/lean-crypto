@@ -22,6 +22,7 @@ defaults:
 
 jobs:
   sphincs-v160:
+    name: leanSPHINCS
     if: github.event_name == 'schedule' || !inputs.verifier_only
     uses: ./.github/workflows/sphincs-source.yml
 

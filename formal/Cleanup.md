@@ -59,7 +59,7 @@ state remain external. Other reference chains are outside this alias check.
 | ML-DSA | Expansion guard, eta reader and block, mask buffers, attempt scratch. The inner `w` owns the array while `y_ntt` is being constructed. Its move changes the owner slot for subsequent calls. | Array construction before guard initialization, raw challenge bytes and caller output |
 | SLH-DSA | Imported key until transfer, random bytes, grouped and scalar FORS guards, batched WOTS+ guard | Manually wiped vector lanes, scalar chains and borrowed top-tree storage |
 | P-384 and P-521 | Guarded scalar, private bytes, nonce bytes and per-attempt scalar guards | Manually wiped sampling bytes, projective point and wide product buffers, external nonce state |
-| 160-v1 | Live secret readers, initialized reader array and tree kind | Partial array construction, borrowed key, manual PRF, randomizer and output wipes, node copies |
+| leanSPHINCS | Live secret readers, initialized reader array and tree kind | Partial array construction, borrowed key, manual PRF, randomizer and output wipes, node copies |
 | In-tree hashes | SHAKE columns, work and consumed absorber. SHA-2 schedule, working words, round temporary and consumed hash state. | Unguarded intermediate words and exported digests |
 
 The guarantee starts after each tracked local is initialized. It requires
@@ -177,7 +177,7 @@ specialized square clear the product buffer. The other square delegates
 to multiply. Copies such as doubled points, sums, field intermediates,
 and the internals of the external nonce generator remain outside the claim.
 
-## leanSPHINCS 160-v1
+## leanSPHINCS
 
 A prepared key retains a borrowed seed, a public key and a top tree of
 nodes and surrogates. Debug exposes no fields. One-shot and prepared

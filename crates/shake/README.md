@@ -13,12 +13,10 @@ Enable `shared-shake` on `lean-ml-dsa`, `lean-slh-dsa`, `lean-sphincs`, or the
 `lean-crypto` facade to select this backend. Defaults retain the existing XOFs.
 ML-DSA's specialized public matrix SIMD expansion and SLH-DSA's short-node
 batch kernels remain in use on supported build targets, with their existing
-feature checks and framing. Both leanSPHINCS profiles select the shared secret
-expansion reader. See the [SHAKE contracts](../../formal/LeanCrypto/README.md#shake-streams)
+feature checks and framing. leanSPHINCS uses the shared reader for secret
+expansion. See the [SHAKE contracts](../../formal/LeanCrypto/README.md#shake-streams)
 for the scalar stream proof and its trusted loop summaries. Existing signature
 proofs remain scoped to the default implementation.
-
-Publish `lean-shake` before publishing native consumers with this dependency.
 
 ```sh
 cargo test -p lean-shake --test shake

@@ -1,6 +1,6 @@
 # Randomized differential testing
 
-This isolated test package compares `lean-sphincs` with the 160-v1 reference
+This isolated test package compares `lean-sphincs` with the leanSPHINCS reference
 implementation pinned in [Cargo.toml](Cargo.toml). No neighboring checkout is required.
 The production library gains no reference, RNG or JSON dependency.
 
@@ -27,10 +27,10 @@ independent of thread scheduling. `--seed` accepts exactly 32 hexadecimal bytes;
 
 Summaries and counterexamples are saved under ignored `testing/results`.
 A failure records the master seed, index, actual input, stage and mismatched
-bytes. A 160-v1 `.sign` file holds the 32-byte seed and 40-byte message. The
+bytes. A `.sign` file holds the 32-byte seed and 40-byte message. The
 `.wire` file for a verification mismatch starts with a 40-byte key and 40-byte
-message followed by the exact signature bytes. Replay historical 144-bit
-artifacts with the recorded revision. To replay a 160-v1 case, use its index.
+message followed by the exact signature bytes. Replay a case with its
+recorded revision and index.
 
     cargo +1.97.1 run --release --locked --manifest-path testing/Cargo.toml --bin differential -- --seed MASTER_SEED --start CASE_INDEX --cases 1 --jobs 1 --out testing/results/replay
 

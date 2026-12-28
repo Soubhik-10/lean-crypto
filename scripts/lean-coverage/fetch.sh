@@ -65,8 +65,8 @@ receipt() {
     local job=$1 label=$2 groups=$3 execution artifact delay file
     # Rerunning failed jobs also assigns new job IDs to retained successes.
     # Their original execution timestamps identify the attempt that uploaded.
-    if ! execution=$(jq -ser --arg label "$label" --argjson latest "$attempt" '
-        [.[] | .jobs[] | select(.name == $label)] as $history |
+    if ! execution=$(jq -ser --arg label "$label" --arg previous "${4:-$label}" --argjson latest "$attempt" '
+        [.[] | .jobs[] | select(.name == $label or .name == $previous)] as $history |
         [$history[] | select(.run_attempt == $latest)] | select(length == 1) | .[0] as $last |
         if $last.conclusion != "success" then "Job did not succeed"
         else [$history[] | select(.started_at != null and .completed_at != null and
@@ -132,7 +132,9 @@ receipt() {
     echo "Validated attempt $execution"
 }
 
-v160=$(receipt v160 'sphincs-v160 / Check 160-v1 scalar, x86 and parallel contracts' '["V160"]')
+# A scheduled run can predate the job rename.
+v160=$(receipt v160 'leanSPHINCS / Check scalar, x86 and parallel contracts' '["V160"]' \
+    'sphincs-v160 / Check 160-v1 scalar, x86 and parallel contracts')
 dsa=$(receipt dsa 'Check DSA adapter proofs and Rust trait bindings' '["Dsa","Ecdsa","Facade"]')
 library=$(receipt library 'Shared Lean library and adapter models' \
     '["NativeSha2","KeccakStream","FastKeccak","SharedShake","Cleanup"]')

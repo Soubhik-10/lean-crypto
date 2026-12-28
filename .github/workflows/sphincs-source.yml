@@ -1,4 +1,4 @@
-name: SPHINCS source verification
+name: leanSPHINCS source verification
 
 on:
   workflow_call:
@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   source:
-    name: Check 160-v1 scalar, x86 and parallel contracts
+    name: Check scalar, x86 and parallel contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -102,7 +102,7 @@ jobs:
             formal/Model
             formal/Scheme
           persist-credentials: false
-      - name: Build the pinned 160-v1 specification dependencies
+      - name: Build the pinned leanSPHINCS specification dependencies
         run: |
           # Lean resolves a package from the first matching search root. Build the
           # runtime imports alongside the scheme so neither Mathlib subset hides the other.
@@ -140,21 +140,21 @@ jobs:
           echo "LEAN_PATH=$LEAN_PATH" >> "$GITHUB_ENV"
           echo "SCALAR_EVIDENCE=$(tail -n 1 "$RUNNER_TEMP/v160.stdout")" >> "$GITHUB_ENV"
           echo "SCALAR_TRANSLATION=$(dirname "$report")" >> "$GITHUB_ENV"
-      - name: Check 160-v1 x86 search
+      - name: Check x86 search
         id: search
         run: python3 -I formal/V160/check_search.py "$SCALAR_EVIDENCE"
       # Both x86 checks need the search evidence. The facade only needs the scalar run.
-      - name: Check accelerated and parallel 160-v1 configurations
+      - name: Check accelerated and parallel configurations
         if: ${{ !cancelled() && steps.search.outcome == 'success' }}
         run: |
           rustup toolchain install 1.97.1 --profile minimal
           python3 -I -B formal/V160/check_production.py "$SCALAR_EVIDENCE"
-      - name: Check 160-v1 facade contracts
+      - name: Check facade contracts
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |
           CARGO_TARGET_DIR="$RUNNER_TEMP/extraction-targets/scalar" \
             python3 -I formal/V160/check_facade.py "$SCALAR_EVIDENCE" "$SCALAR_TRANSLATION"
-      - name: Check 160-v1 x86 fallback schedules
+      - name: Check x86 fallback schedules
         if: ${{ !cancelled() && steps.search.outcome == 'success' }}
         run: |
           python3 -I -B formal/V160/check_x86.py "$SCALAR_EVIDENCE" \
@@ -192,7 +192,7 @@ jobs:
             ${{ runner.temp }}/sphincs-runtime/stdlib-model/model-manifest.json
           if-no-files-found: warn
           retention-days: 14
-      - name: Collect 160-v1 coverage evidence
+      - name: Collect leanSPHINCS coverage evidence
         if: success()
         run: bash scripts/lean-coverage/collect.sh v160
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

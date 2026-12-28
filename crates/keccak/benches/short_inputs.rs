@@ -93,7 +93,7 @@ fn main() {
     }
     #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
     println!("SIMD batches unavailable");
-    println!("160-v1 inputs");
+    println!("leanSPHINCS inputs");
     check::<62>();
     check::<66>();
     check::<82>();
