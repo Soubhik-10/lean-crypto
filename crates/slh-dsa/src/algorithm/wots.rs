@@ -62,10 +62,10 @@ impl<const N: usize> Hashes<N> {
 
             let tail = chains / WIDTH * WIDTH;
             #[cfg(test)]
-            let tail = if matches!(experiment::mode(), experiment::Mode::Batch) {
-                tail
-            } else {
+            let tail = if matches!(experiment::mode(), experiment::Mode::Scalar) {
                 0
+            } else {
+                tail
             };
             for start in (0..tail).step_by(WIDTH) {
                 let mut values = Zeroizing::new([[0u8; N]; WIDTH]);

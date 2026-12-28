@@ -155,8 +155,13 @@ fn measure<P: SlhDsaParams>(name: &str) {
                 .unwrap(),
         );
     };
-    uncached(b"warmup");
-    cached(b"warmup");
+    let expected = key.sign_with_context(b"warmup", b"bench").unwrap();
+    let actual = prepared.sign_with_context(b"warmup", b"bench").unwrap();
+    assert_eq!(expected.as_ref(), actual.as_ref());
+    assert!(
+        key.verifying_key()
+            .verify_with_context(b"warmup", b"bench", actual.as_ref())
+    );
     let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for i in 0..SAMPLES {
         samples[0].push(time(public_root_cost));
@@ -172,6 +177,12 @@ fn measure<P: SlhDsaParams>(name: &str) {
             samples[2].push(time(|| uncached(&message)));
         }
     }
+    // Preserve the matching by message before sorting the individual timings.
+    let mut savings: [_; SAMPLES as usize] = std::array::from_fn(|i| {
+        samples[2][i].as_nanos() as i128 - samples[3][i].as_nanos() as i128
+    });
+    savings.sort_unstable();
+    let saved = savings[savings.len() / 2];
     let stats = samples.each_mut().map(|elapsed| {
         elapsed.sort_unstable();
         let ms = |duration: Duration| duration.as_secs_f64() * 1e3;
@@ -190,6 +201,15 @@ fn measure<P: SlhDsaParams>(name: &str) {
         stats[2],
         stats[3],
     );
+    if saved > 0 {
+        let setup = samples[1][samples[1].len() / 2].as_nanos();
+        let count = setup.div_ceil(saved as u128);
+        println!(
+            "{name} median paired saving {saved} ns, estimated break-even (signatures) {count}"
+        );
+    } else {
+        println!("{name} median paired saving {saved} ns, no observed break-even");
+    }
 }
 
 #[test]
