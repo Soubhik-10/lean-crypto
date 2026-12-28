@@ -1,4 +1,5 @@
 import Ecdsa.Signing
+import Ecdsa.Conversion
 import Ecdsa.PointCurves
 import Ecdsa.P384Arithmetic
 import Ecdsa.P521Arithmetic
@@ -146,7 +147,7 @@ theorem quotient_eq (a s : Nat) (ha : a < order v) :
 
 def signStep (v : Variant) (x : Nat → Option Nat) (d e k : Nat) :=
   (x k).map fun a =>
-    let r := if a < order v then a else a - order v
+    let r := Conversion.reduce (limbs v) a (order v)
     let product := mul v (enter v r) (enter v d)
     let sum := Indexed.add (limbs v) (order v) (enter v e) product
     (r, mul v (mul v (invert v k) sum) 1)
@@ -160,8 +161,10 @@ theorem signStep_eq (x : Nat → Option Nat) (d e : Nat) (hd : d < order v) (he 
   | none => rfl
   | some a =>
     have hr := Nat.mod_lt a (Nat.lt_trans (by decide) (modulus v).large)
+    have lowered := Conversion.reduce_eq (limbs v) a (order v)
+      (Nat.lt_trans (bounded _ _ h) (by cases v <;> decide)) (by cases v <;> decide)
     have red := once a (order v) (Nat.lt_trans (bounded _ _ h) (by cases v <;> decide))
-    simp only [Option.map_some, red, enter_eq _ hr, enter_eq _ hd, enter_eq _ he,
+    simp only [Option.map_some, lowered, red, enter_eq _ hr, enter_eq _ hd, enter_eq _ he,
       invert_eq, mul_eq, add_eq, leave_eq]
 
 end Scalar

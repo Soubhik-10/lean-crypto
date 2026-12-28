@@ -31,7 +31,7 @@ NONCE_DEPS = {"rfc6979": "0.6.0", "hmac": "0.13.0", "sha2": "0.11.3", "crypto-bi
 # The facade independently rebuilds this chain from the same inputs.
 SHARED = ("Montgomery", "Common", "Point", "Der", "Window", "Indexed", "Reduction",
           "Power", "Tables", "CombTable", "Verdict")
-PUBLIC = ("Sec1", "P521", "Prehash", "Nonce", "Signing", "P384Arithmetic",
+PUBLIC = ("Sec1", "P521", "Prehash", "Conversion", "Nonce", "Signing", "P384Arithmetic",
           "P521Arithmetic", "PointCurves", "Interpretation", "Public")
 
 
@@ -105,6 +105,8 @@ def nonce_bindings(api, point, claims=None):
         let result = finish(x, inverse, inverse_squared);
         if bool::from(self.z.ct_eq(&Uint::ZERO)) { None } else { Some(result) }
     """, re.sub(r"//[^\n]*", "", point), lemma="Signing.coordinates")
+    require("valid_scalar", "bool::from(!x.ct_eq(&Uint::ZERO) & x.ct_lt(&curve.order.modulus))",
+            lemma="Conversion.valid_eq")
     require("reduce_once", """
         let mut reduced = Uint::ZERO;
         let mut borrow = false;
@@ -115,7 +117,7 @@ def nonce_bindings(api, point, claims=None):
             borrow = b1 | b2;
         }
         Uint::conditional_select(&reduced, &x, subtle::Choice::from(u8::from(borrow)))
-    """, lemma="Public.Scalar.signStep_eq")
+    """, lemma="Conversion.reduce_eq")
     require("digest_scalar", """
         let digest = &digest[..digest.len().min(curve.bytes)];
         let mut value: Uint<N> = Uint::from_be_bytes(digest);
@@ -129,7 +131,7 @@ def nonce_bindings(api, point, claims=None):
             }
         }
         reduce_once(value, curve.order.modulus)
-    """, lemma="digest_scalar")
+    """, lemma="Trait.scalar_eq")
     require("sign_digest", """
         let order = &curve.order;
         let e = Secret(order.to_mont(digest_scalar(curve, digest)));
@@ -181,7 +183,7 @@ def nonce_bindings(api, point, claims=None):
         if api::verify_digest(&CURVE, &self.point, digest, r, s) {
             Ok(())
         } else { Err(Error::new()) }
-    """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1], lemma="verify_trait")
+    """, api.split("impl signature::hazmat::PrehashVerifier", 1)[1], lemma="Trait.verdict")
     require("sign_prehash", "key.sign_prehash_with_rng(rng, digest)", lemma="fixed_sign")
     require("try_sign_with_rng", "self.sign_prehash_with_rng(rng, &<$hash>::digest(message))", lemma="message_sign")
     require("valid_prehash_len", "(1..=(u32::MAX / 8) as usize).contains(&len)", lemma="guards")
@@ -204,7 +206,7 @@ def nonce_bindings(api, point, claims=None):
         r.write_be_bytes(&mut raw[..SECRET_KEY_BYTES]);
         s.write_be_bytes(&mut raw[SECRET_KEY_BYTES..]);
         Ok(Signature(raw))
-    """.replace("ARGS", args.strip()), lemma="hedged")
+    """.replace("ARGS", args.strip()), lemma="Trait.sign_eq")
     fields = {"private.as_ref()": "secret", "digest": "input", "entropy.as_ref()": "_entropy",
               "&order": "modulus", "&[]": "[]"}
     values = [fields[arg.strip()] for arg in args.split(",")]
@@ -293,7 +295,6 @@ def calls(source, claims=None):
 
 def wire_bindings(api, point):
     """Recognize the full point and DER methods, including both parity tests."""
-    require(api, "valid_scalar", "bool::from(!x.ct_eq(&Uint::ZERO) & x.ct_lt(&curve.order.modulus))")
     require(api, "decode_point", """
         match encoded.first().copied()? {
             4 if encoded.len() == 1 + 2 * curve.bytes => {
@@ -534,6 +535,10 @@ def main():
         ("route", "arithmetic.rs", "if self.mersenne {\n            return self.reduce_mersenne",
          "if !self.mersenne {\n            return self.reduce_mersenne", "P521"),
         ("carry", "arithmetic.rs", "take(2 * N + 1)", "take(2 * N + 0)", "P384"),
+        ("byte-index", "arithmetic.rs", "bytes.iter().rev().enumerate()", "bytes.iter().enumerate()", None),
+        ("write-index", "arithmetic.rs", "self.0[i / 8] >>", "self.0[i / 8] <<", None),
+        ("top-limb", "arithmetic.rs", "0..N {\n            difference |=", "0..N - 1 {\n            difference |=", None),
+        ("select", "arithmetic.rs", "&a.0[i], &b.0[i], choice", "&b.0[i], &a.0[i], choice", None),
         ("destination", "arithmetic.rs", "skip(i + N)", "skip(i + N + 1)", None),
         ("digit", "arithmetic.rs", "two[0] = 2;", "two[0] = 3;", "P384Arithmetic"),
         ("finish", "api.rs", "reader.finish()?;", "", None),
@@ -570,7 +575,9 @@ def main():
             try:
                 translate(changed)
             except ValueError as err:
-                if name == "destination" and str(err) != "unexpected arithmetic loop: reduce_product":
+                loop = {"destination": "reduce_product", "byte-index": "from_be_bytes",
+                        "write-index": "write_be_bytes", "top-limb": "ct_eq", "select": "conditional_select"}.get(name)
+                if loop and str(err) != "unexpected arithmetic loop: " + loop:
                     raise
                 if name == "alternate-x" and str(err) != "unexpected ECDSA operation: has_signature_x":
                     raise

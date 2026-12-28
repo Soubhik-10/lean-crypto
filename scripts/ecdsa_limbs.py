@@ -5,14 +5,23 @@ import re
 
 def arithmetic_bindings(source, carry, mask, right, left, claims=None):
     def require(method, expected):
-        body, = re.findall(r"^    (?:pub\(crate\) )?(?:const )?fn " + method
+        bodies = re.findall(r"^    (?:pub\(crate\) )?(?:const )?fn " + method
                            + r"\b[^{]+\{(.*?)^    \}", source, re.S | re.M)
+        if method == "ct_eq":
+            wrapper, body = bodies
+            if wrapper.split() != "<Self as ConstantTimeEq>::ct_eq(self, other)".split():
+                raise ValueError("unexpected equality dispatch")
+        else:
+            body, = bodies
         if re.sub(r"//[^\n]*", "", body).split() != expected.split():
             raise ValueError("unexpected arithmetic loop: " + method)
         if claims is not None and method not in ("new", "p521_field"):
             # The indexed results cover the matched word operations. The
             # conversion and inversion claims are specific to P-384.
             witness = {
+                "from_be_bytes": "Conversion.read_eq", "write_be_bytes": "Conversion.emit_eq",
+                "ct_eq": "Conversion.predicates", "ct_lt": "Conversion.predicates",
+                "conditional_select": "Conversion.select_eq",
                 "add_with_carry": "Indexed.add_words", "sub_with_borrow": "Indexed.sub_words",
                 "reduce_product": "Indexed.reduce_eq", "shift_constant": "Indexed.shift_eq",
                 "to_mont": "P384.convert", "from_mont": "P384.convert",
@@ -20,7 +29,38 @@ def arithmetic_bindings(source, carry, mask, right, left, claims=None):
                 "reduce_mersenne": "P521.field_fold",
             }.get(method, f"Indexed.{method}_eq")
             claims.add(("ecdsa/src/arithmetic.rs", method, "Ecdsa." + witness))
+            if method == "ct_eq":
+                claims.add(("ecdsa/src/arithmetic.rs", "ct_eq#2", "Ecdsa." + witness))
 
+    require("from_be_bytes", """
+        debug_assert!(bytes.len() <= N * 8);
+        let mut words = [0; N];
+        for (i, byte) in bytes.iter().rev().enumerate() {
+            words[i / 8] |= u64::from(*byte) << ((i % 8) * 8);
+        }
+        Self(words)
+    """)
+    require("write_be_bytes", """
+        debug_assert!(bytes.len() <= N * 8);
+        for (i, byte) in bytes.iter_mut().rev().enumerate() {
+            *byte = (self.0[i / 8] >> ((i % 8) * 8)) as u8;
+        }
+    """)
+    require("ct_eq", """
+        let mut difference = 0u64;
+        for i in 0..N {
+            difference |= self.0[i] ^ other.0[i];
+        }
+        difference.ct_eq(&0)
+    """)
+    require("ct_lt", "Choice::from(self.sub_with_borrow(*other).1 as u8)")
+    require("conditional_select", """
+        let mut out = [0; N];
+        for (i, word) in out.iter_mut().enumerate() {
+            *word = u64::conditional_select(&a.0[i], &b.0[i], choice);
+        }
+        Self(out)
+    """)
     digit, = re.findall(r"two\[0\] = (\d+);", source)
     require("mul", """
         let mut product = [0u64; 20];

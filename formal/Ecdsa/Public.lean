@@ -241,14 +241,15 @@ theorem prehash_eq (fmt : Format) (key msg sig : Bytes) (d : Field (size v))
     c.verify fmt key (.prehash d) sig = c.verify fmt key (.message msg) sig := by
   simp only [verify, digest, same]
 
+private theorem parse_public (k : Key v) (b : Bool) : c.parseKey (publicKey c.ops k b) = some (c.F.read (pubPoint c.ops k)) := by
+  rw [parseKey, publicKey, Wire.sec1_roundtrip c.roots (by cases v <;> decide)
+    _ (by cases v <;> decide) _ _ _ (constructed c.ops k).2 b, Option.map_some]
+
 theorem reencode (k : Key v) (msg bs : Bytes)
     (ok : c.rawMessage (publicKey c.ops k false) msg bs)
     (fmt : Format) (compressed : Bool) :
     c.verify fmt (publicKey c.ops k compressed) (.message msg) (packet v fmt bs) := by
-  have key (b : Bool) : c.parseKey (publicKey c.ops k b) = some (c.F.read (pubPoint c.ops k)) := by
-    rw [parseKey, publicKey, Wire.sec1_roundtrip c.roots (by cases v <;> decide)
-      _ (by cases v <;> decide) _ _ _ (constructed c.ops k).2 b, Option.map_some]
-  rw [rawMessage,verify,key] at ok
+  rw [rawMessage,verify,c.parse_public] at ok
   cases h : unpack v .raw bs with
   | none => simp [h] at ok
   | some raw =>
@@ -256,7 +257,7 @@ theorem reencode (k : Key v) (msg bs : Bytes)
     change bs = raw at eq
     subst raw
     rw [h] at ok
-    rw [verify, key, (unpack_iff v fmt (packet v fmt bs) bs).mpr ⟨valid,rfl⟩]
+    rw [verify, c.parse_public, (unpack_iff v fmt (packet v fmt bs) bs).mpr ⟨valid,rfl⟩]
     exact ok
 
 def signingTrace (k : Key v) (msg : Bytes) (entropy : Field (width v)) (n : Nat) :=
@@ -264,15 +265,16 @@ def signingTrace (k : Key v) (msg : Bytes) (entropy : Field (width v)) (n : Nat)
   let material := encode k.val (width v) ++ encode e (width v) ++ entropy.toList
   attempts (trace v (Scalar.signStep v (xCoord c.ops) k.val e) (seed v material) n)
 
+private theorem x_bound (i a : Nat) (ha : xCoord c.ops i = some a) : a < prime v := by
+  rw [xCoord, (projection _ _ _).1] at ha
+  obtain ⟨⟨x,y⟩,h,rfl⟩ := Option.map_eq_some_iff.mp ha
+  exact (c.ops.curve _ _ _ h).1
+
 theorem signingTrace_eq (k : Key v) (msg : Bytes) (entropy : Field (width v)) (n : Nat) :
     c.signingTrace k msg entropy n =
       (request v (xCoord c.ops) c.ops.invN k.val (Nonce.hash v msg) (some entropy) n).2 := by
-  have bound (i a : Nat) (ha : xCoord c.ops i = some a) : a < prime v := by
-    rw [xCoord, (projection _ _ _).1] at ha
-    obtain ⟨⟨x,y⟩,h,rfl⟩ := Option.map_eq_some_iff.mp ha
-    exact (c.ops.curve _ _ _ h).1
   rw [message_sign _ _ _ _ _ entropy n k.property, signingTrace, (message v msg).1]
-  rw [Scalar.signStep_eq _ _ _ k.property.2 (Nat.mod_lt _ (Nat.lt_trans (by decide) c.scalar.1)) bound]
+  rw [Scalar.signStep_eq _ _ _ k.property.2 (Nat.mod_lt _ (Nat.lt_trans (by decide) c.scalar.1)) c.x_bound]
   rfl
 
 /-- Key generation progresses on a finite accepting prefix. Signing
@@ -313,3 +315,139 @@ theorem p384_roundtrip : RoundTrip .sha384 := fun c => c.generated
 theorem p521_roundtrip : RoundTrip .sha512 := fun c => c.generated
 
 end Ecdsa.Public
+
+namespace Ecdsa.Trait
+open LeanCrypto Adapters.Sha2 Nonce Signing Tables Public Conversion
+set_option exponentiation.threshold 528
+
+/-- The P-521 digest has 64 bytes, the scalar has 66 and the nonce
+    modulus occupies all nine limbs. Every conversion fits its buffer. -/
+theorem widths (v : Variant) :
+    size v ≤ width v ∧ width v ≤ container v ∧ container v = 8 * Scalar.limbs v ∧
+    256^width v ≤ Indexed.B^(Scalar.limbs v) ∧ order v < Indexed.B^(Scalar.limbs v) := by
+  cases v <;> decide
+
+def scalar (v : Variant) (d : Bytes) :=
+  let raw := d.take (width v)
+  let x := read raw
+  let z := if raw.length * 8 - bits v = 0 then x else shr7 x (Scalar.limbs v)
+  reduce (Scalar.limbs v) z (order v)
+
+theorem scalar_eq (v : Variant) (d : Bytes) :
+    scalar v d = digestScalar v d := by
+  let raw := d.take (width v)
+  have hx : BigEndian.decode raw < Indexed.B^(Scalar.limbs v) := by
+    apply Nat.lt_of_lt_of_le (BigEndian.toNat_lt raw)
+    apply Nat.le_trans _ (widths v).2.2.2.1
+    apply Nat.pow_le_pow_right (by decide)
+    simp only [raw, List.length_take]
+    exact Nat.min_le_left _ _
+  simp only [scalar, read_eq, digestScalar]
+  rw [(truncation v d).2]
+  split
+  · next h =>
+    have hv : v = .sha512 := by
+      cases v
+      · exact (absurd h.1 (by decide))
+      · rfl
+    subst v
+    simp only [ite_eq_right (by decide : ¬ (7 : Nat) = 0), Scalar.limbs]
+    apply reduce_eq
+    · simp only [raw, Scalar.limbs] at hx
+      rw [shift_loop _ _ hx]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hx
+    · exact (widths .sha512).2.2.2.2
+  · simp only [ite_true]
+    exact reduce_eq _ _ _ hx (widths _).2.2.2.2
+
+variable {v : Variant} {G : Type} (c : Curve v G)
+
+/-- Apply the prehash trait to the parsed key and signature. No upper
+    signing bound is imposed by the verification trait. -/
+def verify (fmt : Format) (key d sig : Bytes) :=
+  match unpack v fmt sig, c.parseKey key with
+  | some bs, some q =>
+    if d.isEmpty then false else
+      c.native q (scalar v d) (read (bs.take (width v))) (read (bs.drop (width v)))
+  | _, _ => false
+
+theorem verdict (fmt : Format) (key d sig : Bytes) :
+    verify c fmt key d sig ↔ d ≠ [] ∧
+      ∃ bs, wellFormed v fmt sig bs ∧ ∃ q, c.keySpec key q ∧
+        affineVerdict c.A (order v) c.g q (bits2int v d % order v)
+          (decode (bs.take (width v))) (decode (bs.drop (width v))) := by
+  simp only [verify, scalar_eq, (digest_scalar v d).1, read_eq, ← unpack_iff, ← c.parseKey_iff]
+  cases h : unpack v fmt sig with
+  | none => simp
+  | some bs =>
+    obtain ⟨⟨_,hr,hs⟩,_⟩ := (unpack_iff _ _ _ _).mp h
+    cases c.parseKey key with
+    | none => simp
+    | some q =>
+      have he := Nat.mod_lt (bits2int v d) (Nat.lt_trans (by decide) c.scalar.1)
+      simp [c.native_iff q _ _ _ he hr hs]
+
+theorem fixed_eq (fmt : Format) (key sig : Bytes) (d : Field (size v)) :
+    verify c fmt key d.toList sig = c.verify fmt key (.prehash d) sig := by
+  have ne : d.toList ≠ [] := by
+    have h : 0 < size v := by cases v <;> decide
+    intro eq
+    have := congrArg List.length eq
+    simp at this
+    omega
+  simp only [verify, Curve.verify, Public.digest, scalar_eq, read_eq, verifyInput]
+  cases unpack v fmt sig <;> cases c.parseKey key <;> simp [ne]
+
+/-- Use the actual scalar and order serialization widths at the generator
+    boundary. Each finite attempt uses the indexed Montgomery sign step. -/
+def sign (k : Key v) (d : Bytes) (rng : Option (Field (width v))) (n : Nat) :=
+  Ecdsa.sign d.length rng.isSome <| match rng with
+  | none => []
+  | some entropy =>
+    let gen := makeGenerator v (emit (width v) k.val) d entropy.toList (emit (container v) (order v))
+    trace v (Scalar.signStep v (xCoord c.ops) k.val (scalar v d)) gen n
+
+theorem sign_eq (k : Key v) (d : Bytes) (rng : Option (Field (width v))) (n : Nat) :
+    sign c k d rng n = request v (xCoord c.ops) c.ops.invN k.val d rng n := by
+  have he : digestScalar v d < order v := by
+    rw [(digest_scalar v d).1]
+    exact Nat.mod_lt _ (Nat.lt_trans (by decide) c.scalar.1)
+  cases rng with
+  | none => rfl
+  | some entropy =>
+    simp only [sign, request, emit_eq, scalar_eq, Scalar.signStep_eq _ _ _ k.property.2 he c.x_bound]
+    rfl
+
+theorem guards (k : Key v) (d : Bytes) (rng : Option (Field (width v))) (n : Nat) :
+    ((d.length = 0 ∨ 2^32 ≤ 8*d.length) → sign c k d rng n = (0, .error)) ∧
+    (0 < d.length ∧ d.length < 2^29 →
+      (sign c k d rng n).1 = 1 ∧ sign c k d none n = (1, .error)) := by
+  rw [sign_eq, sign_eq]
+  exact Nonce.guards _ _ _ _ _ _ _
+
+/-- A successful finite signing trace gives a signature accepted by the
+    verification trait for the identical prehash, with either key encoding. -/
+theorem accepted (k : Key v) (d : Bytes) (entropy : Field (width v)) (n r s : Nat)
+    (ok : (sign c k d (some entropy) n).2 = .signed r s) (fmt : Format) (compressed : Bool) :
+    verify c fmt (publicKey c.ops k compressed) d
+      (packet v fmt (emit (width v) r ++ emit (width v) s)) := by
+  have good : d ≠ [] ∧ d.length < 2^29 := by
+    by_cases bad : d.length = 0 ∨ 2^32 ≤ 8*d.length
+    · rw [(guards c k d (some entropy) n).1 bad] at ok
+      contradiction
+    · exact ⟨fun h => bad (Or.inl (by rw [h]; rfl)), by omega⟩
+  rw [sign_eq, hedged _ _ _ _ _ _ _ k.property good.1 good.2] at ok
+  obtain ⟨hr,hs,a,ha,hr'⟩ := witness c.ops k.val _ r s _ n ok
+  obtain ⟨u,dr,ds⟩ := components v fmt r s hr hs
+  rw [emit_eq, emit_eq]
+  change verify c fmt _ d (packet v fmt (serialize v r s)) = true
+  rw [verify, c.parse_public, u]
+  simp only [read_eq, scalar_eq, (digest_scalar v d).1, List.isEmpty_iff, good.1,
+    ite_false, decode] at dr ds ⊢
+  rw [dr, ds, c.shared _ _ _ _ (Nat.mod_lt _ (Nat.lt_trans (by decide) c.scalar.1)) hr,
+    projected c.ops _ _ _ _ hr.2, c.ops.joint _ _ (constructed c.ops k).1]
+  unfold xCoord at ha
+  rw [ha]
+  simp [hr']
+
+end Ecdsa.Trait
