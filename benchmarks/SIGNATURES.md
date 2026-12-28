@@ -1,6 +1,10 @@
 # Signature and hash benchmarks
 
 Measured 28 December 2026 on an AMD Ryzen 9 8940HX at `3763732`.
+[Reference comparisons](#reference-comparisons) ·
+[Native times](#native-times) ·
+[Standalone hashes](#standalone-keccak-and-shake)
+
 [CSV with all 240 comparisons](data/signatures-matrix-2026-12-28.csv) ·
 [16 raw JSON reports](data/signatures-matrix-2026-12-28.tar.gz) ·
 [Initial three-fixture run](archive/SIGNATURES-INITIAL.md)
@@ -97,51 +101,86 @@ SPKI wrapping. It led on this verification case in all 112 measured rounds.
 
 ## Reference comparisons
 
-Ratios are **reference time / native time** within the same pass and build.
-Each column gives the median of four ratios. Above 1× favors native.
-The last column counts lower native medians across four builds × four
-passes. It uses unrounded timings. A median of ratios can differ from
-the ratio of the medians above.
+Each cell is the median of four matched **reference time / native time**
+ratios. **2×** means native finished in half the time. 🔴 marks a faster
+reference. These ratios can differ from dividing the times in the tables above.
 
-For P-384, native led on all three operations in all 16 comparisons per
-operation. For P-521, native led on key generation while RustCrypto led
-on signing and verification in every pass. For ML-DSA, native led against
-RustCrypto and AWS-LC led against native.
+ML-DSA signing is deterministic against RustCrypto and randomized against
+AWS-LC. The verification column includes key and signature parsing. The
+separate 32-byte digest case follows the four build tables.
 
-| Operation | Reference | Default | Fast Keccak | Shared SHAKE | Both | Native faster |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| leanSPHINCS keygen | leanVM | 1.49× | 4.52× | 1.50× | 4.68× | 16 / 16 |
-| leanSPHINCS sign | leanVM | 1.51× | 4.47× | 1.50× | 4.40× | 16 / 16 |
-| leanSPHINCS verify | leanVM | 1.62× | 3.72× | 1.66× | 3.62× | 16 / 16 |
-| ML-DSA-44 keygen | RustCrypto | 1.45× | 1.51× | 1.43× | 1.41× | 16 / 16 |
-| ML-DSA-44 sign | RustCrypto | 1.84× | 1.74× | 1.79× | 1.79× | 16 / 16 |
-| ML-DSA-44 verify | RustCrypto | 1.84× | 1.81× | 1.48× | 1.81× | 16 / 16 |
-| ML-DSA-65 keygen | RustCrypto | 1.41× | 1.42× | 1.32× | 1.35× | 16 / 16 |
-| ML-DSA-65 sign | RustCrypto | 1.72× | 1.74× | 1.78× | 1.81× | 16 / 16 |
-| ML-DSA-65 verify | RustCrypto | 1.77× | 1.76× | 1.81× | 1.83× | 16 / 16 |
-| SLH-DSA 128s keygen | RustCrypto | 1.83× | 1.82× | 1.74× | 1.80× | 16 / 16 |
-| SLH-DSA 128s sign | RustCrypto | 1.80× | 1.69× | 1.78× | 1.76× | 16 / 16 |
-| SLH-DSA 128s verify | RustCrypto | 1.65× | 1.62× | 1.58× | 1.59× | 16 / 16 |
-| SLH-DSA 256s keygen | RustCrypto | 1.81× | 1.84× | 1.81× | 1.78× | 16 / 16 |
-| SLH-DSA 256s sign | RustCrypto | 1.59× | 1.68× | 1.67× | 1.67× | 16 / 16 |
-| SLH-DSA 256s verify | RustCrypto | 1.66× | 1.67× | 1.66× | 1.65× | 16 / 16 |
-| SLH-DSA 256f keygen | RustCrypto | 1.82× | 1.85× | 1.78× | 1.82× | 16 / 16 |
-| SLH-DSA 256f sign | RustCrypto | 1.75× | 1.71× | 1.73× | 1.58× | 16 / 16 |
-| SLH-DSA 256f verify | RustCrypto | 1.67× | 1.62× | 1.65× | 1.58× | 15 / 16 |
-| P-384 keygen | RustCrypto | 2.02× | 2.02× | 2.03× | 2.02× | 16 / 16 |
-| P-384 sign | RustCrypto | 1.86× | 1.90× | 1.81× | 1.86× | 16 / 16 |
-| P-384 verify | RustCrypto | 1.60× | 1.62× | 1.59× | 1.64× | 16 / 16 |
-| P-521 keygen | RustCrypto | 1.10× | 1.08× | 1.10× | 1.10× | 16 / 16 |
-| P-521 sign | RustCrypto | 0.92× | 0.92× | 0.92× | 0.90× | 0 / 16 |
-| P-521 verify | RustCrypto | 0.79× | 0.80× | 0.79× | 0.79× | 0 / 16 |
-| ML-DSA-44 keygen | AWS-LC | 0.34× | 0.35× | 0.33× | 0.34× | 0 / 16 |
-| ML-DSA-44 randomized sign | AWS-LC | 0.38× | 0.37× | 0.39× | 0.40× | 0 / 16 |
-| ML-DSA-44 verify | AWS-LC | 0.40× | 0.38× | 0.31× | 0.38× | 0 / 16 |
-| ML-DSA-65 keygen | AWS-LC | 0.35× | 0.35× | 0.33× | 0.34× | 0 / 16 |
-| ML-DSA-65 randomized sign | AWS-LC | 0.34× | 0.33× | 0.35× | 0.33× | 0 / 16 |
-| ML-DSA-65 verify | AWS-LC | 0.39× | 0.39× | 0.40× | 0.40× | 0 / 16 |
-| ML-DSA-65 verify 32 B | RustCrypto | 1.75× | 1.67× | 1.76× | 1.76× | 16 / 16 |
-| ML-DSA-65 verify 32 B | AWS-LC | 0.39× | 0.37× | 0.40× | 0.39× | 0 / 16 |
+### Fast Keccak and shared SHAKE
+
+| Scheme | Reference | Keygen | Signing | Verification |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS 160-v1 | leanVM | **4.68×** | **4.40×** | **3.62×** |
+| ML-DSA-44 | RustCrypto | 1.41× | 1.79× | 1.81× |
+| ML-DSA-65 | RustCrypto | 1.35× | 1.81× | 1.83× |
+| SLH-DSA-SHAKE-128s | RustCrypto | 1.80× | 1.76× | 1.59× |
+| SLH-DSA-SHAKE-256s | RustCrypto | 1.78× | 1.67× | 1.65× |
+| SLH-DSA-SHAKE-256f | RustCrypto | 1.82× | 1.58× | 1.58× |
+| P-384 | RustCrypto | **2.02×** | 1.86× | 1.64× |
+| P-521 | RustCrypto | 1.10× | 🔴 0.90× | 🔴 0.79× |
+| ML-DSA-44 | AWS-LC | 🔴 0.34× | 🔴 0.40× | 🔴 0.38× |
+| ML-DSA-65 | AWS-LC | 🔴 0.34× | 🔴 0.33× | 🔴 0.40× |
+
+### Default
+
+| Scheme | Reference | Keygen | Signing | Verification |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS 160-v1 | leanVM | 1.49× | 1.51× | 1.62× |
+| ML-DSA-44 | RustCrypto | 1.45× | 1.84× | 1.84× |
+| ML-DSA-65 | RustCrypto | 1.41× | 1.72× | 1.77× |
+| SLH-DSA-SHAKE-128s | RustCrypto | 1.83× | 1.80× | 1.65× |
+| SLH-DSA-SHAKE-256s | RustCrypto | 1.81× | 1.59× | 1.66× |
+| SLH-DSA-SHAKE-256f | RustCrypto | 1.82× | 1.75× | 1.67× |
+| P-384 | RustCrypto | **2.02×** | 1.86× | 1.60× |
+| P-521 | RustCrypto | 1.10× | 🔴 0.92× | 🔴 0.79× |
+| ML-DSA-44 | AWS-LC | 🔴 0.34× | 🔴 0.38× | 🔴 0.40× |
+| ML-DSA-65 | AWS-LC | 🔴 0.35× | 🔴 0.34× | 🔴 0.39× |
+
+### Fast Keccak only
+
+| Scheme | Reference | Keygen | Signing | Verification |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS 160-v1 | leanVM | **4.52×** | **4.47×** | **3.72×** |
+| ML-DSA-44 | RustCrypto | 1.51× | 1.74× | 1.81× |
+| ML-DSA-65 | RustCrypto | 1.42× | 1.74× | 1.76× |
+| SLH-DSA-SHAKE-128s | RustCrypto | 1.82× | 1.69× | 1.62× |
+| SLH-DSA-SHAKE-256s | RustCrypto | 1.84× | 1.68× | 1.67× |
+| SLH-DSA-SHAKE-256f | RustCrypto | 1.85× | 1.71× | 1.62× |
+| P-384 | RustCrypto | **2.02×** | 1.90× | 1.62× |
+| P-521 | RustCrypto | 1.08× | 🔴 0.92× | 🔴 0.80× |
+| ML-DSA-44 | AWS-LC | 🔴 0.35× | 🔴 0.37× | 🔴 0.38× |
+| ML-DSA-65 | AWS-LC | 🔴 0.35× | 🔴 0.33× | 🔴 0.39× |
+
+### Shared SHAKE only
+
+| Scheme | Reference | Keygen | Signing | Verification |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS 160-v1 | leanVM | 1.50× | 1.50× | 1.66× |
+| ML-DSA-44 | RustCrypto | 1.43× | 1.79× | 1.48× |
+| ML-DSA-65 | RustCrypto | 1.32× | 1.78× | 1.81× |
+| SLH-DSA-SHAKE-128s | RustCrypto | 1.74× | 1.78× | 1.58× |
+| SLH-DSA-SHAKE-256s | RustCrypto | 1.81× | 1.67× | 1.66× |
+| SLH-DSA-SHAKE-256f | RustCrypto | 1.78× | 1.73× | 1.65× |
+| P-384 | RustCrypto | **2.03×** | 1.81× | 1.59× |
+| P-521 | RustCrypto | 1.10× | 🔴 0.92× | 🔴 0.79× |
+| ML-DSA-44 | AWS-LC | 🔴 0.33× | 🔴 0.39× | 🔴 0.31× |
+| ML-DSA-65 | AWS-LC | 🔴 0.33× | 🔴 0.35× | 🔴 0.40× |
+
+Across four builds and four passes, native won all 16 comparisons for
+each unmarked operation except SLH-DSA-SHAKE-256f verification, which
+won 15 of 16. The reference won all 16 for each operation marked 🔴.
+Only leanSPHINCS uses the fast Keccak feature. The P-curves use the same
+SHA-2 paths across all builds.
+
+### ML-DSA-65 verification of a 32-byte digest
+
+| Reference | Default | Fast Keccak | Shared SHAKE | Both | Native faster |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RustCrypto | 1.75× | 1.67× | 1.76× | 1.76× | 16 / 16 |
+| AWS-LC | 🔴 0.39× | 🔴 0.37× | 🔴 0.40× | 🔴 0.39× | 0 / 16 |
 
 ### Standalone Keccak and SHAKE
 
@@ -149,6 +188,7 @@ The same standalone implementations run in every build. Keccak ×4 compares
 one four-message batch with four separate uncached Alloy calls. Its ratio
 measures throughput per message. SHAKE sizes give input → output bytes.
 The 74 → 800 case reads 20 bytes at a time. Other cases read 113 bytes at a time.
+The last column counts passes with lower native times across all four builds.
 
 | Workload | Reference | Default | Fast Keccak | Shared SHAKE | Both | Native faster |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
