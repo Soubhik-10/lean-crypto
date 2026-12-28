@@ -139,6 +139,21 @@ def sampling(root):
     batch = (src / "matrix_batch.rs").read_text(encoding="utf-8")
     claims = []
     scalar(poly, claims)
+    for name, before, after in [
+        ("seeded_xof", "nonce.to_le_bytes()", "nonce.to_be_bytes()"),
+        ("sample_eta", "reader.read(&mut block[..]);",
+         "seeded_xof(seed, nonce).read(&mut block[..]);"),
+        ("challenge", "reader.read(&mut byte);\n            while",
+         "byte[0] = signs as u8;\n            while"),
+    ]:
+        changed = mutate(poly, before, after)
+        try:
+            scalar(changed, [])
+        except ValueError as error:
+            if str(error) != f"unexpected ML-DSA sampler {name}":
+                raise
+        else:
+            raise ValueError(f"accepted {name} reader mutation")
     batches(batch, claims)
     require((src / "mod.rs").read_text(encoding="utf-8"),
             '#[cfg(all(target_arch="x86_64",target_feature="sse2"))] mod matrix_batch;')
