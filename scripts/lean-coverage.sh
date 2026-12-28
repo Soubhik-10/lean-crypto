@@ -2,7 +2,6 @@
 # Usage: bash scripts/lean-coverage.sh BASE HEAD
 set -euo pipefail
 
-# The publisher may have learned the head from the API even when fetch failed.
 revision() {
     if [[ $1 =~ ^[0-9a-f]{40}$ ]]; then
         echo "$1"
@@ -13,7 +12,6 @@ revision() {
 tip=$(revision "$1")
 head=$(revision "$2")
 base=$(git merge-base -- "$tip" "$head" 2>/dev/null || echo unavailable)
-echo '<!-- lean-coverage-report -->'
 printf '### Rust formal verification coverage\n\n'
 printf 'PR head `%s` · Base tip `%s`  \n' "$head" "$tip"
 printf 'Comparison merge base `%s` · Refreshed %s\n\n' "$base" "$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
@@ -42,17 +40,10 @@ case ${PROOF_STATUS:-} in
 esac
 echo
 
-# Do not publish a partial inventory, panic text or source from an untrusted PR.
-case ${3:-} in
-    fetch-error) echo '**Inventory unavailable.** Could not fetch the PR revision.' ;;
-    inventory-error) echo '**Inventory unavailable.** Could not prepare the reporter.' ;;
-    *)
-        if [[ $base != unavailable ]] &&
-           report=$(cargo run --quiet --locked --manifest-path scripts/lean-coverage/Cargo.toml -- "$base" "$head"); then
-            printf '%s\n' "$report"
-        else
-            echo '**Inventory unavailable.** Could not compare the Rust sources. See the reporter run for details.'
-            exit 1
-        fi
-        ;;
-esac
+if [[ $base != unavailable ]] &&
+   report=$(cargo run --quiet --locked --manifest-path scripts/lean-coverage/Cargo.toml -- "$base" "$head"); then
+    printf '%s\n' "$report"
+else
+    echo '**Inventory unavailable.** Could not compare the Rust sources.'
+    exit 1
+fi

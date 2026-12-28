@@ -162,7 +162,6 @@ class SelectionTests(unittest.TestCase):
                  "scripts/check_native_sha2.py", "scripts/check_verifier_conformance.py",
                  "scripts/check_sphincs_v160.py", "scripts/sphincs_parallel.py",
                  ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
-                 ".github/workflows/lean-coverage.yml", ".github/workflows/lean-coverage-request.yml",
                  "scripts/lean-coverage.sh",
                  "scripts/lean-coverage/src/main.rs", "scripts/lean-coverage/v160.txt",
                  "scripts/check_shake.py", "scripts/keccak_lanes.py", "scripts/check_keccak_stream.py")

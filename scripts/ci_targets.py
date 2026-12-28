@@ -26,7 +26,6 @@ FORMAL_ONLY = {
     "scripts/check_fast_keccak.py", "scripts/check_keccak_stream.py",
     ".github/workflows/formal.yml", ".github/workflows/sphincs-source.yml",
     "scripts/check_ecdsa_facade.py", "scripts/ecdsa_limbs.py",
-    ".github/workflows/lean-coverage.yml", ".github/workflows/lean-coverage-request.yml",
     "scripts/lean-coverage.sh",
     "scripts/dsa_ml_wrapper.py", "scripts/dsa_ml_embedded.py",
     "scripts/check_dsa.py", "scripts/dsa_mir.py", "scripts/dsa_native_mir.py",

@@ -12,17 +12,9 @@ separate native comparisons.
 
 ## Rust formal verification coverage
 
-The advisory [report](workflows/lean-coverage.yml) follows open PRs independently
-of Rust CI. Opening, reopening, pushing, retargeting or changing draft status
-starts a [request](workflows/lean-coverage-request.yml) with no token permissions
-and no checkout. When it succeeds, the default-branch publisher reads the PR
-from GitHub and updates the comment. It checks all open PRs if the run has
-no unique PR association, after each scheduled proof run and every six hours.
-These sweeps also cover conflicts that prevent PR workflows from starting.
-Manual runs on the default branch accept one PR number. Refreshes do not run Lean.
-
-The comment identifies the head, base tip, merge base and refresh time.
-It measures the share of Rust function definitions with at least one
+The [daily proofs](workflows/formal.yml) publish coverage artifacts.
+The [local report](../scripts/lean-coverage.sh) compares a revision with
+its merge base. It measures the share of Rust function definitions with at least one
 source-linked Lean contract. A property can apply to just one target or one
 execution path. The percentage gives each definition equal weight.
 
@@ -70,7 +62,7 @@ checks the commit, run, job and attempt against GitHub. It ignores expired
 artifacts, failed jobs, PR runs and manual proof runs. A failed-job rerun
 retains earlier receipts only for jobs whose execution was retained.
 Each receipt is validated separately. Missing data makes automatic mappings
-unknown for the affected modules. With no usable receipts the comment still
+unknown for the affected modules. With no usable receipts the report still
 shows the Rust inventory and its changes. Changes to a group's inputs since that
 run mark its links pending. A missing witness or a changed file in a reviewed
 link needs a fresh checker binding or review. Unmapped names are listed by
@@ -81,8 +73,8 @@ To reproduce a report from a full checkout, run the trusted
 and pass its `PROOF_SHA` and `PROOF_RECEIPTS` outputs to
 `bash scripts/lean-coverage.sh BASE HEAD`. The reporter tests run with
 `cargo test --locked --manifest-path scripts/lean-coverage/Cargo.toml`.
-The CI selection job also exercises collection, receipt handling and
-publication against local fixtures when the reporter changes.
+The CI selection job also tests collection and receipt handling against
+local fixtures when the reporter changes.
 
 ## Pushes to main
 

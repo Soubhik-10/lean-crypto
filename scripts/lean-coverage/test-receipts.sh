@@ -74,7 +74,7 @@ load() {
     while IFS= read -r line; do export "$line"; done < "$GITHUB_ENV"
 }
 load none
-[[ $PROOF_STATUS == none && $(bash "$fetch" --latest) == none ]]
+[[ $PROOF_STATUS == none ]]
 base=$sha
 # Scratch commits use a separate object directory and no refs or checkout.
 GIT_ALTERNATE_OBJECT_DIRECTORIES=$(git rev-parse --path-format=absolute --git-path objects)
@@ -117,10 +117,9 @@ load expired
 if grep -q '^v160' "$PROOF_RECEIPTS"; then exit 1; fi
 load retry
 [[ $PROOF_V160 == 'Validated attempt 1' && $PROOF_DSA == 'Validated attempt 2' ]]
-[[ $(bash "$fetch" --latest) == 23:2 ]]
+[[ $PROOF_RUN == 23 && $PROOF_ATTEMPT == 2 ]]
 bash "$report" "$base" "$fixed" > "$tmp/report"
 grep -Fq "PR head \`$fixed\`" "$tmp/report"
 grep -Fq 'actions/runs/23' "$tmp/report"
 grep -Fq 'current functional evidence' "$tmp/report"
 grep -Fq 'Checkers identified 8 definitions' "$tmp/report"
-[[ $(grep -c '^<!-- lean-coverage-report -->' "$tmp/report") == 1 ]]

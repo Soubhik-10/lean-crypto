@@ -35,23 +35,14 @@ latest() {
 }
 
 if ! run=$(latest); then
-    [[ ${1:-} != --latest ]] || exit 1
     echo 'PROOF_STATUS=lookup-error' >> "$GITHUB_ENV"
     exit 0
 fi
 if [[ $run == none ]]; then
-    if [[ ${1:-} == --latest ]]; then
-        echo none
-    else
-        echo 'PROOF_STATUS=none' >> "$GITHUB_ENV"
-    fi
+    echo 'PROOF_STATUS=none' >> "$GITHUB_ENV"
     exit 0
 fi
 read -r id attempt sha <<< "$run"
-if [[ ${1:-} == --latest ]]; then
-    echo "$id:$attempt"
-    exit 0
-fi
 printf 'PROOF_SHA=%s\nPROOF_RUN=%s\nPROOF_ATTEMPT=%s\n' "$sha" "$id" "$attempt" >> "$GITHUB_ENV"
 if ! git merge-base --is-ancestor "$sha" HEAD; then
     echo 'PROOF_STATUS=untrusted' >> "$GITHUB_ENV"
