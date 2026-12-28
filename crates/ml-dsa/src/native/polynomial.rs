@@ -357,3 +357,95 @@ fn seeded_xof(seed: &[u8; 64], nonce: u16) -> impl XofReader {
     xof.update(&nonce.to_le_bytes());
     xof.finalize_xof()
 }
+
+// Test-only candidate. Keep the production sampler and its cleanup contract unchanged.
+#[cfg(test)]
+mod mask_costs {
+    use super::*;
+
+    fn grouped(seed: &[u8; 64], nonce: u16, gamma1: i32) -> Poly {
+        let mut packed = Zeroizing::new([0; 640]);
+        let bytes = &mut packed[..32 * (gamma1.ilog2() as usize + 1)];
+        seeded_xof(seed, nonce).read(bytes);
+        let mut poly = Poly::ZERO;
+        if gamma1 == 1 << 17 {
+            for (src, dst) in bytes
+                .as_chunks::<9>()
+                .0
+                .iter()
+                .zip(poly.0.chunks_exact_mut(4))
+            {
+                for (i, value) in dst.iter_mut().enumerate() {
+                    let p = 2 * i;
+                    let word = i32::from_le_bytes([src[p], src[p + 1], src[p + 2], 0]);
+                    *value = canonical(gamma1 - ((word >> (2 * i)) & 0x3ffff));
+                }
+            }
+        } else {
+            assert_eq!(gamma1, 1 << 19);
+            for (&[a, b, c, d, e], dst) in bytes
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .zip(poly.0.chunks_exact_mut(2))
+            {
+                dst[0] = canonical(gamma1 - (i32::from_le_bytes([a, b, c, 0]) & 0xfffff));
+                dst[1] = canonical(gamma1 - (i32::from_le_bytes([c, d, e, 0]) >> 4));
+            }
+        }
+        poly
+    }
+
+    #[test]
+    fn grouped_matches_signing_sampler() {
+        for gamma in [1 << 17, 1 << 19] {
+            for nonce in [0, 1, 4, 255, 256, 1023, u16::MAX] {
+                let seed = core::array::from_fn(|i| (nonce as u8).wrapping_add(i as u8));
+                assert_eq!(
+                    grouped(&seed, nonce, gamma).0,
+                    Poly::sample_mask(&seed, nonce, gamma).0
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release benchmark"]
+    fn mask_and_transform() {
+        extern crate std;
+        use core::hint::black_box;
+        use std::time::Instant;
+
+        // Each sample covers 256 attempts' worth of masks, with and without the forward NTT.
+        for (gamma, width) in [(1 << 17, 4u16), (1 << 19, 5)] {
+            for transform in [false, true] {
+                let mut times = [[0; 2]; 9];
+                for (round, pair) in times.iter_mut().enumerate() {
+                    for i in [round % 2, 1 - round % 2] {
+                        let sample = [Poly::sample_mask, grouped][i];
+                        let seed = black_box([round as u8; 64]);
+                        let start = Instant::now();
+                        for nonce in 0..256 * width {
+                            let mut poly = Zeroizing::new(sample(&seed, nonce, gamma));
+                            if transform {
+                                poly.ntt();
+                            }
+                            black_box(&*poly);
+                        }
+                        pair[i] = start.elapsed().as_nanos() / 256;
+                    }
+                }
+                for (i, name) in ["current", "grouped"].into_iter().enumerate() {
+                    let mut values = times.map(|pair| pair[i]);
+                    values.sort_unstable();
+                    std::println!(
+                        "{width} masks {name} ntt={transform} median {} ns [{}..{}]",
+                        values[4],
+                        values[0],
+                        values[8]
+                    );
+                }
+            }
+        }
+    }
+}
