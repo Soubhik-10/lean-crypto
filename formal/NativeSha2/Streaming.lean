@@ -8,6 +8,8 @@ public import NativeSha2.Compression
 namespace NativeSha2
 open LeanCrypto Adapters.Sha2
 
+theorem block_size : Source.blockBytes = 128 := by decide
+
 def start (v : Variant) : Stream :=
   ⟨match v with | .sha384 => Source.p384IV | .sha512 => Source.p521IV, [], 0⟩
 
