@@ -114,5 +114,5 @@ run_cmd do
     let file : System.FilePath := ⟨path⟩
     unless file.isAbsolute do throwError "expected an absolute audit output path"
     IO.FS.withFile file .append fun stream => do
-      for name in required do stream.putStrLn (toString name)
+      for declName in required do stream.putStrLn (toString declName)
   logInfo m!"audited {count} declarations for 160-v1"
