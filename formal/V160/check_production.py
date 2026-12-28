@@ -147,6 +147,14 @@ def recognize(src):
             tree_index += WIDTH;
         }
     """)
+    require("fors.rs", """
+        let opening =
+            &mut output[tree_index * FORS_OPENING_BYTES..(tree_index + 1) * FORS_OPENING_BYTES];
+        opening[..NODE_BYTES].copy_from_slice(secret.as_slice());
+        super::signature::write_nodes(&mut opening[NODE_BYTES..], &path);
+        roots.update(root);
+        tree_index += 1;
+    """)
     require("fors.rs", "const FORS_TREE: u32 = 3;")
     require("fors.rs", """
         let bases = core::array::from_fn(|lane| ((first + lane) as u32) << FORS_HEIGHT);
@@ -207,6 +215,7 @@ def controls(src):
         ("reader feature", "hash.rs", '#[cfg(feature = "shared-shake")]',
          '#[cfg(not(feature = "shared-shake"))]'),
         ("reader reset", "fors.rs", "readers[lane].take()", "address.secrets(seed).take()"),
+        ("misplaced scalar path", "fors.rs", "&mut opening[NODE_BYTES..]", "&mut opening[..]"),
         ("wrong sibling", "fors.rs", "if target & 1 == 0", "if target & 1 != 0"),
         ("wrong stack slot", "fors.rs", "stack[height as usize] = nodes;",
          "stack[height as usize + 1] = nodes;"),
@@ -327,6 +336,7 @@ def main(path):
         "Dsa/Native/SlhTree": (HERE.parent / "Dsa/Native/SlhTree.lean").read_bytes(),
         "V160/ProductionFors": (HERE / "ProductionFors.lean").read_bytes(),
         "V160/Production": (HERE / "Production.lean").read_bytes(),
+        "V160/ForsEncoding": (HERE / "ForsEncoding.lean").read_bytes(),
         "ProductionAudit": (HERE / "ProductionAudit.lean").read_bytes(),
     }
     env = os.environ | {"LEAN_PATH": str(run) + os.pathsep + os.environ["LEAN_PATH"]}
@@ -344,7 +354,7 @@ def main(path):
     if reader_sources != shake.snapshot(dsa=False):
         raise RuntimeError("SHAKE inputs changed during proof run")
     evidence = {
-        "scope": "Production lane projections, shared SHAKE256 reader and pool model. External sha3 and scheduler contracts.",
+        "scope": "Production lane projections, shared SHAKE256 reader, ordered FORS openings and pool model. External sha3 and scheduler contracts.",
         "scalar": sha(path.read_bytes()), "search": sha((run / "X86Search.json").read_bytes()),
         "rust": base["pins"]["rust"], "fast_keccak": fast.PINS,
         "shared_shake": {"sources": reader_sources, "compiler": compiler, "mir": shake.digest(source),

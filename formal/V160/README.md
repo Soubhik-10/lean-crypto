@@ -202,6 +202,18 @@ dispatch contracts and the first lane's merge condition. It takes the
 29-byte base, key index and selected leaves as inputs. The final scalar
 opening is outside the batched loop.
 
+[ForsEncoding](ForsEncoding.lean) derives the 29-byte address prefix from
+the public seed and tree, and all 17 choices from the selected digest.
+It relates global stack positions to local Merkle rows, including the
+sibling at each height. Complete groups use the selected node width. A
+single-lane traversal represents the serial remainder. Concatenating the
+openings in tree order gives 3,740 bytes and the roots reproduce the FORS
+public key. `grouped_eq` substitutes these values into the three layer
+searches. `shared_entries` applies the result to one-shot, cached and pool
+signing, including randomizer exhaustion and layer-specific counter errors.
+`verifier` covers arbitrary signature slices and `success` checks acceptance
+of successful signatures.
+
 The [production audit](ProductionAudit.lean) regenerates the shared stream
 and 160-v1 reader bindings directly from two release MIR invocations for
 `lean-shake` and `lean-sphincs`. The library job additionally generates
@@ -211,9 +223,9 @@ Controls change the reader selection, reset a
 lane, alter a sibling or stack slot, swap lanes and change dispatch. The
 Rust recognizers, mapping from slices to slots, SIMD and scheduler contracts,
 [dispatch assumptions](../FastKeccak/README.md), external `sha3` and Alloy
-hashes (including assembly) remain trusted. The stack proof does not yet
-replace the specification's FORS call inside `Production.sign`. Whole-crate
-x86 translation remains separate.
+hashes (including assembly) remain trusted. The ordered openings are a
+projection of the source under those contracts. Whole-crate x86 translation
+remains separate.
 
 ## Reuse and trust
 
