@@ -1,212 +1,224 @@
 # Signature and hash benchmarks
 
-Measured on 28 December 2026 at `fec4d8a` on an AMD Ryzen 9 8940HX.
-The [default report](data/signatures-default-2026-12-28.json.gz) and
-[in-house hash build](data/signatures-shared-fast-2026-12-28.json.gz) contain the
-raw samples, binary hashes and unrounded summaries.
+Measured 28 December 2026 on an AMD Ryzen 9 8940HX at `3763732`.
+[CSV with all 240 comparisons](data/signatures-matrix-2026-12-28.csv) ·
+[16 raw JSON reports](data/signatures-matrix-2026-12-28.tar.gz) ·
+[Initial three-fixture run](archive/SIGNATURES-INITIAL.md)
 
-## Native results by hash configuration
+## Which hash feature helped?
 
-Each pair of rows shows the two builds of the same scheme. The second
-build enabled `fast-keccak` and `shared-shake` together. The ML-DSA and
-SLH-DSA rows use deterministic signing. P-384 and P-521 used the same
-SHA-2 implementation in both builds.
+**Fast Keccak improved all three leanSPHINCS operations in every pass.**
+With fast Keccak alone, signing took 41.20 ms versus 119.33 ms by default.
+Enabling shared SHAKE as well gave 41.21 ms. Shared SHAKE alone had mixed
+effects across the signature profiles. RustCrypto took less time in 177 of
+192 standalone SHAKE comparisons across lengths, builds and passes.
+
+The table divides the default time by the feature build time within each
+pass, then takes the median of the four ratios. Above 1× favors the feature
+build. Parentheses give the number of passes in which it was faster.
+
+| leanSPHINCS 160-v1 | Fast Keccak only | Shared SHAKE only | Both |
+| --- | ---: | ---: | ---: |
+| keygen | 3.09× (4/4) | 1.01× (2/4) | 3.11× (4/4) |
+| sign | 2.92× (4/4) | 1.00× (2/4) | 2.92× (4/4) |
+| verify | 2.24× (4/4) | 0.99× (1/4) | 2.24× (4/4) |
+
+## Native times
+
+Each time is the median of four pass medians. Lower is faster. The
+leanSPHINCS signer starts from a seed. ML-DSA and SLH-DSA sign deterministically
+with prepared keys. ECDSA signing uses randomized nonces. Verification
+includes parsing public keys and signatures.
+
+### Default and both features
+
+The second row of each pair enables `fast-keccak` and `shared-shake`.
+The first feature changes leanSPHINCS batch hashing. The second selects
+in-house scalar SHAKE for the post-quantum schemes. The P-curves use the
+same SHA-2 paths in every build and serve as controls.
 
 | Scheme | Hash configuration | Keygen | Sign | Verify |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS-160-v1 | default | 98.58 ms | 111.94 ms | 154.56 µs |
-| leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 31.18 ms | 36.91 ms | 65.78 µs |
-| ML-DSA-44 | default | 49.41 µs | 129.34 µs | 40.85 µs |
-| ML-DSA-44 | in-house SHAKE | 47.88 µs | 126.51 µs | 40.35 µs |
-| ML-DSA-65 | default | 84.11 µs | 113.57 µs | 66.66 µs |
-| ML-DSA-65 | in-house SHAKE | 80.48 µs | 110.26 µs | 64.85 µs |
-| SLH-DSA-SHAKE-128s | default | 45.88 ms | 363.03 ms | 382.91 µs |
-| SLH-DSA-SHAKE-128s | in-house SHAKE | 44.38 ms | 354.06 ms | 367.19 µs |
-| SLH-DSA-SHAKE-256s | default | 45.16 ms | 587.56 ms | 824.28 µs |
-| SLH-DSA-SHAKE-256s | in-house SHAKE | 42.56 ms | 562.56 ms | 796.05 µs |
-| SLH-DSA-SHAKE-256f | default | 2.79 ms | 58.28 ms | 1.63 ms |
-| SLH-DSA-SHAKE-256f | in-house SHAKE | 2.66 ms | 56.11 ms | 1.58 ms |
-| P-384 | SHA-384, default build | 286.05 µs | 313.63 µs | 392.5 µs |
-| P-384 | SHA-384, second build | 273.03 µs | 302.25 µs | 376.9 µs |
-| P-521 | SHA-512, default build | 426.25 µs | 509.16 µs | 612.45 µs |
-| P-521 | SHA-512, second build | 411.76 µs | 490.29 µs | 596.71 µs |
+| leanSPHINCS-160-v1 | default | 108.24 ms | 119.33 ms | 160.57 µs |
+| leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 34.76 ms | 41.21 ms | 72.4 µs |
+| ML-DSA-44 | default | 55.28 µs | 219.47 µs | 44.76 µs |
+| ML-DSA-44 | in-house SHAKE | 55.85 µs | 215.72 µs | 46.21 µs |
+| ML-DSA-65 | default | 92.81 µs | 283.24 µs | 73.45 µs |
+| ML-DSA-65 | in-house SHAKE | 96.07 µs | 272.89 µs | 71.7 µs |
+| SLH-DSA-SHAKE-128s | default | 49.68 ms | 393.62 ms | 420.11 µs |
+| SLH-DSA-SHAKE-128s | in-house SHAKE | 48.7 ms | 401.86 ms | 426.55 µs |
+| SLH-DSA-SHAKE-256s | default | 47.84 ms | 678.04 ms | 866.89 µs |
+| SLH-DSA-SHAKE-256s | in-house SHAKE | 48 ms | 642.14 ms | 874.67 µs |
+| SLH-DSA-SHAKE-256f | default | 3.02 ms | 64.06 ms | 1.75 ms |
+| SLH-DSA-SHAKE-256f | in-house SHAKE | 2.93 ms | 69.06 ms | 1.81 ms |
+| P-384 | SHA-384, default build | 303.72 µs | 334 µs | 420.34 µs |
+| P-384 | SHA-384, second build | 299.99 µs | 333.07 µs | 419.69 µs |
+| P-521 | SHA-512, default build | 450.67 µs | 541.42 µs | 656 µs |
+| P-521 | SHA-512, second build | 452.21 µs | 553.56 µs | 664.72 µs |
 
-This initial run used three fixtures per build with two distinct seeds and
-two distinct messages. Treat small differences as inconclusive. The
-[expanded matrix](SUITE.md#signature-benchmark-matrix) uses new inputs and
-fresh processes to measure both single-feature builds separately.
+### Fast Keccak only and shared SHAKE only
 
-The largest change between builds was leanSPHINCS. Its signing median fell
-from 111.94 ms to 36.91 ms. Against RustCrypto, native took less time for
-all three operations on P-384, ML-DSA and SLH-DSA. RustCrypto led on P-521
-signing and verification. AWS-LC had the lowest ML-DSA key generation,
-randomized signing and verification times.
+Each pair shows the Keccak-only build first. ML-DSA and SLH-DSA retain
+their existing SIMD Keccak lanes in all four builds.
+
+| Scheme | Hash configuration | Keygen | Sign | Verify |
+| --- | --- | ---: | ---: | ---: |
+| leanSPHINCS-160-v1 | in-house fast Keccak | 35.78 ms | 41.2 ms | 71.91 µs |
+| leanSPHINCS-160-v1 | in-house SHAKE | 105.87 ms | 121.21 ms | 164.47 µs |
+| ML-DSA-44 | default hashes, Keccak build | 54.25 µs | 216.33 µs | 46.05 µs |
+| ML-DSA-44 | in-house SHAKE | 56.66 µs | 215.07 µs | 59.41 µs |
+| ML-DSA-65 | default hashes, Keccak build | 92.81 µs | 280.55 µs | 73.24 µs |
+| ML-DSA-65 | in-house SHAKE | 98.29 µs | 276.56 µs | 71.67 µs |
+| SLH-DSA-SHAKE-128s | default hashes, Keccak build | 49.53 ms | 414.55 ms | 415.32 µs |
+| SLH-DSA-SHAKE-128s | in-house SHAKE | 50.47 ms | 393.01 ms | 422.23 µs |
+| SLH-DSA-SHAKE-256s | default hashes, Keccak build | 47.48 ms | 635.8 ms | 874.16 µs |
+| SLH-DSA-SHAKE-256s | in-house SHAKE | 47.36 ms | 647.93 ms | 864.43 µs |
+| SLH-DSA-SHAKE-256f | default hashes, Keccak build | 2.93 ms | 64.72 ms | 1.78 ms |
+| SLH-DSA-SHAKE-256f | in-house SHAKE | 3.01 ms | 64.58 ms | 1.79 ms |
+| P-384 | SHA-384, Keccak build | 301.5 µs | 332.51 µs | 418.91 µs |
+| P-384 | SHA-384, SHAKE build | 301.74 µs | 342.94 µs | 417.35 µs |
+| P-521 | SHA-512, Keccak build | 461.47 µs | 542.6 µs | 664.86 µs |
+| P-521 | SHA-512, SHAKE build | 452.66 µs | 550.22 µs | 661.01 µs |
+
+### ML-DSA randomized signing and 32-byte verification
+
+Each cell shows **native / reference**. Randomized signing uses caller-owned
+buffers with ChaCha20 on the native side and the AWS-LC internal RNG on the
+reference side. The Tempo-style verification case uses the same precomputed
+32-byte digest with an empty context. AWS-LC includes the length checks and
+SPKI wrapping. It led on this verification case in all 112 measured rounds.
+
+| Operation | Reference | Default | Fast Keccak | Shared SHAKE | Both |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ML-DSA-44 randomized sign | AWS-LC | 176.77 µs / 67.92 µs | 191.68 µs / 71.26 µs | 183.07 µs / 70.64 µs | 173.43 µs / 69.46 µs |
+| ML-DSA-65 randomized sign | AWS-LC | 297.10 µs / 101.16 µs | 302.88 µs / 100.71 µs | 293.03 µs / 101.38 µs | 295.89 µs / 98.42 µs |
+| ML-DSA-65 verify 32 B | RustCrypto | 74.50 µs / 131.44 µs | 77.59 µs / 131.51 µs | 74.76 µs / 131.94 µs | 73.66 µs / 130.86 µs |
+| ML-DSA-65 verify 32 B | AWS-LC | 74.50 µs / 28.75 µs | 77.59 µs / 28.63 µs | 74.76 µs / 29.42 µs | 73.66 µs / 28.85 µs |
 
 ## Reference comparisons
 
-Each time pair below is **native / reference**. The ratio divides the reference
-median by the native median, so **above 1× favors native**. The Rounds
-columns count how often native took less time in the same round, out of 21.
-Each build uses its own reference measurements. Opt-in means the second
-build in the table above.
+Ratios are **reference time / native time** within the same pass and build.
+Each column gives the median of four ratios. Above 1× favors native.
+The last column counts lower native medians across four builds × four
+passes. It uses unrounded timings. A median of ratios can differ from
+the ratio of the medians above.
 
-Key generation and signing use milliseconds for leanSPHINCS and SLH-DSA.
-All other signature times, including every verification, use microseconds.
-Verification includes parsing the encoded key and signature. The reference
-is leanVM bindings v0.26.0 for leanSPHINCS 160-v1 and RustCrypto for the
-other profiles in this table. All SLH-DSA profiles use SHAKE. The ML-DSA
-and SLH-DSA signing rows use deterministic signatures with prepared keys.
-leanSPHINCS signs from the seed. ECDSA signing uses randomized nonces.
+For P-384, native led on all three operations in all 16 comparisons per
+operation. For P-521, native led on key generation while RustCrypto led
+on signing and verification in every pass. For ML-DSA, native led against
+RustCrypto and AWS-LC led against native.
 
-| Operation | Default | Ratio | Rounds | Opt-in | Ratio | Rounds |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| leanSPHINCS keygen (ms) | 98.58 / 151.72 | 1.54× | 15 | 31.18 / 145.36 | 4.66× | 21 |
-| leanSPHINCS sign (ms) | 111.94 / 175.12 | 1.56× | 15 | 36.91 / 164.69 | 4.46× | 21 |
-| leanSPHINCS verify | 154.56 / 246.26 | 1.59× | 15 | 65.78 / 236.91 | 3.60× | 21 |
-| ML-DSA-44 keygen | 49.41 / 73.86 | 1.49× | 18 | 47.88 / 70.48 | 1.47× | 17 |
-| ML-DSA-44 sign | 129.34 / 231.91 | 1.79× | 21 | 126.51 / 225.75 | 1.78× | 21 |
-| ML-DSA-44 verify | 40.85 / 75.49 | 1.85× | 21 | 40.35 / 73.94 | 1.83× | 21 |
-| ML-DSA-65 keygen | 84.11 / 119.39 | 1.42× | 16 | 80.48 / 115.49 | 1.43× | 16 |
-| ML-DSA-65 sign | 113.57 / 212.90 | 1.87× | 21 | 110.26 / 209.17 | 1.90× | 21 |
-| ML-DSA-65 verify | 66.66 / 118.49 | 1.78× | 21 | 64.85 / 114.81 | 1.77× | 21 |
-| SLH-DSA 128s keygen (ms) | 45.88 / 87.80 | 1.91× | 21 | 44.38 / 80.58 | 1.82× | 21 |
-| SLH-DSA 128s sign (ms) | 363.03 / 647.14 | 1.78× | 20 | 354.06 / 611.17 | 1.73× | 15 |
-| SLH-DSA 128s verify | 382.91 / 623.36 | 1.63× | 21 | 367.19 / 599.93 | 1.63× | 21 |
-| SLH-DSA 256s keygen (ms) | 45.16 / 81.52 | 1.81× | 21 | 42.56 / 77.47 | 1.82× | 21 |
-| SLH-DSA 256s sign (ms) | 587.56 / 993.12 | 1.69× | 21 | 562.56 / 935.19 | 1.66× | 18 |
-| SLH-DSA 256s verify | 824.28 / 1396.8 | 1.69× | 20 | 796.05 / 1320.3 | 1.66× | 18 |
-| SLH-DSA 256f keygen (ms) | 2.79 / 5.11 | 1.83× | 21 | 2.66 / 4.85 | 1.82× | 21 |
-| SLH-DSA 256f sign (ms) | 58.28 / 103.28 | 1.77× | 21 | 56.11 / 97.75 | 1.74× | 19 |
-| SLH-DSA 256f verify | 1631.9 / 2748.1 | 1.68× | 20 | 1580.4 / 2615.8 | 1.66× | 18 |
-| P-384 keygen | 286.05 / 558.71 | 1.95× | 21 | 273.03 / 548.55 | 2.01× | 21 |
-| P-384 sign | 313.63 / 573.59 | 1.83× | 21 | 302.25 / 562.28 | 1.86× | 21 |
-| P-384 verify | 392.50 / 619.43 | 1.58× | 21 | 376.90 / 605.68 | 1.61× | 21 |
-| P-521 keygen | 426.25 / 458.91 | 1.08× | 18 | 411.76 / 451.35 | 1.10× | 21 |
-| P-521 sign | 509.16 / 469.61 | 0.92× | 1 | 490.29 / 448.44 | 0.91× | 0 |
-| P-521 verify | 612.45 / 481.32 | 0.79× | 1 | 596.71 / 470.51 | 0.79× | 0 |
+| Operation | Reference | Default | Fast Keccak | Shared SHAKE | Both | Native faster |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| leanSPHINCS keygen | leanVM | 1.49× | 4.52× | 1.50× | 4.68× | 16 / 16 |
+| leanSPHINCS sign | leanVM | 1.51× | 4.47× | 1.50× | 4.40× | 16 / 16 |
+| leanSPHINCS verify | leanVM | 1.62× | 3.72× | 1.66× | 3.62× | 16 / 16 |
+| ML-DSA-44 keygen | RustCrypto | 1.45× | 1.51× | 1.43× | 1.41× | 16 / 16 |
+| ML-DSA-44 sign | RustCrypto | 1.84× | 1.74× | 1.79× | 1.79× | 16 / 16 |
+| ML-DSA-44 verify | RustCrypto | 1.84× | 1.81× | 1.48× | 1.81× | 16 / 16 |
+| ML-DSA-65 keygen | RustCrypto | 1.41× | 1.42× | 1.32× | 1.35× | 16 / 16 |
+| ML-DSA-65 sign | RustCrypto | 1.72× | 1.74× | 1.78× | 1.81× | 16 / 16 |
+| ML-DSA-65 verify | RustCrypto | 1.77× | 1.76× | 1.81× | 1.83× | 16 / 16 |
+| SLH-DSA 128s keygen | RustCrypto | 1.83× | 1.82× | 1.74× | 1.80× | 16 / 16 |
+| SLH-DSA 128s sign | RustCrypto | 1.80× | 1.69× | 1.78× | 1.76× | 16 / 16 |
+| SLH-DSA 128s verify | RustCrypto | 1.65× | 1.62× | 1.58× | 1.59× | 16 / 16 |
+| SLH-DSA 256s keygen | RustCrypto | 1.81× | 1.84× | 1.81× | 1.78× | 16 / 16 |
+| SLH-DSA 256s sign | RustCrypto | 1.59× | 1.68× | 1.67× | 1.67× | 16 / 16 |
+| SLH-DSA 256s verify | RustCrypto | 1.66× | 1.67× | 1.66× | 1.65× | 16 / 16 |
+| SLH-DSA 256f keygen | RustCrypto | 1.82× | 1.85× | 1.78× | 1.82× | 16 / 16 |
+| SLH-DSA 256f sign | RustCrypto | 1.75× | 1.71× | 1.73× | 1.58× | 16 / 16 |
+| SLH-DSA 256f verify | RustCrypto | 1.67× | 1.62× | 1.65× | 1.58× | 15 / 16 |
+| P-384 keygen | RustCrypto | 2.02× | 2.02× | 2.03× | 2.02× | 16 / 16 |
+| P-384 sign | RustCrypto | 1.86× | 1.90× | 1.81× | 1.86× | 16 / 16 |
+| P-384 verify | RustCrypto | 1.60× | 1.62× | 1.59× | 1.64× | 16 / 16 |
+| P-521 keygen | RustCrypto | 1.10× | 1.08× | 1.10× | 1.10× | 16 / 16 |
+| P-521 sign | RustCrypto | 0.92× | 0.92× | 0.92× | 0.90× | 0 / 16 |
+| P-521 verify | RustCrypto | 0.79× | 0.80× | 0.79× | 0.79× | 0 / 16 |
+| ML-DSA-44 keygen | AWS-LC | 0.34× | 0.35× | 0.33× | 0.34× | 0 / 16 |
+| ML-DSA-44 randomized sign | AWS-LC | 0.38× | 0.37× | 0.39× | 0.40× | 0 / 16 |
+| ML-DSA-44 verify | AWS-LC | 0.40× | 0.38× | 0.31× | 0.38× | 0 / 16 |
+| ML-DSA-65 keygen | AWS-LC | 0.35× | 0.35× | 0.33× | 0.34× | 0 / 16 |
+| ML-DSA-65 randomized sign | AWS-LC | 0.34× | 0.33× | 0.35× | 0.33× | 0 / 16 |
+| ML-DSA-65 verify | AWS-LC | 0.39× | 0.39× | 0.40× | 0.40× | 0 / 16 |
+| ML-DSA-65 verify 32 B | RustCrypto | 1.75× | 1.67× | 1.76× | 1.76× | 16 / 16 |
+| ML-DSA-65 verify 32 B | AWS-LC | 0.39× | 0.37× | 0.40× | 0.39× | 0 / 16 |
 
-## ML-DSA with AWS-LC
+### Standalone Keccak and SHAKE
 
-These times use microseconds. The signing rows use randomized signing into
-reused output buffers. Native uses ChaCha20 and AWS-LC uses its internal RNG.
-The RustCrypto signing rows above use deterministic signing. Key generation
-and verification reuse the same native measurements for both references.
+The same standalone implementations run in every build. Keccak ×4 compares
+one four-message batch with four separate uncached Alloy calls. Its ratio
+measures throughput per message. SHAKE sizes give input → output bytes.
+The 74 → 800 case reads 20 bytes at a time. Other cases read 113 bytes at a time.
 
-| Operation (µs) | Default | Ratio | Rounds | Opt-in | Ratio | Rounds |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ML-DSA-44 keygen | 49.41 / 16.70 | 0.34× | 0 | 47.88 / 16.13 | 0.34× | 0 |
-| ML-DSA-44 sign | 166.76 / 64.67 | 0.39× | 0 | 167.98 / 62.40 | 0.37× | 0 |
-| ML-DSA-44 verify | 40.85 / 16.51 | 0.40× | 0 | 40.35 / 16.07 | 0.40× | 0 |
-| ML-DSA-65 keygen | 84.11 / 30.06 | 0.36× | 0 | 80.48 / 29.39 | 0.37× | 0 |
-| ML-DSA-65 sign | 283.01 / 90.94 | 0.32× | 0 | 266.82 / 90.52 | 0.34× | 0 |
-| ML-DSA-65 verify | 66.66 / 26.35 | 0.40× | 0 | 64.85 / 25.81 | 0.40× | 0 |
+| Workload | Reference | Default | Fast Keccak | Shared SHAKE | Both | Native faster |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Keccak-256 0 B | Alloy | 1.11× | 1.10× | 1.10× | 1.10× | 16 / 16 |
+| Keccak-256 32 B | Alloy | 1.12× | 1.10× | 1.14× | 1.10× | 16 / 16 |
+| Keccak-256 62 B | Alloy | 1.11× | 1.11× | 1.11× | 1.11× | 16 / 16 |
+| Keccak-256 66 B | Alloy | 1.12× | 1.11× | 1.15× | 1.12× | 16 / 16 |
+| Keccak-256 82 B | Alloy | 1.12× | 1.10× | 1.12× | 1.13× | 16 / 16 |
+| Keccak-256 112 B | Alloy | 1.10× | 1.11× | 1.09× | 1.09× | 16 / 16 |
+| Keccak-256 120 B | Alloy | 1.12× | 1.10× | 1.07× | 1.11× | 16 / 16 |
+| Keccak-256 135 B | Alloy | 1.09× | 1.09× | 1.11× | 1.10× | 16 / 16 |
+| Keccak-256 136 B | Alloy | 1.07× | 1.03× | 1.04× | 1.06× | 16 / 16 |
+| Keccak-256 137 B | Alloy | 1.05× | 1.04× | 1.04× | 1.02× | 16 / 16 |
+| Keccak-256 4096 B | Alloy | 1.04× | 1.05× | 1.05× | 1.05× | 16 / 16 |
+| Keccak-256 ×4 62 B | Alloy | 7.26× | 7.64× | 7.40× | 7.27× | 16 / 16 |
+| Keccak-256 ×4 66 B | Alloy | 7.36× | 7.40× | 7.41× | 7.55× | 16 / 16 |
+| Keccak-256 ×4 82 B | Alloy | 7.39× | 7.30× | 7.34× | 7.32× | 16 / 16 |
+| Keccak-256 ×4 112 B | Alloy | 7.35× | 7.23× | 7.41× | 7.58× | 16 / 16 |
+| Keccak-256 ×4 120 B | Alloy | 7.21× | 7.29× | 7.45× | 7.38× | 16 / 16 |
+| SHAKE128 32 → 64 | RustCrypto | 0.99× | 0.98× | 0.97× | 0.99× | 3 / 16 |
+| SHAKE128 74 → 800 | RustCrypto | 0.92× | 0.92× | 0.91× | 0.91× | 0 / 16 |
+| SHAKE128 167 → 169 | RustCrypto | 0.94× | 0.93× | 0.94× | 0.94× | 0 / 16 |
+| SHAKE128 168 → 336 | RustCrypto | 0.98× | 0.94× | 0.95× | 0.94× | 1 / 16 |
+| SHAKE128 169 → 167 | RustCrypto | 0.97× | 0.95× | 0.96× | 0.95× | 1 / 16 |
+| SHAKE128 4096 → 4096 | RustCrypto | 0.97× | 0.95× | 0.94× | 0.94× | 0 / 16 |
+| SHAKE256 32 → 64 | RustCrypto | 1.00× | 1.02× | 0.97× | 1.01× | 10 / 16 |
+| SHAKE256 74 → 800 | RustCrypto | 0.92× | 0.89× | 0.92× | 0.90× | 0 / 16 |
+| SHAKE256 135 → 137 | RustCrypto | 0.95× | 0.94× | 0.96× | 0.95× | 0 / 16 |
+| SHAKE256 136 → 272 | RustCrypto | 0.96× | 0.94× | 0.95× | 0.97× | 0 / 16 |
+| SHAKE256 137 → 135 | RustCrypto | 0.95× | 0.93× | 0.94× | 0.96× | 0 / 16 |
+| SHAKE256 4096 → 4096 | RustCrypto | 0.97× | 0.96× | 0.96× | 0.97× | 0 / 16 |
 
-### ML-DSA-65 verification over a 32-byte digest
+## Method and limits
 
-This case follows Tempo's empty-context verification workload. AWS-LC
-includes the length checks and SPKI wrapping. All three implementations
-receive the same precomputed digest. Transaction processing is excluded.
-
-| Reference (µs) | Default | Ratio | Rounds | Opt-in | Ratio | Rounds |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| RustCrypto | 67.02 / 118.78 | 1.77× | 21 | 64.85 / 115.03 | 1.77× | 21 |
-| AWS-LC | 67.02 / 26.71 | 0.40× | 0 | 64.85 / 26.38 | 0.41× | 0 |
-
-## Keccak-256
-
-Times are nanoseconds per message against uncached Alloy. Each ×4 case
-compares one four-message batch with four separate calls. Both builds used
-AVX-512VL for the standalone ×4 kernel. `fast-keccak` controls dispatch
-inside leanSPHINCS.
-
-| Bytes | Default | Ratio | Rounds | Opt-in | Ratio | Rounds |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | 261.59 / 286.28 | 1.09× | 19 | 251.59 / 276.92 | 1.10× | 21 |
-| 32 | 262.53 / 293.34 | 1.12× | 20 | 252.40 / 279.89 | 1.11× | 21 |
-| 62 | 263.44 / 290.13 | 1.10× | 21 | 253.96 / 279.81 | 1.10× | 21 |
-| 66 | 260.93 / 292.60 | 1.12× | 21 | 252.97 / 282.11 | 1.12× | 21 |
-| 82 | 265.10 / 294.05 | 1.11× | 21 | 255.05 / 280.13 | 1.10× | 21 |
-| 112 | 264.43 / 293.28 | 1.11× | 21 | 256.06 / 280.87 | 1.10× | 21 |
-| 120 | 266.57 / 292.91 | 1.10× | 19 | 255.37 / 280.80 | 1.10× | 21 |
-| 135 | 263.47 / 286.95 | 1.09× | 20 | 255.50 / 275.15 | 1.08× | 21 |
-| 136 | 514.06 / 544.01 | 1.06× | 18 | 494.81 / 518.34 | 1.05× | 21 |
-| 137 | 508.54 / 538.15 | 1.06× | 20 | 495.10 / 509.16 | 1.03× | 21 |
-| 4096 | 7891.7 / 8327.5 | 1.06× | 20 | 7607.0 / 7969.7 | 1.05× | 21 |
-| 62 ×4 | 38.76 / 292.15 | 7.54× | 21 | 38.16 / 284.94 | 7.47× | 21 |
-| 66 ×4 | 38.82 / 298.47 | 7.69× | 21 | 38.65 / 287.71 | 7.44× | 21 |
-| 82 ×4 | 39.31 / 302.42 | 7.69× | 21 | 38.86 / 287.18 | 7.39× | 21 |
-| 112 ×4 | 38.98 / 300.72 | 7.72× | 21 | 38.60 / 284.29 | 7.36× | 21 |
-| 120 ×4 | 39.34 / 297.35 | 7.56× | 21 | 38.80 / 286.60 | 7.39× | 21 |
-
-## SHAKE
-
-Times are nanoseconds per stream against RustCrypto. Sizes are input and
-output bytes. Updates use 97-byte chunks. Reads use 113-byte chunks except
-for 74 → 800, which uses 20-byte chunks.
-
-| Input → output | Default | Ratio | Rounds | Opt-in | Ratio | Rounds |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SHAKE128 32 → 64 | 283.52 / 284.52 | 1.00× | 12 | 273.64 / 271.04 | 0.99× | 3 |
-| SHAKE128 74 → 800 | 1507.0 / 1397.0 | 0.93× | 1 | 1440.0 / 1335.1 | 0.93× | 0 |
-| SHAKE128 167 → 169 | 576.51 / 549.07 | 0.95× | 1 | 551.09 / 521.60 | 0.95× | 0 |
-| SHAKE128 168 → 336 | 836.93 / 805.73 | 0.96× | 2 | 810.96 / 767.42 | 0.95× | 1 |
-| SHAKE128 169 → 167 | 572.07 / 550.48 | 0.96× | 2 | 551.01 / 526.29 | 0.96× | 0 |
-| SHAKE128 4096 → 4096 | 13413 / 13018 | 0.97× | 1 | 12905 / 12293 | 0.95× | 0 |
-| SHAKE256 32 → 64 | 283.74 / 285.78 | 1.01× | 12 | 272.88 / 271.41 | 0.99× | 7 |
-| SHAKE256 74 → 800 | 1755.4 / 1614.0 | 0.92× | 0 | 1698.0 / 1537.8 | 0.91× | 0 |
-| SHAKE256 135 → 137 | 569.49 / 547.18 | 0.96× | 0 | 549.90 / 519.65 | 0.94× | 0 |
-| SHAKE256 136 → 272 | 832.04 / 814.31 | 0.98× | 1 | 800.20 / 772.87 | 0.97× | 1 |
-| SHAKE256 137 → 135 | 567.42 / 548.55 | 0.97× | 1 | 547.25 / 526.27 | 0.96× | 0 |
-| SHAKE256 4096 → 4096 | 16619 / 16037 | 0.97× | 1 | 15837 / 15357 | 0.97× | 0 |
-
-## Variation across rounds
-
-The table shows the middle 50% of native batch averages for cases where
-the interquartile range exceeded half the median in either build. The
-endpoints are the sixth and sixteenth sorted observations out of 21.
-
-| Operation | Default P25–P75 | Opt-in P25–P75 |
-| --- | ---: | ---: |
-| leanSPHINCS keygen (ms) | 97.75–176.19 | 31.11–31.34 |
-| leanSPHINCS sign (ms) | 111.17–199.24 | 36.72–37.00 |
-| leanSPHINCS verify (µs) | 147.45–262.98 | 65.51–66.12 |
-| ML-DSA-44 verify (µs) | 39.93–65.58 | 39.93–40.66 |
-| ML-DSA-65 verify 32-byte digest (µs) | 65.76–108.71 | 64.49–66.09 |
-| SLH-DSA 128s sign (ms) | 353.15–613.09 | 349.88–617.79 |
-| SLH-DSA 128s verify (µs) | 372.68–598.71 | 365.95–595.31 |
-| SLH-DSA 256s sign (ms) | 582.03–936.63 | 559.11–934.89 |
-
-## Measurement conditions
-
-Both builds ran sequentially on logical CPU 6 in a virtualized Linux
-environment with Rust 1.97.1. Each process checked the fixtures, warmed up
-and calibrated each case, then randomized the order of all 115 cases in each
-round. Medians use all 21 batch averages per case. The 60 pairs share some
-native rows. See the [suite guide](SUITE.md#all-signature-profiles-and-hashes)
-for dependencies, fixture checks and operation boundaries.
-
-The host wall clock stepped backward during sampling. The runner uses
-`Instant` for elapsed time. Use round index and order for sequencing and
-`elapsed_ns / work_items` for timing. These observations come from one
-process per build on one machine. Small differences can reflect run variation.
-The two builds change both features together, so this comparison cannot
-isolate the contribution of either one.
+- Rust 1.97.1, Linux x86-64, `-Ctarget-cpu=x86-64`. The standalone ×4
+  dispatcher selected AVX-512VL. See the [suite guide](SUITE.md#all-signature-profiles-and-hashes)
+  for library versions, operation boundaries and input checks.
+- Four passes ran concurrently on logical CPUs 6, 12, 22 and 28, each on
+  a separate physical core. Within each pass, the builds ran sequentially
+  on one CPU with five matched signature fixtures. Each build occupied each
+  position once. Across passes, the signature corpus covered 20 distinct
+  seeds and messages.
+- Each process checked correctness, warmed up, calibrated and measured
+  115 cases in seven randomized rounds. All 12,880 batch averages are retained.
+  The four build configurations share some native measurements across
+  references within each process.
+- The host was virtualized. Wall-clock timestamps occasionally moved
+  backward. Durations use a monotonic clock. Reconstruct the order with
+  sample index and position, and the time per operation with
+  `elapsed_ns / work_items`.
+- CPU, inputs and concurrent load vary across passes. For example, default
+  ML-DSA-44 deterministic signing ranged from 95.92 to 302.31 µs. Interpret
+  small differences using matched passes. These are observations on one
+  machine and do not establish performance on other CPUs.
 
 ## Reproduction
 
-To display the two rows per scheme from the archived reports, run
-
-```sh
-bash benchmarks/compare.sh signatures report \
-    benchmarks/data/signatures-default-2026-12-28.json.gz \
-    benchmarks/data/signatures-shared-fast-2026-12-28.json.gz
-```
-
-The original timed runs used the harness at `fec4d8a` and logical CPU 6.
-Use that revision to reproduce the original three-fixture workload.
+From the repository root, use four available CPUs on distinct physical
+cores and a new output directory. The matrix command starts timing.
 
 ```sh
 export RUSTFLAGS=-Ctarget-cpu=x86-64
-bash benchmarks/compare.sh signatures run --cpu 6 > default.json
-bash benchmarks/compare.sh signatures run --cpu 6 --features shared-shake,fast-keccak > shared-fast.json
+bash benchmarks/compare.sh signatures matrix --cpu 6,12,22,28 --session benchmarks/results/signatures
+```
+
+To inspect the published pass medians and ranges without starting a benchmark,
+extract the archived JSON files and run the report command.
+
+```sh
+mkdir -p benchmarks/results/published-signatures
+tar -xzf benchmarks/data/signatures-matrix-2026-12-28.tar.gz -C benchmarks/results/published-signatures
+bash benchmarks/compare.sh signatures report benchmarks/results/published-signatures
 ```

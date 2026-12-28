@@ -47,7 +47,8 @@ and call [`Verifier::verify`](crates/verifier). See the
 
 The [signature and hash comparison](benchmarks/SIGNATURES.md) covers key
 generation, signing and verification for all eight profiles, plus Keccak-256,
-SHAKE128 and SHAKE256. It includes both default and opt-in hash configurations.
+SHAKE128 and SHAKE256. It measures the default build, fast Keccak alone,
+shared SHAKE alone and both features together.
 
 ## Development
 
