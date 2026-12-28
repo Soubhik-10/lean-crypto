@@ -48,6 +48,16 @@ to `ecdsa::RandomizedSigner::new(&key, &mut rng)`. Each `Signer::sign`
 call advances that RNG through the standalone signing function. The
 adapter borrows the RNG exclusively and cannot be shared across threads.
 
+Add `native-sha2` alongside `p384` or `p521` to use the in-tree SHA-384
+or SHA-512 implementation. For example, `--no-default-features --features
+p384,native-sha2` selects only P-384. The backend feature alone enables
+neither ECDSA nor a curve. The default remains `sphincs`. Cargo unifies
+features, so when recording measurements check the resolved `lean-ecdsa`
+features with `cargo tree -p lean-crypto -e normal -f '{p} {f}'` using the
+same target and flags. The presence of the `sha2` dependency alone does
+not identify the selected hash. See [matched measurements](https://github.com/Soubhik-10/lean-crypto/issues/238)
+and [HMAC and nonce composition](https://github.com/Soubhik-10/lean-crypto/issues/260).
+
 The shared traits take original messages and raw `r || s` signatures.
 `verifying_key()` returns an uncompressed SEC1 point. Both compressed and
 uncompressed `EncodedPoint` values implement `Verifier`. For exact-width
@@ -137,7 +147,8 @@ host-specific.
 
 Run `python3 scripts/check_ecdsa_facade.py` with Rust 1.97.1 and the
 repository's Lean toolchain. The [checker](../../scripts/check_ecdsa_facade.py)
-compiles the two features alone and together with defaults disabled. It
+checks backend-only selection and compiles each curve alone and both together
+with defaults disabled, with and without the native backend. It
 matches the runtime constructor, formatter and complete trait MIR blocks,
 including the RNG borrow, error path and drop. The checker extracts the
 scheme tags and SEC1 compression flag and interprets accepted call sequences
