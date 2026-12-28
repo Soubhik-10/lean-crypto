@@ -31,8 +31,15 @@ Use `signer.verifying_key()` to get the cached public key or
 its 40 encoded bytes. Both keys report `Scheme::LeanSphincs160`. The signature
 is 6,772 bytes. See [migration](../sphincs/MIGRATION.md) for archived records.
 
-Enable `asm-keccak` for assembly hashing. Disable default features to use
-`Signer`, `Verifier` and `Scheme` without any dependencies.
+Enable `fast-keccak` for runtime dispatch to four-message leanSPHINCS hashing
+on x86-64 with AVX2, AVX-512F and AVX-512VL. Other CPUs keep the fallback.
+Builds already targeting all three features use the existing four-lane code.
+The separate `asm-keccak` option enables assembly hashing. Neither option
+enables `sphincs` when default features are off.
+
+```sh
+cargo run --release -p lean-crypto --features fast-keccak --example lean_sphincs
+```
 
 ## ECDSA
 
