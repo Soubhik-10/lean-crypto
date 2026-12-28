@@ -2275,6 +2275,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-crypto-bench"
+version = "0.0.0"
+dependencies = [
+ "alloy-primitives",
+ "codspeed-divan-compat",
+ "evm2",
+ "keccak256",
+ "lean-keccak",
+ "lean-sphincs",
+ "lean_sphincs",
+ "secp256k1 0.33.1",
+ "serde",
+ "serde_json",
+ "tiny-keccak",
+]
+
+[[package]]
 name = "lean-dsa-bench"
 version = "0.0.0"
 dependencies = [
@@ -2387,23 +2404,6 @@ dependencies = [
  "sha3",
  "wide",
  "zeroize",
-]
-
-[[package]]
-name = "lean-sphincs-evm2-bench"
-version = "0.0.0"
-dependencies = [
- "alloy-primitives",
- "codspeed-divan-compat",
- "evm2",
- "keccak256",
- "lean-keccak",
- "lean-sphincs",
- "lean_sphincs",
- "secp256k1 0.33.1",
- "serde",
- "serde_json",
- "tiny-keccak",
 ]
 
 [[package]]

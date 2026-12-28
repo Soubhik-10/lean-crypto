@@ -84,7 +84,7 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo deny --locked --all-features check
-          for manifest in testing/Cargo.toml testing/public-types/Cargo.toml fuzz/Cargo.toml benchmarks/evm2/Cargo.toml; do
+          for manifest in testing/Cargo.toml testing/public-types/Cargo.toml fuzz/Cargo.toml benchmarks/crypto/Cargo.toml; do
             cargo fmt --manifest-path "$manifest" --all --check
             cargo deny --manifest-path "$manifest" --locked --all-features check advisories
           done

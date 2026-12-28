@@ -25,7 +25,7 @@ env:
 
 defaults:
   run:
-    working-directory: benchmarks/evm2
+    working-directory: benchmarks/crypto
 
 concurrency:
   group: codspeed-${{ github.workflow }}-${{ github.ref }}
@@ -61,7 +61,7 @@ jobs:
             flags: '-C target-cpu=x86-64-v3'
             avx2: '1'
     env:
-      BENCH_PACKAGE: lean-sphincs-evm2-bench
+      BENCH_PACKAGE: lean-crypto-bench
       BENCH_TARGET: codspeed
       FEATURES: ${{ matrix.features }}
       RUSTFLAGS: ${{ matrix.flags }}
@@ -91,7 +91,7 @@ jobs:
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5
         with:
           mode: simulation
-          working-directory: benchmarks/evm2
+          working-directory: benchmarks/crypto
           run: cargo codspeed run -p ${{ env.BENCH_PACKAGE }}
       - &base
         name: Check out the PR base for native comparison
@@ -106,7 +106,7 @@ jobs:
         if: github.event_name == 'pull_request' || contains(env.FEATURES, 'fast-keccak')
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            bash paired.sh ../../.benchmark-base/benchmarks/evm2 | tee -a "$GITHUB_STEP_SUMMARY"
+            bash paired.sh ../../.benchmark-base/benchmarks/crypto | tee -a "$GITHUB_STEP_SUMMARY"
           else
             BASE_FEATURES=v160,asm-keccak bash paired.sh . | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -120,7 +120,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      BENCH_PACKAGE: lean-sphincs-evm2-bench
+      BENCH_PACKAGE: lean-crypto-bench
       BENCH_TARGET: codspeed
       FEATURES: v160,asm-keccak,fast-keccak
       RUSTFLAGS: '-C target-cpu=x86-64'
@@ -165,7 +165,7 @@ jobs:
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5
         with:
           mode: simulation
-          working-directory: benchmarks/evm2
+          working-directory: benchmarks/crypto
           run: cargo codspeed run ${{ steps.build.outputs.packages }}
       - *base
       - name: Compare native timings on the same CPU
@@ -174,5 +174,5 @@ jobs:
         run: |
           for suite in $SUITES; do
             BENCH_PACKAGE="lean-$suite-bench" BENCH_TARGET="codspeed_$suite" \
-              bash paired.sh ../../.benchmark-base/benchmarks/evm2 | tee -a "$GITHUB_STEP_SUMMARY"
+              bash paired.sh ../../.benchmark-base/benchmarks/crypto | tee -a "$GITHUB_STEP_SUMMARY"
           done

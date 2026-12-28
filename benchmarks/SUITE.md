@@ -284,7 +284,7 @@ before execution. Process-global Keccak caching is rejected.
 
 ## Direct public API comparison
 
-The `direct` kernels in [matrix.rs](evm2/matrix.rs) call this library and upstream
+The `direct` kernels in [matrix.rs](crypto/matrix.rs) call this library and upstream
 leanVM without a local batching adapter:
 
 ```rust

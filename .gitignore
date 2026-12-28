@@ -1,5 +1,5 @@
 /target/
-/benchmarks/evm2/target/
+/benchmarks/crypto/target/
 
 /benchmarks/build/
 /benchmarks/results/

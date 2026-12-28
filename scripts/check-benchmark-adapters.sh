@@ -19,7 +19,7 @@ for cpu in x86-64 native; do
     bash benchmarks/suite/test_setup.sh || failed=1
     bash benchmarks/run.sh plan --targets native --hashing portable --recovery k256 --groups ecrecover > /dev/null || failed=1
     bash benchmarks/compare.sh verifier plan > /dev/null || failed=1
-    cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/evm2/Cargo.toml \
+    cargo +1.97.1 clippy --locked --profile bench --manifest-path benchmarks/crypto/Cargo.toml \
         --bench matrix --no-default-features -- -D warnings || failed=1
     cargo +1.97.1 test --locked --release -p lean-sphincs --test leanvm || failed=1
     echo "::endgroup::"

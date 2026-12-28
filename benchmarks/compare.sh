@@ -119,7 +119,7 @@ if [[ $preset == signatures ]]; then
     check_cpu "$cpu"
     toolchain=$(jq -r .toolchain "$HERE/suite/config.json")
     signature_binary() {
-        cargo "+$toolchain" build --locked --profile bench --manifest-path "$HERE/evm2/signatures/Cargo.toml" \
+        cargo "+$toolchain" build --locked --profile bench --manifest-path "$HERE/crypto/signatures/Cargo.toml" \
             "$@" --message-format=json-render-diagnostics |
             jq -ser '[.[] | select(.target.name=="signatures" and .executable!=null) | .executable] |
                 if length==1 then .[0] else error("Expected one signatures executable") end'
