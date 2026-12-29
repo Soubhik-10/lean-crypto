@@ -62,6 +62,8 @@ fn leaf_agrees<const N: usize>() {
     let batched = hashes.wots_leaf(address, 15, &sk_seed, Some((&digits, &mut batch_signature)));
     assert_eq!(batched, scalar);
     assert_eq!(batch_signature, scalar_signature);
+    hashes.wots_sign(address, 15, &sk_seed, &digits, &mut batch_signature);
+    assert_eq!(batch_signature, scalar_signature);
     assert_eq!(
         hashes.wots_recover(address, 15, &msg, &batch_signature),
         scalar

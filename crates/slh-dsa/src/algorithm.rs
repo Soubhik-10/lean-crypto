@@ -218,7 +218,7 @@ impl<const N: usize> Params<N> {
             let addr = Address::new(layer, path.tree);
             let digits = wots::digits(&node);
             if let Some(mut nodes) = top_nodes.filter(|_| layer == self.layers - 1) {
-                hashes.wots_leaf(addr, path.leaf, sk_seed, Some((digits.as_slice(), sig)));
+                hashes.wots_sign(addr, path.leaf, sk_seed, digits.as_slice(), sig);
                 // The index comes from H_msg over the public R, public key and message.
                 let mut index = path.leaf;
                 let mut count = 1 << self.xmss_height;

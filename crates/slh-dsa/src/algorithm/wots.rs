@@ -118,6 +118,57 @@ impl<const N: usize> Hashes<N> {
         }
     }
 
+    /// The cached top tree supplies its leaf root. Only produce the requested
+    /// chain intermediates, stopping each SIMD batch at its largest public digit.
+    pub(super) fn wots_sign(
+        &self,
+        addr: Address,
+        key: usize,
+        sk_seed: &[u8],
+        lengths: &[u8],
+        signature: &mut [u8],
+    ) {
+        let prf = addr.domain(WOTS_PRF, key);
+        let hash = addr.domain(WOTS_HASH, key);
+        let chains = 2 * N + 3;
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+        let tail = 0;
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        let tail = {
+            use core::array;
+            use lean_keccak_lanes::WIDTH;
+            use zeroize::Zeroizing;
+            let tail = chains / WIDTH * WIDTH;
+            for start in (0..tail).step_by(WIDTH) {
+                let mut values = Zeroizing::new([[0; N]; WIDTH]);
+                for value in values.iter_mut() {
+                    value.copy_from_slice(sk_seed);
+                }
+                self.short_nodes(array::from_fn(|i| prf.position(start + i, 0)), &mut values);
+                let last = *lengths[start..start + WIDTH].iter().max().unwrap();
+                for step in 0..=last {
+                    for (i, value) in values.iter().enumerate() {
+                        if lengths[start + i] == step {
+                            signature[(start + i) * N..][..N].copy_from_slice(value);
+                        }
+                    }
+                    if step < last {
+                        self.short_nodes(
+                            array::from_fn(|i| hash.position(start + i, step.into())),
+                            &mut values,
+                        );
+                    }
+                }
+            }
+            tail
+        };
+        for i in tail..chains {
+            let mut value = zeroize::Zeroizing::new(self.node(prf.position(i, 0), sk_seed));
+            self.walk(hash, i, 0..lengths[i], &mut value);
+            signature[i * N..][..N].copy_from_slice(&*value);
+        }
+    }
+
     pub(super) fn wots_recover(
         &self,
         addr: Address,
