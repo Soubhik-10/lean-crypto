@@ -29,3 +29,11 @@ The primitive benchmark compares short and streaming inputs with the existing
 signature benchmark checks fixed-entropy agreement before timing key generation,
 signing and verification. Run default and `shared-shake` builds with identical
 compiler and target settings on an idle host.
+
+For each rate, compare the 74-byte input and 800-byte output rows. They
+squeeze the same stream with different read sizes. The 16- and 24-byte rows
+keep cursors word-aligned. A 20-byte read alternates alignment, while 40 bytes
+covers two nodes in one call. The rate-sized and single-read rows give controls
+for crossing a block boundary and for call overhead. The 4,096-byte rows
+check whether a difference persists on longer streams. Timings include
+absorption and finalization.

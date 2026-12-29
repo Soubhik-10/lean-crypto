@@ -2227,6 +2227,8 @@ dependencies = [
  "chacha20",
  "codspeed-divan-compat",
  "lean-crypto",
+ "lean-shake",
+ "shake",
 ]
 
 [[package]]
@@ -2276,6 +2278,14 @@ dependencies = [
  "lean-keccak-lanes",
  "shake",
  "signature 3.0.0",
+ "zeroize",
+]
+
+[[package]]
+name = "lean-shake"
+version = "0.1.0"
+dependencies = [
+ "digest 0.11.3",
  "zeroize",
 ]
 
