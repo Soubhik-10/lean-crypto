@@ -15,25 +15,32 @@ pub(crate) struct Curve<const N: usize> {
     pub(crate) bytes: usize,
 }
 
-/// The seven nonzero combinations of G, 2^rows G and 2^(2*rows) G.
+/// The nonzero combinations of the fixed-base comb columns.
 /// All entries share the same projective Z coordinate.
 #[derive(Debug)]
 pub(crate) struct GeneratorTable<const N: usize> {
-    points: [(Uint<N>, Uint<N>); 7],
+    points: [(Uint<N>, Uint<N>); 15],
     one: Uint<N>,
+    columns: usize,
 }
 
 impl<const N: usize> GeneratorTable<N> {
-    pub(crate) const fn new(field: &Modulus<N>, mut points: [(Uint<N>, Uint<N>); 7]) -> Self {
+    pub(crate) const fn new<const ENTRIES: usize>(
+        field: &Modulus<N>,
+        points: [(Uint<N>, Uint<N>); ENTRIES],
+    ) -> Self {
+        assert!(ENTRIES == 7 || ENTRIES == 15);
+        let mut encoded = [(Uint::ZERO, Uint::ZERO); 15];
         let mut i = 0;
         while i < points.len() {
-            points[i].0 = field.encode_constant(points[i].0);
-            points[i].1 = field.encode_constant(points[i].1);
+            encoded[i].0 = field.encode_constant(points[i].0);
+            encoded[i].1 = field.encode_constant(points[i].1);
             i += 1;
         }
         Self {
-            points,
+            points: encoded,
             one: field.encode_constant(Uint::ONE),
+            columns: if ENTRIES == 7 { 3 } else { 4 },
         }
     }
 
@@ -42,7 +49,7 @@ impl<const N: usize> GeneratorTable<N> {
 
         // Zero selects infinity. Always scan every nonzero entry, including for zero.
         let mut selected = Point::identity();
-        for (index, (x, y)) in self.points.iter().enumerate() {
+        for (index, (x, y)) in self.points[..(1 << self.columns) - 1].iter().enumerate() {
             let take = digit.ct_eq(&(index as u8 + 1));
             selected.x.conditional_assign(x, take);
             selected.y.conditional_assign(y, take);
@@ -88,19 +95,21 @@ impl<const N: usize> Curve<N> {
         }
     }
 
-    /// Three-column fixed-base comb. Each row uses one bit from each column,
-    /// so one doubling advances all three columns. Unused high bits are zero.
+    /// Fixed-base comb with a constant-time scan of every nonzero digit.
+    /// Each doubling advances every column. Unused high bits are zero.
     pub(crate) fn mul_generator(&self, mut scalar: Uint<N>) -> Point<N> {
-        let rows = self.bits.div_ceil(3);
+        let rows = self.bits.div_ceil(self.table.columns);
         let mut result = Point::identity();
         for row in (0..rows).rev() {
             let doubled = result.double(self);
             result.zeroize();
             result = doubled;
-            let digit =
-                scalar.bit(row) | (scalar.bit(row + rows) << 1) | (scalar.bit(row + 2 * rows) << 2);
+            let mut digit = 0;
+            for column in 0..self.table.columns {
+                digit |= scalar.bit(row + column * rows) << column;
+            }
             let mut selected = self.table.select(digit);
-            let sum = result.add(&selected, self);
+            let sum = result.add_mixed(&selected, self);
             result.zeroize();
             selected.zeroize();
             result = sum;
@@ -238,12 +247,35 @@ impl<const N: usize> Point<N> {
     }
 
     /// Handles exceptional cases with conditional selection for secret multiplication.
+    #[cfg(test)]
     pub(crate) fn add(&self, other: &Self, curve: &Curve<N>) -> Self {
         let (mut result, same_x, same_y) = self.add_distinct(other, curve);
         // The generic formula does not cover equal inputs. Always calculate the
         // double so neither that case nor the scalar's leading zeroes branch.
         let doubled = self.double(curve);
         result = Self::conditional_select(&result, &doubled, same_x & same_y);
+        result = Self::conditional_select(&result, &Self::identity(), same_x & !same_y);
+        result = Self::conditional_select(&result, other, self.z.ct_eq(&Uint::ZERO));
+        Self::conditional_select(&result, self, other.z.ct_eq(&Uint::ZERO))
+    }
+
+    /// The fixed-base selector returns an affine point or infinity. Specialize
+    /// add_distinct for z2 = 1, retaining the same constant-time exceptional cases.
+    fn add_mixed(&self, other: &Self, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
+        let z_squared = f.square(self.z);
+        let h = f.sub(f.mul(other.x, z_squared), self.x);
+        let r = f.sub(f.mul(f.mul(other.y, self.z), z_squared), self.y);
+        let h_squared = f.square(h);
+        let h_cubed = f.mul(h, h_squared);
+        let v = f.mul(self.x, h_squared);
+        let x = f.sub(f.sub(f.square(r), h_cubed), f.add(v, v));
+        let y = f.sub(f.mul(r, f.sub(v, x)), f.mul(self.y, h_cubed));
+        let z = f.mul(self.z, h);
+        let same_x = h.ct_eq(&Uint::ZERO);
+        let same_y = r.ct_eq(&Uint::ZERO);
+        let mut result = Self { x, y, z };
+        result = Self::conditional_select(&result, &self.double(curve), same_x & same_y);
         result = Self::conditional_select(&result, &Self::identity(), same_x & !same_y);
         result = Self::conditional_select(&result, other, self.z.ct_eq(&Uint::ZERO));
         Self::conditional_select(&result, self, other.z.ct_eq(&Uint::ZERO))
@@ -433,6 +465,10 @@ mod tests {
                     affine(point(p).add(&point(q), &TEST_CURVE)),
                     affine_add(p, q)
                 );
+                assert_eq!(
+                    affine(point(p).add_mixed(&point(q), &TEST_CURVE)),
+                    affine_add(p, q)
+                );
             }
         }
         let generator = TEST_CURVE.generator();
@@ -482,5 +518,47 @@ mod tests {
             assert!(p.has_signature_x(Uint([x as u64 % 71]), &check_curve));
             assert!(!p.has_signature_x(Uint([(x as u64 + 1) % 71]), &check_curve));
         }
+    }
+
+    #[test]
+    #[cfg(all(feature = "p384", feature = "p521"))]
+    fn four_column_tables_match_reference_keys() {
+        extern crate std;
+        fn check<const N: usize>(curve: &Curve<N>, reference: impl Fn(&[u8]) -> std::vec::Vec<u8>) {
+            let rows = curve.bits.div_ceil(4);
+            for digit in 1..16u8 {
+                let mut scalar = Uint::ZERO;
+                for column in 0..4 {
+                    if digit & (1 << column) != 0 {
+                        let bit = column * rows;
+                        scalar.0[bit / 64] |= 1 << (bit % 64);
+                    }
+                }
+                let (x, y) = curve.mul_generator(scalar).to_affine(curve).unwrap();
+                let mut bytes = [0; 72];
+                scalar.write_be_bytes(&mut bytes[..curve.bytes]);
+                let expected = reference(&bytes[..curve.bytes]);
+                let mut actual = std::vec![4; 1 + 2 * curve.bytes];
+                x.write_be_bytes(&mut actual[1..1 + curve.bytes]);
+                y.write_be_bytes(&mut actual[1 + curve.bytes..]);
+                assert_eq!(actual, expected);
+            }
+        }
+        check(&crate::p384::CURVE, |bytes| {
+            p384_reference::ecdsa::SigningKey::from_slice(bytes)
+                .unwrap()
+                .verifying_key()
+                .to_sec1_point(false)
+                .as_bytes()
+                .to_vec()
+        });
+        check(&crate::p521::CURVE, |bytes| {
+            p521_reference::ecdsa::SigningKey::from_slice(bytes)
+                .unwrap()
+                .verifying_key()
+                .to_sec1_point(false)
+                .as_bytes()
+                .to_vec()
+        });
     }
 }
