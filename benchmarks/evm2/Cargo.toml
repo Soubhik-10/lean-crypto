@@ -14,6 +14,7 @@ publish = false
 
 [dependencies]
 lean-sphincs = { path = "../../crates/sphincs" }
+lean-crypto = { path = "../../crates/crypto", default-features = false, features = ["sphincs"] }
 lean-keccak = { path = "../../crates/keccak", optional = true }
 reference-keccak = { package = "keccak256", git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a" }
 reference-sphincs = { package = "lean_sphincs", git = "https://github.com/leanEthereum/leanVM", rev = "5693a0f899bf77f02e59c567e88c8ac22302555a" }
@@ -32,9 +33,9 @@ tiny-keccak = { version = "=2.0.2", optional = true, features = ["keccak"] }
 default = ["secp256k1"]
 # Select the CodSpeed target with the same flags as earlier baselines.
 v160 = []
-fast-keccak = ["v160", "lean-sphincs/fast-keccak", "dep:lean-keccak"]
+fast-keccak = ["v160", "lean-crypto/fast-keccak", "dep:lean-keccak"]
 secp256k1 = ["evm2/secp256k1"]
-asm-keccak = ["lean-sphincs/asm-keccak", "evm2/asm-keccak"]
+asm-keccak = ["lean-crypto/asm-keccak", "lean-sphincs/asm-keccak", "evm2/asm-keccak"]
 tiny-keccak = ["alloy-primitives/tiny-keccak", "dep:tiny-keccak"]
 
 [[bench]]

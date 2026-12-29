@@ -1,6 +1,39 @@
 use super::{fixtures, native};
 use divan::{Bencher, black_box};
 
+#[divan::bench(args = [0, 1, 2])]
+fn v160_facade_sign_cached(bencher: Bencher, index: usize) {
+    use lean_crypto::{Signer, sphincs};
+    let case = &fixtures().cases[index];
+    let signer = sphincs::SigningKey::from_seed(&case.seed);
+    assert_eq!(
+        Signer::sign(&signer, &case.message).unwrap(),
+        case.signature
+    );
+    bencher.bench(|| Signer::sign(black_box(&signer), black_box(&case.message)).unwrap());
+}
+
+#[divan::bench]
+fn v160_facade_public_key_from_seed(bencher: Bencher) {
+    let case = &fixtures().cases[0];
+    assert_eq!(lean_crypto::sphincs::key_gen(&case.seed), case.public_key);
+    bencher.bench(|| lean_crypto::sphincs::key_gen(black_box(&case.seed)));
+}
+
+#[divan::bench(args = [0, 1, 2])]
+fn v160_facade_verify(bencher: Bencher, index: usize) {
+    use lean_crypto::{Verifier, sphincs};
+    let case = &fixtures().cases[index];
+    let public = sphincs::VerifyingKey::from(case.public_key);
+    assert!(public.verify(&case.message, case.signature.as_slice()));
+    bencher.bench(|| {
+        public.verify(
+            black_box(&case.message),
+            black_box(case.signature.as_slice()),
+        )
+    });
+}
+
 #[cfg(all(feature = "fast-keccak", target_arch = "x86_64"))]
 #[divan::bench(consts = [62, 66, 82, 112, 120], args = ["portable", "dispatch"])]
 fn v160_keccak_x4<const N: usize>(bencher: Bencher, backend: &str) {

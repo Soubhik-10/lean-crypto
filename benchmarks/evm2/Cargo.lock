@@ -2218,6 +2218,7 @@ version = "0.1.0"
 dependencies = [
  "lean-ml-dsa",
  "lean-slh-dsa",
+ "lean-sphincs",
 ]
 
 [[package]]
@@ -2310,6 +2311,7 @@ dependencies = [
  "codspeed-divan-compat",
  "evm2",
  "keccak256",
+ "lean-crypto",
  "lean-keccak",
  "lean-sphincs",
  "lean_sphincs",

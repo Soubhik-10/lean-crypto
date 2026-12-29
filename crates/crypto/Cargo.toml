@@ -37,6 +37,7 @@ ml-dsa = ["dep:lean-ml-dsa"]
 slh-dsa = ["dep:lean-slh-dsa"]
 sphincs = ["dep:lean-sphincs"]
 asm-keccak = ["lean-sphincs?/asm-keccak"]
+fast-keccak = ["lean-sphincs?/fast-keccak"]
 native-sha2 = ["lean-ecdsa?/native-sha2"]
 shared-shake = ["lean-ml-dsa?/shared-shake", "lean-slh-dsa?/shared-shake", "lean-sphincs?/shared-shake"]
 
