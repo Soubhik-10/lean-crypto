@@ -13,6 +13,13 @@ fn v160_facade_sign_cached(bencher: Bencher, index: usize) {
     bencher.bench(|| Signer::sign(black_box(&signer), black_box(&case.message)).unwrap());
 }
 
+#[divan::bench]
+fn v160_facade_public_key_from_seed(bencher: Bencher) {
+    let case = &fixtures().cases[0];
+    assert_eq!(lean_crypto::sphincs::key_gen(&case.seed), case.public_key);
+    bencher.bench(|| lean_crypto::sphincs::key_gen(black_box(&case.seed)));
+}
+
 #[divan::bench(args = [0, 1, 2])]
 fn v160_facade_verify(bencher: Bencher, index: usize) {
     use lean_crypto::{Verifier, sphincs};
