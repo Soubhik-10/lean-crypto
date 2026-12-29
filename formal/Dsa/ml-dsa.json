@@ -6,5 +6,5 @@
   "src/native/algorithm.rs": "d1cd0fe7300dd49d93e0b0f61282bf3fdd0c75113209cb9de0ef087f474e2540",
   "src/native/matrix_batch.rs": "c085df1e71c9fab8bd66c277bb854f36ad0e9a8340f64d9c846dff4f7969dcd8",
   "src/native/mod.rs": "2b205f74364679cf10a6448c2e0d42aa7ab5c7cd11b130df29d135aace424e0e",
-  "src/native/polynomial.rs": "4286b8ca7dc3b714646da9b2c0cddf9fe0d22bb8bc4d8621f6ca3e8e2d965b22"
+  "src/native/polynomial.rs": "96e574acec451c19ff7b86acc885417fc60c61205896e07da6c257127eaefd54"
 }
