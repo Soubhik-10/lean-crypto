@@ -139,6 +139,21 @@ fn verify_encoded<P: ml_dsa::MlDsaParams>(bencher: Bencher) {
     });
 }
 
+fn randomized_sign<P: ml_dsa::MlDsaParams>(bencher: Bencher) {
+    let key = ml::<P>();
+    let mut rng = ChaCha20Rng::from_seed([0x67; 32]);
+    let mut output = key.sign_randomized(&MESSAGE, &[], &mut rng).unwrap();
+    assert!(
+        key.verifying_key()
+            .verify_with_context(&MESSAGE, &[], output.as_ref())
+    );
+    bencher.bench_local(|| {
+        key.sign_randomized_into(black_box(&MESSAGE), &[], &mut rng, output.as_mut())
+            .unwrap();
+        black_box(&output);
+    });
+}
+
 #[divan::bench]
 fn ml_dsa_44_verify_encoded(bencher: Bencher) {
     verify_encoded::<ml_dsa::MlDsa44>(bencher);
@@ -147,6 +162,16 @@ fn ml_dsa_44_verify_encoded(bencher: Bencher) {
 #[divan::bench]
 fn ml_dsa_65_verify_encoded(bencher: Bencher) {
     verify_encoded::<ml_dsa::MlDsa65>(bencher);
+}
+
+#[divan::bench]
+fn ml_dsa_44_sign_randomized_into(bencher: Bencher) {
+    randomized_sign::<ml_dsa::MlDsa44>(bencher);
+}
+
+#[divan::bench]
+fn ml_dsa_65_sign_randomized_into(bencher: Bencher) {
+    randomized_sign::<ml_dsa::MlDsa65>(bencher);
 }
 
 fn main() {

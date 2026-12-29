@@ -306,23 +306,37 @@ impl Poly {
 
     /// FIPS 204 Algorithm 34 for one polynomial at the specified nonce.
     pub(crate) fn sample_mask(seed: &[u8; 64], nonce: u16, gamma1: i32) -> Self {
-        let bits = gamma1.ilog2() + 1;
-        let mask = (1u32 << bits) - 1;
         let mut packed = Zeroizing::new([0; 640]);
-        let bytes = &mut packed[..32 * bits as usize];
+        let bytes = &mut packed[..32 * (gamma1.ilog2() as usize + 1)];
         seeded_xof(seed, nonce).read(bytes);
-        let mut bytes = bytes.iter();
         let mut poly = Self::ZERO;
-        let mut pending = Zeroizing::new(0u32);
-        let mut count = 0;
-        for c in &mut poly.0 {
-            while count < bits {
-                *pending |= u32::from(*bytes.next().expect("fixed mask width")) << count;
-                count += 8;
+        let mut words = Zeroizing::new([0i32; 4]);
+        if gamma1 == 1 << 17 {
+            for (src, dst) in bytes
+                .as_chunks::<9>()
+                .0
+                .iter()
+                .zip(poly.0.chunks_exact_mut(4))
+            {
+                for i in 0..4 {
+                    let p = 2 * i;
+                    words[i] = i32::from_le_bytes([src[p], src[p + 1], src[p + 2], 0]);
+                    dst[i] = canonical(gamma1 - ((words[i] >> (2 * i)) & 0x3ffff));
+                }
             }
-            *c = canonical(gamma1 - (*pending & mask) as i32);
-            *pending >>= bits;
-            count -= bits;
+        } else {
+            assert_eq!(gamma1, 1 << 19);
+            for (&[a, b, c, d, e], dst) in bytes
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .zip(poly.0.chunks_exact_mut(2))
+            {
+                words[0] = i32::from_le_bytes([a, b, c, 0]);
+                words[1] = i32::from_le_bytes([c, d, e, 0]);
+                dst[0] = canonical(gamma1 - (words[0] & 0xfffff));
+                dst[1] = canonical(gamma1 - (words[1] >> 4));
+            }
         }
         poly
     }
@@ -358,40 +372,29 @@ fn seeded_xof(seed: &[u8; 64], nonce: u16) -> impl XofReader {
     xof.finalize_xof()
 }
 
-// Test-only candidate. Keep the production sampler and its cleanup contract unchanged.
+// Retain the bit-stream decoder as an independent control for the grouped sampler.
 #[cfg(test)]
 mod mask_costs {
     use super::*;
 
-    fn grouped(seed: &[u8; 64], nonce: u16, gamma1: i32) -> Poly {
+    fn reference(seed: &[u8; 64], nonce: u16, gamma1: i32) -> Poly {
         let mut packed = Zeroizing::new([0; 640]);
-        let bytes = &mut packed[..32 * (gamma1.ilog2() as usize + 1)];
+        let bits = gamma1.ilog2() + 1;
+        let mask = (1u32 << bits) - 1;
+        let bytes = &mut packed[..32 * bits as usize];
         seeded_xof(seed, nonce).read(bytes);
+        let mut bytes = bytes.iter();
         let mut poly = Poly::ZERO;
-        if gamma1 == 1 << 17 {
-            for (src, dst) in bytes
-                .as_chunks::<9>()
-                .0
-                .iter()
-                .zip(poly.0.chunks_exact_mut(4))
-            {
-                for (i, value) in dst.iter_mut().enumerate() {
-                    let p = 2 * i;
-                    let word = i32::from_le_bytes([src[p], src[p + 1], src[p + 2], 0]);
-                    *value = canonical(gamma1 - ((word >> (2 * i)) & 0x3ffff));
-                }
+        let mut pending = Zeroizing::new(0u32);
+        let mut count = 0;
+        for coefficient in &mut poly.0 {
+            while count < bits {
+                *pending |= u32::from(*bytes.next().expect("fixed mask width")) << count;
+                count += 8;
             }
-        } else {
-            assert_eq!(gamma1, 1 << 19);
-            for (&[a, b, c, d, e], dst) in bytes
-                .as_chunks::<5>()
-                .0
-                .iter()
-                .zip(poly.0.chunks_exact_mut(2))
-            {
-                dst[0] = canonical(gamma1 - (i32::from_le_bytes([a, b, c, 0]) & 0xfffff));
-                dst[1] = canonical(gamma1 - (i32::from_le_bytes([c, d, e, 0]) >> 4));
-            }
+            *coefficient = canonical(gamma1 - (*pending & mask) as i32);
+            *pending >>= bits;
+            count -= bits;
         }
         poly
     }
@@ -402,7 +405,7 @@ mod mask_costs {
             for nonce in [0, 1, 4, 255, 256, 1023, u16::MAX] {
                 let seed = core::array::from_fn(|i| (nonce as u8).wrapping_add(i as u8));
                 assert_eq!(
-                    grouped(&seed, nonce, gamma).0,
+                    reference(&seed, nonce, gamma).0,
                     Poly::sample_mask(&seed, nonce, gamma).0
                 );
             }
@@ -422,7 +425,7 @@ mod mask_costs {
                 let mut times = [[0; 2]; 9];
                 for (round, pair) in times.iter_mut().enumerate() {
                     for i in [round % 2, 1 - round % 2] {
-                        let sample = [Poly::sample_mask, grouped][i];
+                        let sample = [reference, Poly::sample_mask][i];
                         let seed = black_box([round as u8; 64]);
                         let start = Instant::now();
                         for nonce in 0..256 * width {
@@ -435,7 +438,7 @@ mod mask_costs {
                         pair[i] = start.elapsed().as_nanos() / 256;
                     }
                 }
-                for (i, name) in ["current", "grouped"].into_iter().enumerate() {
+                for (i, name) in ["reference", "grouped"].into_iter().enumerate() {
                     let mut values = times.map(|pair| pair[i]);
                     values.sort_unstable();
                     std::println!(
