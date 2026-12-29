@@ -54,18 +54,6 @@ impl<const N: usize> Uint<N> {
         (value & ((1 << width) - 1)) as u8
     }
 
-    /// Ends up to four bits below a known set bit, selecting an odd public digit.
-    pub(crate) fn odd_window(&self, top: usize) -> (usize, usize) {
-        let mut bottom = top.saturating_sub(3);
-        while self.bit(bottom) == 0 {
-            bottom += 1;
-        }
-        (
-            bottom,
-            usize::from(self.window(bottom, top - bottom + 1) / 2),
-        )
-    }
-
     pub(crate) fn ct_eq(&self, other: &Self) -> Choice {
         <Self as ConstantTimeEq>::ct_eq(self, other)
     }
@@ -85,7 +73,7 @@ impl<const N: usize> Uint<N> {
         (Self(out), carry as u64)
     }
 
-    fn sub_with_borrow(self, other: Self) -> (Self, u64) {
+    pub(crate) fn sub_with_borrow(self, other: Self) -> (Self, u64) {
         let mut out = [0; N];
         let mut borrow = 0u128;
         for (i, word) in out.iter_mut().enumerate() {

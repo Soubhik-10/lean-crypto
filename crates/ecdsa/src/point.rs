@@ -317,15 +317,72 @@ impl<const N: usize> Point<N> {
         curve: &Curve<N>,
     ) -> Self {
         let tables = [self.odd_multiples(curve), other.odd_multiples(curve)];
+        // Public width-5 signed windows reuse the eight positive odd multiples.
+        // One extra bit retains the carry from a negative low window.
+        let mut digits = [[0i8; 9 * 64 + 1]; 2];
+        for (mut scalar, output) in [a, b].into_iter().zip(&mut digits) {
+            for digit in output.iter_mut().take(curve.bits + 1) {
+                let mut carry = 0;
+                if scalar.bit(0) != 0 {
+                    let low = (scalar.0[0] & 31) as i8;
+                    *digit = if low >= 16 { low - 32 } else { low };
+                    let mut small = Uint::ZERO;
+                    small.0[0] = u64::from(digit.unsigned_abs());
+                    if *digit < 0 {
+                        (scalar, carry) = scalar.add_with_carry(small);
+                    } else {
+                        scalar = scalar.sub_with_borrow(small).0;
+                    }
+                }
+                let mut high = carry << 63;
+                for limb in scalar.0.iter_mut().rev() {
+                    let next = *limb << 63;
+                    *limb = (*limb >> 1) | high;
+                    high = next;
+                }
+            }
+        }
+        let mut result = Self::identity();
+        for bit in (0..=curve.bits).rev() {
+            result = result.double(curve);
+            for (table, digits) in tables.iter().zip(&digits) {
+                let digit = digits[bit];
+                if digit != 0 {
+                    let mut selected = table[usize::from(digit.unsigned_abs() / 2)];
+                    if digit < 0 {
+                        selected.y = curve.field.sub(Uint::ZERO, selected.y);
+                    }
+                    result = result.add_public(&selected, curve);
+                }
+            }
+        }
+        result
+    }
+
+    #[cfg(all(test, feature = "p384", feature = "p521"))]
+    pub(crate) fn mul_add_public_reference(
+        &self,
+        a: Uint<N>,
+        other: &Self,
+        b: Uint<N>,
+        curve: &Curve<N>,
+    ) -> Self {
+        let tables = [self.odd_multiples(curve), other.odd_multiples(curve)];
         let mut pending = [(curve.bits, 0); 2];
         let mut result = Self::identity();
         for bit in (0..curve.bits).rev() {
             result = result.double(curve);
             for (index, scalar) in [&a, &b].into_iter().enumerate() {
                 let next = &mut pending[index];
-                // Add the selected odd multiple when the low bit of its window is reached.
                 if bit < next.0 && scalar.bit(bit) != 0 {
-                    *next = scalar.odd_window(bit);
+                    let mut bottom = bit.saturating_sub(3);
+                    while scalar.bit(bottom) == 0 {
+                        bottom += 1;
+                    }
+                    *next = (
+                        bottom,
+                        usize::from(scalar.window(bottom, bit - bottom + 1) / 2),
+                    );
                 }
                 if bit == next.0 {
                     result = result.add_public(&tables[index][next.1], curve);
@@ -497,7 +554,15 @@ mod tests {
         assert!(TEST_CURVE.point_from_affine(Uint([0]), Uint([0])).is_none());
 
         let twice = generator.double(&TEST_CURVE);
-        for (a, b) in [(0, 0), (0, 17), (13, 0), (15, 17), (127, 126)] {
+        for (a, b) in [
+            (0, 0),
+            (0, 17),
+            (13, 0),
+            (15, 17),
+            (31, 32),
+            (63, 95),
+            (127, 126),
+        ] {
             assert_eq!(
                 affine(generator.mul_add_public(Uint([a]), &twice, Uint([b]), &TEST_CURVE)),
                 affine(TEST_CURVE.mul_generator(Uint([a])).add(

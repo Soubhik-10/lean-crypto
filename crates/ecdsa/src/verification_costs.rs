@@ -45,6 +45,38 @@ fn phases<const N: usize>(curve: &Curve<N>, pk: &[u8], digest: &[u8], signature:
     let multiply =
         || generator.mul_add_public(black_box(u), black_box(&point), black_box(v), curve);
     assert!(multiply().has_signature_x(r, curve));
+    assert!(
+        generator
+            .mul_add_public_reference(u, &point, v, curve)
+            .has_signature_x(r, curve)
+    );
+    let mut paired = [[0; 2]; 9];
+    for (round, sample) in paired.iter_mut().enumerate() {
+        for index in [round % 2, 1 - round % 2] {
+            let start = Instant::now();
+            for _ in 0..64 {
+                black_box(if index == 0 {
+                    generator.mul_add_public_reference(
+                        black_box(u),
+                        black_box(&point),
+                        black_box(v),
+                        curve,
+                    )
+                } else {
+                    multiply()
+                });
+            }
+            sample[index] = start.elapsed().as_nanos() / 64;
+        }
+    }
+    for (index, label) in ["unsigned reference", "signed production"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut times = paired.map(|sample| sample[index]);
+        times.sort_unstable();
+        println!("{label} median {} ns", times[4]);
+    }
     measure("order inversion", || order.invert(black_box(s_mont)));
     measure("public double-scalar multiplication", multiply);
     measure("prepared verify_digest", || {
