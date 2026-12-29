@@ -62,6 +62,20 @@ macro_rules! suite {
                 }
             }
 
+            #[divan::bench(name = concat!(stringify!($curve), "_sign_prehash"))]
+            fn sign_prehash(bencher: Bencher) {
+                let key = keys().0;
+                let digest = [0x42; native::DIGEST_BYTES];
+                let mut rng = rng();
+                let signature = native::sign_prehash(&key, &digest, &mut rng).unwrap();
+                assert!(native::verify_prehash(
+                    key.verifying_key().to_sec1_point(false).as_bytes(),
+                    &digest,
+                    &signature.to_bytes(),
+                ));
+                bencher.bench_local(|| native::sign_prehash(black_box(&key), black_box(&digest), &mut rng).unwrap());
+            }
+
             #[divan::bench(name = concat!(stringify!($curve), "_verify"), args = BACKENDS)]
             fn verify(bencher: Bencher, backend: Backend) {
                 let (key, other) = keys();
