@@ -80,6 +80,23 @@ macro_rules! suite {
                     bencher.bench(|| cached.sign_with_context(black_box(&MESSAGE), &[]).unwrap());
                 }
 
+                #[divan::bench(name = concat!(stringify!($name), "_sign_cached_message_bytes"), args = [32, 1024])]
+                fn sign_cached_message(bencher: Bencher, length: usize) {
+                    let key = ($generate)();
+                    let mut nodes = $cache(&key);
+                    let cached = key.prepare(&mut nodes).unwrap();
+                    let message = vec![0x42; length];
+                    let expected = key.sign(&message).unwrap();
+                    let actual = cached.sign_with_context(&message, &[]).unwrap();
+                    assert_eq!(expected.as_ref(), actual.as_ref());
+                    assert!(key.verifying_key().verify(&message, actual.as_ref()));
+                    let mut output = vec![0; expected.as_ref().len()];
+                    bencher.bench_local(|| {
+                        cached.sign_with_context_into(black_box(&message), &[], &mut output).unwrap();
+                        black_box(&output);
+                    });
+                }
+
                 #[divan::bench(name = concat!(stringify!($name), "_sign_cached_into"))]
                 fn sign_cached_into(bencher: Bencher) {
                     let key = ($generate)();
