@@ -106,6 +106,19 @@ macro_rules! suite {
                 }
             }
 
+            #[divan::bench(name = concat!(stringify!($curve), "_verify_prepared"), args = BACKENDS)]
+            fn verify_prepared(bencher: Bencher, backend: Backend) {
+                let (key, other) = keys();
+                let sig = native::sign(&key, MESSAGE, &mut rng()).unwrap();
+                let reference_sig = reference::Signature::from_slice(&sig.to_bytes()).unwrap();
+                assert!(key.verifying_key().verify(MESSAGE, &sig).is_ok());
+                other.verifying_key().verify(MESSAGE, &reference_sig).unwrap();
+                match backend {
+                    Backend::Native => bencher.bench(|| key.verifying_key().verify(black_box(MESSAGE), black_box(&sig))),
+                    Backend::RustCrypto => bencher.bench(|| other.verifying_key().verify(black_box(MESSAGE), black_box(&reference_sig))),
+                }
+            }
+
             #[divan::bench(name = concat!(stringify!($curve), "_parse_compressed"), args = BACKENDS)]
             fn parse_compressed(bencher: Bencher, backend: Backend) {
                 let public = keys().0.verifying_key().to_sec1_point(true);
