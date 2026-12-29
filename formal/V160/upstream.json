@@ -39,7 +39,7 @@
       "crates/sphincs/src/v160/params.rs": "b144aa49ab9f4d26c2a6249828fb6364cd98b30ab80cfb83d5e5e72144b21e61",
       "crates/sphincs/src/verifier.rs": "cd068041dbe3a23edca3f71e2a399e5cf61256db06df3f1733f6e49e87d9fb33",
       "crates/sphincs/src/wots/core.rs": "2d2f367184bca0ca5fc2b471113b2665cfe8b5cc84ff8a80db58515177b2df8e",
-      "Cargo.toml": "6f7cb81b5b93db74f076c3439dbda3b6f4df5e8f2e95631f06cf7af69a6ee3d9",
+      "Cargo.toml": "7c2f012dc87a502f64f3cbd433d8192289a8341ff223d08bf91cb39370c1e3b9",
       "Cargo.lock": "b77d48ceaf84b8f3bc3ed934b10d45487ea80606f8c8680482ee16b584e555c6",
       "crates/sphincs/Cargo.toml": "9c270070d3090db227e1b3ecb92fe74eb6eec8db4b38b508460c7758829c2a93"
     }
