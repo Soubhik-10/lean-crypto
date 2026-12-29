@@ -1,0 +1,77 @@
+name: Full crypto benchmarks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Signatures and hashes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      RUSTUP_TOOLCHAIN: 1.97.1
+      RUSTFLAGS: -Ctarget-cpu=x86-64
+      OUT: benchmarks/results/full
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Record runner and toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          mkdir -p "$OUT"
+          { git rev-parse HEAD; rustc -Vv; echo "$RUSTFLAGS"; lscpu; } | tee "$OUT/host.txt"
+          echo "Runner CPU: $(lscpu | awk -F': +' '/^Model name:/ {print $2}')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare all 16 signature builds on the same host
+        shell: bash
+        run: |
+          source benchmarks/suite/common.sh
+          mapfile -t cores < <(physical_cpu_ids)
+          count=1
+          if (( ${#cores[@]} >= 4 )); then count=4
+          elif (( ${#cores[@]} >= 2 )); then count=2
+          fi
+          cpus=$(IFS=,; echo "${cores[*]:0:count}")
+          bash benchmarks/compare.sh signatures matrix --all --cpu "$cpus" --session "$OUT/matrix" |
+            tee "$OUT/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare standalone SHA-2 and Keccak backends
+        shell: bash
+        run: |
+          cargo bench --locked -p lean-ecdsa --bench hashes --features native-sha2 | tee "$OUT/sha2.txt"
+          cargo bench --locked -p lean-keccak --bench short_inputs | tee "$OUT/keccak.txt"
+          cargo bench --locked -p lean-keccak --bench short_inputs --features asm | tee "$OUT/keccak-asm.txt"
+      - name: Compare serial and parallel cached leanSPHINCS signing
+        shell: bash
+        run: |
+          for flags in v160-parallel{,",fast-keccak"}{,",asm-keccak"}{,",shared-shake"}; do
+            label=${flags/#v160-parallel/parallel}
+            echo "### leanSPHINCS ${label//,/, }" | tee -a "$OUT/cached.txt"
+            cargo bench --locked -p lean-sphincs --bench keccak_backend --features "$flags" |
+              tee -a "$OUT/cached.txt"
+          done
+          {
+            echo '## Standalone SHA-2 and cached signing'
+            echo '~~~text'
+            cat "$OUT/sha2.txt" "$OUT/cached.txt"
+            echo '~~~'
+            echo '<details><summary>Keccak short inputs with and without assembly</summary>'
+            echo
+            echo '~~~text'
+            cat "$OUT/keccak.txt" "$OUT/keccak-asm.txt"
+            echo '~~~'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results and partial logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: crypto-benchmarks-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            benchmarks/results/full/*.md
+            benchmarks/results/full/*.txt
+            benchmarks/results/full/matrix/pass-*.json
+            benchmarks/results/full/matrix/pass-*.log
+          if-no-files-found: error

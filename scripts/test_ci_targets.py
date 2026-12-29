@@ -101,18 +101,19 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(self.plan(f"crates/crypto/{path}").gates, plan.gates | {"dsa_benchmarks"})
 
     def test_codspeed_suites_share_only_the_workflow_and_manifest_inputs(self):
-        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml"):
+        for path in ("scripts/check-benchmark-adapters.sh", ".github/workflows/benchmark-tests.yml",
+                     ".github/workflows/crypto-benchmarks.yml"):
             plan = self.plan(path)
             self.assertEqual(plan.required_jobs("push"), ["quality"])
             self.assertEqual(plan.outputs(snapshot())["benchmark_checks"], "true")
         for suite in ("dsa", "ecdsa"):
             for path in (f"codspeed_{suite}.rs", "Cargo.toml"):
-                plan = self.plan(f"benchmarks/evm2/{suite}/{path}")
+                plan = self.plan(f"benchmarks/crypto/{suite}/{path}")
                 self.assertEqual(plan.gates, {"quality", f"{suite}_benchmarks"})
-        for path in ("benchmarks/evm2/codspeed.rs", "crates/sphincs/src/lib.rs",
+        for path in ("benchmarks/crypto/codspeed.rs", "crates/sphincs/src/lib.rs",
                      "crates/ml-dsa/tests/vector.rs", "crates/slh-dsa/README.md", "crates/ecdsa/tests/p521.rs"):
             self.assertFalse({"dsa_benchmarks", "ecdsa_benchmarks"} & self.plan(path).gates)
-        for path in ("benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock", ".github/workflows/codspeed.yml"):
+        for path in ("benchmarks/crypto/Cargo.toml", "benchmarks/crypto/Cargo.lock", ".github/workflows/codspeed.yml"):
             self.assertTrue({"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"} <= self.plan(path).gates)
 
     def test_main_push_runs_affected_codspeed_suites(self):

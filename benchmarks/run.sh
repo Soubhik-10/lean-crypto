@@ -58,12 +58,12 @@ build_native() {
             "CARGO_TARGET_DIR=$BENCH_BUILD/cargo/$target" CARGO_PROFILE_BENCH_LTO=thin \
             CARGO_PROFILE_BENCH_CODEGEN_UNITS=1 CARGO_PROFILE_BENCH_OPT_LEVEL=3 CARGO_PROFILE_BENCH_INCREMENTAL=false)
         metadata=$("${command[@]}" cargo "+$(jq -r .toolchain <<<"$plan")" metadata --format-version 1 \
-            --manifest-path "$HERE/evm2/Cargo.toml" --locked --no-default-features "${feature_args[@]}")
+            --manifest-path "$HERE/crypto/Cargo.toml" --locked --no-default-features "${feature_args[@]}")
         graph=$(jq -c '(.resolve.nodes|map({key:.id,value:.features})|from_entries) as $nodes |
             [.packages[]|{name,version,source,features:($nodes[.id]//[])}]' <<<"$metadata")
         jq -e 'all(.[]; .name!="alloy-primitives" or (.features|index("keccak-cache-global")|not))' <<<"$graph" >/dev/null || \
             { fail 'Global Keccak caching must be disabled'; return 1; }
-        command+=(cargo "+$(jq -r .toolchain <<<"$plan")" build --profile bench --bench matrix --manifest-path "$HERE/evm2/Cargo.toml" \
+        command+=(cargo "+$(jq -r .toolchain <<<"$plan")" build --profile bench --bench matrix --manifest-path "$HERE/crypto/Cargo.toml" \
             --locked --no-default-features --message-format=json-render-diagnostics "${feature_args[@]}")
         printf 'Building %s\n' "$id" >&2
         "${command[@]}" >"$BENCH_BUILD/$id.build.stdout.log" 2>"$BENCH_BUILD/$id.build.stderr.log" || \

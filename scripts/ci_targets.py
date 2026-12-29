@@ -20,6 +20,7 @@ WORKFLOWS = {
     "security-tests.yml": {"security"},
     "aggregate-fuzz.yml": {"aggregate_fuzz"},
     "benchmark-tests.yml": {"quality", "benchmark_checks"},
+    "crypto-benchmarks.yml": {"quality", "benchmark_checks"},
     "codspeed.yml": {"benchmarks", "dsa_benchmarks", "ecdsa_benchmarks"},
 }
 FORMAL_ONLY = {
@@ -266,13 +267,13 @@ def select(paths, before, after, force=False):
             plan.gates.add("security")
         elif path.startswith("fuzz/"):
             plan.gates.update({"quality", "security", "aggregate_fuzz"})
-        elif path.startswith("benchmarks/evm2/dsa/"):
+        elif path.startswith("benchmarks/crypto/dsa/"):
             plan.gates.update({"quality", "dsa_benchmarks"})
-        elif path.startswith("benchmarks/evm2/ecdsa/"):
+        elif path.startswith("benchmarks/crypto/ecdsa/"):
             plan.gates.update({"quality", "ecdsa_benchmarks"})
         elif path.startswith("benchmarks/"):
             plan.gates.update({"quality", "benchmark_checks", "benchmarks"})
-            if path in {"benchmarks/evm2/Cargo.toml", "benchmarks/evm2/Cargo.lock"}:
+            if path in {"benchmarks/crypto/Cargo.toml", "benchmarks/crypto/Cargo.lock"}:
                 plan.gates.update({"dsa_benchmarks", "ecdsa_benchmarks"})
         else:
             plan.full("Unmapped file: run the complete suite", after)

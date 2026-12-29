@@ -43,6 +43,12 @@ omit both. For protocol 13, reconstruct the expected claims independently
 and call [`Verifier::verify`](crates/verifier). See the
 [migration guide](crates/sphincs/MIGRATION.md) before importing archived records.
 
+## Benchmarks
+
+The [benchmark report](benchmarks/SIGNATURES.md) compares all eight signature
+profiles, Keccak-256 and SHAKE across four builds. The [benchmark guide](benchmarks/README.md)
+includes commands for the full 16-build comparison.
+
 ## Development
 
 The signing crates support `no_std` on Rust 1.90. Aggregation claims and the
@@ -57,7 +63,7 @@ cargo clippy --workspace --release --all-targets --all-features --locked -- -D w
 cargo fmt --all --check
 ```
 
-- [Differential tests](testing/README.md), [fuzzing](fuzz/README.md) and [benchmarks](benchmarks/README.md)
+- [Differential tests](testing/README.md) and [fuzzing](fuzz/README.md)
 - [SHAKE streams](crates/shake) and [Keccak backends](crates/keccak)
 - The [release workflow](.github/workflows/release.yml) publishes `lean-shake` and `lean-sphincs`.
 

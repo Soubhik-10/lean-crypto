@@ -7,7 +7,12 @@ ROOT=$(cd -- "$HERE/.." && pwd -P)
 usage() {
     cat <<'HELP'
 Usage: bash benchmarks/compare.sh [native|backends|sphincs|sphincs-full|hashes|verifier] [plan|build|run|report] [options]
+       bash benchmarks/compare.sh signatures [check|run] [--features shared-shake,fast-keccak,asm-keccak,native-sha2] [--cpu N]
+       bash benchmarks/compare.sh signatures matrix [--all] --session PATH [--cpu N|N,N|N,N,N,N]
+       bash benchmarks/compare.sh signatures report PATH
+       bash benchmarks/compare.sh signatures report DEFAULT.json SECOND.json
 Default: native run (builds, measures, then reports).
+  signatures  All eight signatures, Keccak and SHAKE vs references. Defaults to check only.
   native    Native signing APIs, reference implementation and ecrecover
   backends  Also compare RustCrypto/assembly hashing and evm2 k256 recovery
   sphincs   leanSPHINCS comparison on SSE2/AVX2, portable/assembly
@@ -31,7 +36,123 @@ HELP
 [[ ${1-} != --help && ${1-} != -h ]] || { usage; exit 0; }
 preset=native; action=run
 if (($#)) && [[ $1 != --* ]]; then preset=$1; shift; fi
+if [[ $preset == signatures ]]; then action=check; fi
 if (($#)) && [[ $1 != --* ]]; then action=$1; shift; fi
+if [[ $preset == signatures ]]; then
+    if [[ $action == report ]]; then
+        if [[ $# == 1 && -d $1 ]]; then
+            set -- "$1"/pass-*.json
+            [[ $# == 16 || $# == 64 ]] || { echo 'Expected 16 or 64 pass reports' >&2; exit 2; }
+        elif [[ $# != 2 && $# != 16 ]]; then
+            usage >&2; exit 2
+        fi
+        # Discard individual samples before loading all pass summaries.
+        for file in "$@"; do
+            if [[ $file == *.gz ]]; then gzip -dc -- "$file"; else cat -- "$file"; fi
+            printf '\n'
+        done | jq -c 'del(.measurements)' | jq -ers --argjson count "$#" -f "$HERE/suite/signatures.jq"
+        exit
+    fi
+    # shellcheck source=suite/common.sh
+    source "$HERE/suite/common.sh"
+    case "$action" in check|run|matrix) ;; *) usage >&2; exit 2;; esac
+    features=()
+    full=false
+    session=
+    cpu=$(allowed_cpu_ids | sed -n '1p')
+    while (($#)); do
+        case "$1" in
+            --all) [[ $action == matrix ]] || fail '--all requires matrix'; full=true; shift; continue;;
+            --features) features=(--features "${2:?missing features}");;
+            --session) session=${2:?missing session path};;
+            --cpu) cpu=${2:?missing cpu};;
+            --help|-h) usage; exit 0;;
+            *) fail "Unknown signature option: $1";;
+        esac
+        shift 2
+    done
+    if [[ $action == matrix && $cpu == *,* ]]; then
+        [[ $cpu =~ ^[0-9]+,[0-9]+(,[0-9]+,[0-9]+)?$ ]] || fail 'Provide one, two or four CPUs'
+        IFS=, read -ra pass_cpus <<<"$cpu"
+        [[ $(printf '%s\n' "${pass_cpus[@]}" | sort -u | wc -l) == "${#pass_cpus[@]}" ]] || fail 'Pass CPUs must be distinct'
+    else
+        check_cpu "$cpu"
+        pass_cpus=("$cpu")
+    fi
+    toolchain=$(jq -r .toolchain "$HERE/suite/config.json")
+    signature_binary() {
+        cargo "+$toolchain" build --locked --profile bench --manifest-path "$HERE/crypto/signatures/Cargo.toml" \
+            "$@" --message-format=json-render-diagnostics |
+            jq -ser '[.[] | select(.target.name=="signatures" and .executable!=null) | .executable] |
+                if length==1 then .[0] else error("Expected one signatures executable") end'
+    }
+    if [[ $action == check ]]; then
+        binary=$(signature_binary "${features[@]}")
+        exec taskset -c "$cpu" "$binary" --check
+    fi
+    lock_cpus "$cpu"
+    BENCH_RUSTC=$(rustc "+$toolchain" -V)
+    BENCH_REVISION=${BENCH_REVISION:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}
+    export BENCH_CPU="$cpu" BENCH_RUSTC BENCH_REVISION
+    if [[ $action == run ]]; then
+        binary=$(signature_binary "${features[@]}")
+        BENCH_BINARY_SHA256=$(digest "$binary")
+        export BENCH_BINARY_SHA256
+        exec taskset -c "$cpu" "$binary" --run
+    fi
+    [[ -n $session ]] || fail 'matrix requires a new --session directory'
+    (( ${#features[@]} == 0 )) || fail 'matrix selects its own feature combinations'
+    mkdir -p -- "$(dirname -- "$session")"
+    mkdir -- "$session"
+    # Cargo reuses the executable path. Freeze each binary before the next build.
+    combinations=("")
+    switches=(fast-keccak shared-shake)
+    if $full; then switches+=(asm-keccak native-sha2); fi
+    for switch in "${switches[@]}"; do
+        for flags in "${combinations[@]}"; do combinations+=("${flags:+$flags,}$switch"); done
+    done
+    builds=()
+    for flags in "${combinations[@]}"; do
+        build=${flags//,/+}
+        build=${build:-default}
+        if ! $full && [[ $build == fast-keccak+shared-shake ]]; then build=both; fi
+        builds+=("$build")
+        features=()
+        if [[ -n $flags ]]; then features=(--features "$flags"); fi
+        binary=$(signature_binary "${features[@]}")
+        cp -- "$binary" "$session/$build"
+    done
+    # Rotate both the groups of four and the positions within each group.
+    # In the full matrix every build visits every quarter and each slot once.
+    signature_pass() {
+        local pass=$1 cpu=$2 build binary i group slot
+        local -a order=(0 1 3 2)
+        export BENCH_CPU="$cpu"
+        for ((i=0; i<${#builds[@]}; i++)); do
+            group=$(( (order[i/4] + pass - 1) % (${#builds[@]} / 4) ))
+            slot=$(( (order[i%4] + pass - 1) % 4 ))
+            build=${builds[group*4+slot]}
+            printf 'Pass %s, CPU %s, build %s\n' "$pass" "$cpu" "$build" >&2
+            binary="$session/$build"
+            BENCH_BINARY_SHA256=$(digest "$binary")
+            BENCH_SIGNATURE_PASS="$pass" BENCH_BINARY_SHA256="$BENCH_BINARY_SHA256" \
+                taskset -c "$cpu" "$binary" --run >"$session/pass-$pass-$build.json" 2>>"$session/pass-$pass.log"
+        done
+    }
+    pids=()
+    for index in "${!pass_cpus[@]}"; do
+        (
+            for ((pass=index+1; pass<=4; pass+=${#pass_cpus[@]})); do
+                signature_pass "$pass" "${pass_cpus[index]}"
+            done
+        ) &
+        pids+=("$!")
+    done
+    failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    (( failed == 0 )) || fail "Matrix failed. Check $session/pass-*.log"
+    exec bash "$HERE/compare.sh" signatures report "$session"
+fi
 if [[ $preset == verifier ]]; then exec bash "$HERE/verifier.sh" "$action" "$@"; fi
 case "$preset" in
     native) options=(--profile raw --targets native --hashing assembly --recovery libsecp256k1 --groups direct,ecrecover --samples 44 --passes 3 --sample-ms 20);;
