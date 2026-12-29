@@ -45,13 +45,9 @@ and call [`Verifier::verify`](crates/verifier). See the
 
 ## Benchmarks
 
-The [signature and hash comparison](benchmarks/SIGNATURES.md) covers key
-generation, signing and verification for all eight profiles, plus Keccak-256,
-SHAKE128 and SHAKE256. It measures the default build, fast Keccak alone,
-shared SHAKE alone and both features together.
-
-Run **Full crypto benchmarks** from the Actions tab for [all 16 combinations](benchmarks/SUITE.md#full-crypto-benchmarks)
-of fast Keccak, assembly Keccak, shared SHAKE and native SHA-2.
+The [benchmark report](benchmarks/SIGNATURES.md) compares all eight signature
+profiles, Keccak-256 and SHAKE across four builds. The [benchmark guide](benchmarks/README.md)
+includes commands for the full 16-build comparison.
 
 ## Development
 
@@ -67,7 +63,7 @@ cargo clippy --workspace --release --all-targets --all-features --locked -- -D w
 cargo fmt --all --check
 ```
 
-- [Differential tests](testing/README.md), [fuzzing](fuzz/README.md) and [benchmarks](benchmarks/README.md)
+- [Differential tests](testing/README.md) and [fuzzing](fuzz/README.md)
 - [SHAKE streams](crates/shake) and [Keccak backends](crates/keccak)
 - The [release workflow](.github/workflows/release.yml) publishes `lean-shake` and `lean-sphincs`.
 

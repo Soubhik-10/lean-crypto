@@ -80,7 +80,13 @@ if [[ $features == *fast-keccak* ]]; then
     fi
 fi
 echo
-echo "Features: \`${base_features:-default}\` → \`${features:-default}\`. Flags: \`${RUSTFLAGS:-default}\`."
+feature_label() {
+    case "$1" in
+        ''|v160) printf default ;;
+        *) printf '%s' "${1#v160,}" ;;
+    esac
+}
+echo "Features: \`$(feature_label "$base_features")\` → \`$(feature_label "$features")\`. Flags: \`${RUSTFLAGS:-default}\`."
 echo "Mean of two medians in ns per operation. Negative changes are faster."
 echo
 echo '| Case | Base | Head | Time change |'

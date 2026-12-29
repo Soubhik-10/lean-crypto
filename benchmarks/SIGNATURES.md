@@ -1,27 +1,18 @@
 # Signature and hash benchmarks
 
 Measured 28 December 2026 on an AMD Ryzen 9 8940HX at `3763732`.
-[Reference comparisons](#reference-comparisons) ·
-[Native times](#native-times) ·
-[Standalone hashes](#standalone-keccak-and-shake)
+The [CSV](data/signatures-matrix-2026-12-28.csv) contains all 240 comparisons.
+The [raw archive](data/signatures-matrix-2026-12-28.tar.gz) contains 16 JSON reports.
 
-[CSV with all 240 comparisons](data/signatures-matrix-2026-12-28.csv) ·
-[16 raw JSON reports](data/signatures-matrix-2026-12-28.tar.gz) ·
-[Initial three-fixture run](archive/SIGNATURES-INITIAL.md)
+## leanSPHINCS
 
-## Which hash feature helped?
+Fast Keccak reduced median signing time from 119.33 ms to 41.20 ms.
+Adding shared SHAKE gave 41.21 ms.
 
-**Fast Keccak improved all three leanSPHINCS operations in every pass.**
-With fast Keccak alone, signing took 41.20 ms versus 119.33 ms by default.
-Enabling shared SHAKE as well gave 41.21 ms. Shared SHAKE alone had mixed
-effects across the signature profiles. RustCrypto took less time in 177 of
-192 standalone SHAKE comparisons across lengths, builds and passes.
+Each ratio is the median of default time divided by feature-build time
+within each pass. Counts show how often the feature build was faster.
 
-The table divides the default time by the feature build time within each
-pass, then takes the median of the four ratios. Above 1× favors the feature
-build. Parentheses give the number of passes in which it was faster.
-
-| leanSPHINCS 160-v1 | Fast Keccak only | Shared SHAKE only | Both |
+| Operation | Fast Keccak only | Shared SHAKE only | Both |
 | --- | ---: | ---: | ---: |
 | keygen | 3.09× (4/4) | 1.01× (2/4) | 3.11× (4/4) |
 | sign | 2.92× (4/4) | 1.00× (2/4) | 2.92× (4/4) |
@@ -43,8 +34,8 @@ same SHA-2 paths in every build and serve as controls.
 
 | Scheme | Hash configuration | Keygen | Sign | Verify |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS-160-v1 | default | 108.24 ms | 119.33 ms | 160.57 µs |
-| leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 34.76 ms | 41.21 ms | 72.4 µs |
+| leanSPHINCS | default | 108.24 ms | 119.33 ms | 160.57 µs |
+| leanSPHINCS | fast Keccak + shared SHAKE | 34.76 ms | 41.21 ms | 72.4 µs |
 | ML-DSA-44 | default | 55.28 µs | 219.47 µs | 44.76 µs |
 | ML-DSA-44 | in-house SHAKE | 55.85 µs | 215.72 µs | 46.21 µs |
 | ML-DSA-65 | default | 92.81 µs | 283.24 µs | 73.45 µs |
@@ -67,8 +58,8 @@ their existing SIMD Keccak lanes in all four builds.
 
 | Scheme | Hash configuration | Keygen | Sign | Verify |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS-160-v1 | in-house fast Keccak | 35.78 ms | 41.2 ms | 71.91 µs |
-| leanSPHINCS-160-v1 | in-house SHAKE | 105.87 ms | 121.21 ms | 164.47 µs |
+| leanSPHINCS | fast Keccak | 35.78 ms | 41.2 ms | 71.91 µs |
+| leanSPHINCS | shared SHAKE | 105.87 ms | 121.21 ms | 164.47 µs |
 | ML-DSA-44 | default hashes, Keccak build | 54.25 µs | 216.33 µs | 46.05 µs |
 | ML-DSA-44 | in-house SHAKE | 56.66 µs | 215.07 µs | 59.41 µs |
 | ML-DSA-65 | default hashes, Keccak build | 92.81 µs | 280.55 µs | 73.24 µs |
@@ -113,7 +104,7 @@ separate 32-byte digest case follows the four build tables.
 
 | Scheme | Reference | Keygen | Signing | Verification |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS 160-v1 | leanVM | **4.68×** | **4.40×** | **3.62×** |
+| leanSPHINCS | leanVM | **4.68×** | **4.40×** | **3.62×** |
 | ML-DSA-44 | RustCrypto | 1.41× | 1.79× | 1.81× |
 | ML-DSA-65 | RustCrypto | 1.35× | 1.81× | 1.83× |
 | SLH-DSA-SHAKE-128s | RustCrypto | 1.80× | 1.76× | 1.59× |
@@ -128,7 +119,7 @@ separate 32-byte digest case follows the four build tables.
 
 | Scheme | Reference | Keygen | Signing | Verification |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS 160-v1 | leanVM | 1.49× | 1.51× | 1.62× |
+| leanSPHINCS | leanVM | 1.49× | 1.51× | 1.62× |
 | ML-DSA-44 | RustCrypto | 1.45× | 1.84× | 1.84× |
 | ML-DSA-65 | RustCrypto | 1.41× | 1.72× | 1.77× |
 | SLH-DSA-SHAKE-128s | RustCrypto | 1.83× | 1.80× | 1.65× |
@@ -143,7 +134,7 @@ separate 32-byte digest case follows the four build tables.
 
 | Scheme | Reference | Keygen | Signing | Verification |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS 160-v1 | leanVM | **4.52×** | **4.47×** | **3.72×** |
+| leanSPHINCS | leanVM | **4.52×** | **4.47×** | **3.72×** |
 | ML-DSA-44 | RustCrypto | 1.51× | 1.74× | 1.81× |
 | ML-DSA-65 | RustCrypto | 1.42× | 1.74× | 1.76× |
 | SLH-DSA-SHAKE-128s | RustCrypto | 1.82× | 1.69× | 1.62× |
@@ -158,7 +149,7 @@ separate 32-byte digest case follows the four build tables.
 
 | Scheme | Reference | Keygen | Signing | Verification |
 | --- | --- | ---: | ---: | ---: |
-| leanSPHINCS 160-v1 | leanVM | 1.50× | 1.50× | 1.66× |
+| leanSPHINCS | leanVM | 1.50× | 1.50× | 1.66× |
 | ML-DSA-44 | RustCrypto | 1.43× | 1.79× | 1.48× |
 | ML-DSA-65 | RustCrypto | 1.32× | 1.78× | 1.81× |
 | SLH-DSA-SHAKE-128s | RustCrypto | 1.74× | 1.78× | 1.58× |
@@ -172,8 +163,6 @@ separate 32-byte digest case follows the four build tables.
 Across four builds and four passes, native won all 16 comparisons for
 each unmarked operation except SLH-DSA-SHAKE-256f verification, which
 won 15 of 16. The reference won all 16 for each operation marked 🔴.
-Only leanSPHINCS uses the fast Keccak feature. The P-curves use the same
-SHA-2 paths across all builds.
 
 ### ML-DSA-65 verification of a 32-byte digest
 
@@ -184,7 +173,7 @@ SHA-2 paths across all builds.
 
 ### Standalone Keccak and SHAKE
 
-The same standalone implementations run in every build. Keccak ×4 compares
+RustCrypto took less time in 177 of 192 SHAKE comparisons. Keccak ×4 compares
 one four-message batch with four separate uncached Alloy calls. Its ratio
 measures throughput per message. SHAKE sizes give input → output bytes.
 The 74 → 800 case reads 20 bytes at a time. Other cases read 113 bytes at a time.
@@ -224,8 +213,8 @@ The last column counts passes with lower native times across all four builds.
 ## Method and limits
 
 - Rust 1.97.1, Linux x86-64, `-Ctarget-cpu=x86-64`. The standalone ×4
-  dispatcher selected AVX-512VL. See the [suite guide](SUITE.md#all-signature-profiles-and-hashes)
-  for library versions, operation boundaries and input checks.
+  dispatcher selected AVX-512VL. See the [benchmark guide](README.md#signature-and-hash-comparisons)
+  for references, operation boundaries and input checks.
 - Four passes ran concurrently on logical CPUs 6, 12, 22 and 28, each on
   a separate physical core. Within each pass, the builds ran sequentially
   on one CPU with five matched signature fixtures. Each build occupied each

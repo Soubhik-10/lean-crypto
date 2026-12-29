@@ -89,7 +89,7 @@ pub(super) fn sphincs_backend() -> &'static str {
         target_feature = "sse2",
         feature = "fast-keccak"
     ))]
-    if dispatch::uses_avx512(lean_sphincs::v160::PUBLIC_KEY_BYTES / 2) {
+    if dispatch::uses_avx512(lean_sphincs::PUBLIC_KEY_BYTES / 2) {
         return "AVX-512VL";
     }
     if cfg!(all(target_arch = "x86_64", target_feature = "avx2")) {

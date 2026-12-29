@@ -3,8 +3,42 @@
 Run these commands from the repository root. Use the same toolchain, target
 and CPU settings for both sides of a comparison.
 
-See the [signature and hash comparison](SIGNATURES.md) and the
-[benchmark commands](SUITE.md#all-signature-profiles-and-hashes) for all eight profiles.
+## Signature and hash comparisons
+
+The [published run](SIGNATURES.md) compares four builds with `fast-keccak`
+and `shared-shake` independently enabled or disabled. Select **Actions →
+Full crypto benchmarks → Run workflow** to include `asm-keccak` and
+`native-sha2` for all 16 combinations. The [manual workflow](../.github/workflows/crypto-benchmarks.yml)
+also measures SHA-2, short Keccak inputs and cached leanSPHINCS signing.
+Download its artifact for the report, raw measurements, logs and CPU details.
+
+For a [local Linux run](#linux-comparison-suite), `check` validates fixtures,
+`matrix` starts timing and `report` reads a saved session. Use a new directory
+for each run. Add `--all` to `matrix` for all 16 builds.
+
+```sh
+bash benchmarks/compare.sh signatures check
+bash benchmarks/compare.sh signatures matrix --session benchmarks/results/signatures
+bash benchmarks/compare.sh signatures report benchmarks/results/signatures
+```
+
+Each of four passes uses five matched inputs and seven randomized rounds
+per build. Passes run sequentially by default. Supply two or four CPU IDs
+on distinct physical cores with `--cpu` to run passes concurrently.
+
+| Workload | Reference | Operations |
+| --- | --- | --- |
+| leanSPHINCS | Pinned reference | Public key derivation, signing from a seed, encoded verification |
+| ML-DSA-44 and 65 | RustCrypto and AWS-LC | Seed expansion, deterministic or randomized signing, encoded verification |
+| SLH-DSA-SHAKE-128s, 256s and 256f | RustCrypto | Key generation, deterministic signing, encoded verification |
+| P-384 and P-521 | RustCrypto | Key generation, randomized signing, uncompressed SEC1 and raw signature verification |
+| Keccak-256 | Alloy | Single messages and four-message batches |
+| SHAKE128 and SHAKE256 | RustCrypto | Split updates and reads across rate boundaries |
+
+The [manifest](crypto/signatures/Cargo.toml) and [lockfile](crypto/Cargo.lock)
+record the reference versions. Signature checks include cross-verification
+and rejection of changed messages. The ML-DSA-65 digest case uses a
+precomputed 32-byte digest and an empty context.
 
 ## Crate benchmarks
 
@@ -45,7 +79,7 @@ bash benchmarks/compare.sh sphincs-full run --session benchmarks/results/sphincs
 bash benchmarks/compare.sh sphincs-full report --session benchmarks/results/sphincs
 ```
 
-For an interrupted signature run, repeat the run command with `--resume`.
+For an interrupted `sphincs-full` run, repeat the run command with `--resume`.
 It checks the sources, binaries and completed samples before continuing.
 Use `--cpu N` to select an allowed logical CPU. See `bash benchmarks/compare.sh --help`
 for sampling options and `bash benchmarks/verifier.sh --help` for proof workloads.

@@ -41,74 +41,16 @@ if (($#)) && [[ $1 != --* ]]; then action=$1; shift; fi
 if [[ $preset == signatures ]]; then
     if [[ $action == report ]]; then
         if [[ $# == 1 && -d $1 ]]; then
-            files=("$1"/pass-*.json)
-            if (( ${#files[@]} != 16 )); then
-                # Drop individual samples before slurping the 64 pass reports.
-                jq -c 'del(.measurements)' "${files[@]}" | jq -ersf "$HERE/suite/signatures.jq"
-                exit
-            fi
-            set -- "$1"/pass-{1..4}-{default,fast-keccak,shared-shake,both}.json
+            set -- "$1"/pass-*.json
+            [[ $# == 16 || $# == 64 ]] || { echo 'Expected 16 or 64 pass reports' >&2; exit 2; }
+        elif [[ $# != 2 && $# != 16 ]]; then
+            usage >&2; exit 2
         fi
-        [[ $# == 2 || $# == 16 ]] || { usage >&2; exit 2; }
+        # Discard individual samples before loading all pass summaries.
         for file in "$@"; do
             if [[ $file == *.gz ]]; then gzip -dc -- "$file"; else cat -- "$file"; fi
             printf '\n'
-        done | jq -rs --argjson count "$#" '
-            def backend($scheme):
-                if $scheme == "P-384" or $scheme == "P-521" then
-                    (if $scheme == "P-384" then "SHA-384" else "SHA-512" end) +
-                    (if .native_sha2 then ", in-house" elif .asm_keccak then ", ASM build"
-                     elif .fast_keccak and .shared_shake then ", second build"
-                     elif .fast_keccak then ", Keccak build" elif .shared_shake then ", SHAKE build"
-                     else ", default build" end)
-                elif $scheme == "leanSPHINCS-160-v1" and .asm_keccak then
-                    ["ASM", (if .fast_keccak then "fast Keccak" else empty end),
-                     (if .shared_shake then "SHAKE" else empty end)] | join(" + ")
-                elif $scheme == "leanSPHINCS-160-v1" and .fast_keccak then
-                    if .shared_shake then "in-house fast Keccak + SHAKE" else "in-house fast Keccak" end
-                elif .shared_shake then "in-house SHAKE"
-                elif .fast_keccak then "default hashes, Keccak build"
-                else "default" end;
-            def duration:
-                if type != "number" or . <= 0 then error("Missing or invalid median")
-                elif . >= 1000000 then "\(. / 10000 | round / 100) ms"
-                else "\(. / 10 | round / 100) µs" end;
-            def timing:
-                sort | length as $n |
-                ((.[$n / 2 | floor] + .[($n - 1) / 2 | floor]) / 2 | duration) +
-                (if $n > 1 then " [\(first | duration)–\(last | duration)]" else "" end);
-            if length != $count or .[0].shared_shake != false or .[0].fast_keccak != false
-                or (.[0].asm_keccak or .[0].native_sha2)
-                or ($count == 16 and any(.[]; .asm_keccak or .native_sha2))
-                or (.[1].shared_shake != true and .[1].fast_keccak != true and .[1].asm_keccak != true and .[1].native_sha2 != true)
-            then error("Expected complete default and feature-enabled runs") else . end |
-            if (map([.revision, .arch, .rustc, .rustflags, .fixture_count, .rounds]) | unique | length) != 1
-                or any(group_by(.pass)[]; (map([.cpu, .order_seed]) | unique | length) != 1)
-                or (.[0].pass != .[1].pass)
-                or ($count == 16 and map([.pass, .fast_keccak, .shared_shake]) !=
-                    [range(1;5) as $pass | (false,true) as $shake | (false,true) as $keccak | [$pass,$keccak,$shake]])
-            then error("Mismatched benchmark inputs or builds") else . end |
-            # RustCrypto and AWS-LC share the same native keygen and verify samples.
-            (if $count == 16 then 4 else 2 end) as $width |
-            [range($width) as $i | [range($i; length; $width) as $j | .[$j]] |
-                if (map([.shared_shake, .fast_keccak, .binary_sha256]) | unique | length) != 1
-                then error("Build changed between passes") else . end |
-                map({shared_shake, fast_keccak, asm_keccak, native_sha2, cases: INDEX(.summary[]; .case)})] as $runs |
-            ["leanSPHINCS-160-v1", "ML-DSA-44", "ML-DSA-65", "SLH-DSA-SHAKE-128s",
-             "SLH-DSA-SHAKE-256s", "SLH-DSA-SHAKE-256f", "P-384", "P-521"] as $schemes |
-            def table($builds):
-                "| Scheme | Hash configuration | Keygen | Sign | Verify |",
-                "| --- | --- | ---: | ---: | ---: |",
-                ($schemes[] as $scheme | $builds[] as $build |
-                    ["keygen", "sign", "verify"] | map(. as $op |
-                        [$build[].cases[$scheme + "/" + $op].native_median_ns] | timing) as $times |
-                    "| \($scheme) | \($build[0] | backend($scheme)) | \($times | join(" | ")) |");
-            if $width == 2 then table($runs) else
-                "## Default and both features", "",
-                "Median of pass medians [minimum–maximum].", "", table([$runs[0],$runs[3]]),
-                "", "## Fast Keccak only and shared SHAKE only", "", table([$runs[1],$runs[2]])
-            end
-        '
+        done | jq -c 'del(.measurements)' | jq -ers --argjson count "$#" -f "$HERE/suite/signatures.jq"
         exit
     fi
     # shellcheck source=suite/common.sh

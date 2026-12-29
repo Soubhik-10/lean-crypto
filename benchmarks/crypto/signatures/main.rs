@@ -160,7 +160,7 @@ impl Suite {
                 signature.as_slice()
             ));
         }
-        let name = "leanSPHINCS-160-v1";
+        let name = "leanSPHINCS";
         let keys = self.keygen(name, "native", |seed, _| native::key_gen(seed));
         let reference = self.keygen(name, "leanVM", |seed, _| reference::key_gen(seed));
         let ours = self.operations(

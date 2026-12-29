@@ -94,9 +94,9 @@ jq -n --argjson pass "$BENCH_SIGNATURE_PASS" --arg build "${0##*/}" '
      fast_keccak:($build=="both" or ($build|contains("fast-keccak"))),
      asm_keccak:($build|contains("asm-keccak")), native_sha2:($build|contains("native-sha2")),
      sphincs_batch:"SSE2", keccak_x4:"AVX-512VL",
-     summary:[(("leanSPHINCS-160-v1","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
+     summary:[(("leanSPHINCS","ML-DSA-44","ML-DSA-65","SLH-DSA-SHAKE-128s",
                "SLH-DSA-SHAKE-256s","SLH-DSA-SHAKE-256f","P-384","P-521") as $s |
-               ("keygen","sign","verify") | row($s+"/"+.; if $s=="leanSPHINCS-160-v1" then "leanVM" else "RustCrypto" end)),
+               ("keygen","sign","verify") | row($s+"/"+.; if $s=="leanSPHINCS" then "leanVM" else "RustCrypto" end)),
               (("ML-DSA-44","ML-DSA-65") as $s | ("keygen","sign-randomized-into","verify") | row($s+"/"+.;"AWS-LC")),
               row("ML-DSA-65/verify-tempo-32";"AWS-LC"),row("ML-DSA-65/verify-tempo-32";"RustCrypto"),
               row("SHAKE128/example";"RustCrypto"),row("Keccak-256/32";"Alloy")]}'
@@ -109,10 +109,14 @@ FAKE
     # Each build must occupy all four positions across the four passes.
     [[ $(wc -l <"$TEST_DIR/order") == 16 ]]
     [[ $(cut -d- -f2- "$TEST_DIR/order" | awk '{print NR%4,$0}' | sort -u | wc -l) == 16 ]]
-    grep -F 'leanSPHINCS-160-v1 | in-house fast Keccak + SHAKE | 2.5 µs [1 µs–4 µs]' "$TEST_DIR/table" >/dev/null
-    grep -F 'leanSPHINCS-160-v1 | in-house fast Keccak |' "$TEST_DIR/table" >/dev/null
-    grep -F 'leanSPHINCS-160-v1 | in-house SHAKE |' "$TEST_DIR/table" >/dev/null
-    grep -F 'P-521 | SHA-512, second build' "$TEST_DIR/table" >/dev/null
+    grep -F 'leanSPHINCS | fast-keccak + shared-shake | 2.5 µs [1 µs–4 µs]' "$TEST_DIR/table" >/dev/null
+    grep -F 'leanSPHINCS | fast-keccak |' "$TEST_DIR/table" >/dev/null
+    grep -F 'leanSPHINCS | shared-shake |' "$TEST_DIR/table" >/dev/null
+    grep -F 'P-521 | fast-keccak + shared-shake |' "$TEST_DIR/table" >/dev/null
+    # Reports saved before the rename still use the original scheme label.
+    jq '.summary[].case |= sub("^leanSPHINCS/"; "leanSPHINCS-160-v1/")' "$dir/pass-1-default.json" >"$TEST_DIR/old.json"
+    bash "$HERE/compare.sh" signatures report "$TEST_DIR/old.json" "$dir/pass-1-both.json" >"$TEST_DIR/pair"
+    grep -F 'leanSPHINCS | Default | 1 µs | 1 µs | 1 µs |' "$TEST_DIR/pair" >/dev/null
     expect_failure bash "$HERE/compare.sh" signatures matrix --session "$dir-invalid" --cpu 0,0,0,0
     if (( ${#available[@]} >= 4 )); then
         cpus=$(IFS=,; echo "${available[*]:0:4}")
@@ -131,6 +135,7 @@ FAKE
     # Even when two passes overlap, each build appears once per quarter per four passes.
     [[ $(awk -F- '{print int(pos[$1]++/4),substr($0,3)}' "$TEST_DIR/order" | sort -u | wc -l) == 64 ]]
     grep -F 'fast-keccak + asm-keccak + shared-shake + native-sha2 | SSE2 | 2.5 µs' "$TEST_DIR/full" >/dev/null
+    [[ $(grep -Fc '| leanSPHINCS | leanVM |' "$TEST_DIR/full") == 16 ]]
     [[ $(grep -Fc '| ML-DSA-65 | AWS-LC | 2.5 µs (🔴 0.5×)' "$TEST_DIR/full") == 16 ]]
     [[ $(grep -Fc '| ML-DSA-65 | RustCrypto | 2.5 µs (2×)' "$TEST_DIR/full") == 16 ]]
     grep -F '| Keccak-256/32 | Alloy | 2.5 µs | 5 µs | 2× |' "$TEST_DIR/full" >/dev/null

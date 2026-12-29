@@ -47,7 +47,8 @@ jobs:
         shell: bash
         run: |
           for flags in v160-parallel{,",fast-keccak"}{,",asm-keccak"}{,",shared-shake"}; do
-            echo "### $flags" | tee -a "$OUT/cached.txt"
+            label=${flags/#v160-parallel/parallel}
+            echo "### leanSPHINCS ${label//,/, }" | tee -a "$OUT/cached.txt"
             cargo bench --locked -p lean-sphincs --bench keccak_backend --features "$flags" |
               tee -a "$OUT/cached.txt"
           done
