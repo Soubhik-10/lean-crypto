@@ -116,6 +116,38 @@ fn row_product<const L: usize>(row: &[Poly; L], ntt: &[Poly; L]) -> Poly {
     result
 }
 
+fn verification_product<const L: usize>(
+    row: &[Poly; L],
+    response: &[Poly; L],
+    challenge: &Poly,
+    public: &Poly,
+) -> Poly {
+    #[cfg(target_pointer_width = "64")]
+    {
+        // Every operand comes from the public key or signature. With L <= 5,
+        // the positive offset keeps the sum below 6*q^2 and prevents underflow.
+        const { assert!(L <= 5) };
+        Poly(array::from_fn(|i| {
+            let sum = row
+                .iter()
+                .zip(response)
+                .fold(Q as u64 * Q as u64, |sum, (a, b)| {
+                    sum + a.0[i] as u64 * b.0[i] as u64
+                });
+            let sum = sum - challenge.0[i] as u64 * public.0[i] as u64;
+            const RECIPROCAL: u128 = (1u128 << 64) / Q as u128;
+            let quotient = ((u128::from(sum) * RECIPROCAL) >> 64) as u64;
+            canonical((sum - quotient * Q as u64) as i32 - Q)
+        }))
+    }
+    #[cfg(not(target_pointer_width = "64"))]
+    {
+        let mut result = row_product(row, response);
+        result.sub(&challenge.pointwise(public));
+        result
+    }
+}
+
 /// FIPS 204 BitPack and SimpleBitPack use the same little-endian bit order.
 /// Callback results must fit in the requested public width.
 fn pack(dst: &mut [u8], bits: usize, mut coefficient: impl FnMut(usize) -> u32) {
@@ -249,8 +281,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let w1_bits = w1_bits::<GAMMA2>();
         let packed = &mut packed[..N * w1_bits / 8];
         for (i, row) in self.matrix.iter().enumerate() {
-            let mut approx = row_product(row, &z_ntt);
-            approx.sub(&c_ntt.pointwise(&self.t1_ntt[i]));
+            let mut approx = verification_product(row, &z_ntt, &c_ntt, &self.t1_ntt[i]);
             approx.intt();
             let end = usize::from(hint_counts[i]);
             let modulus = (Q - 1) / (2 * GAMMA2);
@@ -472,6 +503,30 @@ fn decompose<const GAMMA2: i32>(value: i32) -> (i32, i32) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn verification_product_matches_reduced_products() {
+        for offset in [0, 1, Q / 2, Q - 1] {
+            let row: [_; 5] = array::from_fn(|j| {
+                Poly(array::from_fn(|i| {
+                    ((i * 1709 + j * 907) as i32 + offset) % Q
+                }))
+            });
+            let z: [_; 5] = array::from_fn(|j| {
+                Poly(array::from_fn(|i| {
+                    Q - 1 - ((i * 1009 + j * 131) as i32 + offset) % Q
+                }))
+            });
+            let challenge = Poly([offset; N]);
+            let public = Poly([Q - 1; N]);
+            let mut expected = row_product(&row, &z);
+            expected.sub(&challenge.pointwise(&public));
+            assert_eq!(
+                verification_product(&row, &z, &challenge, &public).0,
+                expected.0
+            );
+        }
+    }
+
     // All rows use the same public key and the same empty-context, 32-byte workload.
     #[test]
     #[ignore = "release benchmark"]
@@ -535,6 +590,19 @@ mod tests {
             measure("inverse NTT", || black_box(&mut poly).intt());
             measure("one row product", || {
                 row_product(black_box(row), black_box(&key.key.matrix[1]))
+            });
+            measure("verification row reference", || {
+                let mut result = row_product(black_box(row), black_box(&key.key.matrix[1]));
+                result.sub(&poly.pointwise(&row[0]));
+                result
+            });
+            measure("verification row fused", || {
+                verification_product(
+                    black_box(row),
+                    black_box(&key.key.matrix[1]),
+                    black_box(&poly),
+                    black_box(&row[0]),
+                )
             });
         }
 
