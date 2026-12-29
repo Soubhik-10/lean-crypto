@@ -126,6 +126,29 @@ suite!(
     top_tree
 );
 
+fn verify_encoded<P: ml_dsa::MlDsaParams>(bencher: Bencher) {
+    let key = ml::<P>();
+    let public = key.verifying_key();
+    let signature = key.sign_with_context(&MESSAGE, &[]).unwrap();
+    let encoded = public.as_ref();
+    assert!(public.verify_with_context(&MESSAGE, &[], signature.as_ref()));
+    bencher.bench(|| {
+        ml_dsa::VerifyingKey::<P>::try_from(black_box(encoded))
+            .unwrap()
+            .verify_with_context(black_box(&MESSAGE), &[], black_box(signature.as_ref()))
+    });
+}
+
+#[divan::bench]
+fn ml_dsa_44_verify_encoded(bencher: Bencher) {
+    verify_encoded::<ml_dsa::MlDsa44>(bencher);
+}
+
+#[divan::bench]
+fn ml_dsa_65_verify_encoded(bencher: Bencher) {
+    verify_encoded::<ml_dsa::MlDsa65>(bencher);
+}
+
 fn main() {
     divan::main();
 }
