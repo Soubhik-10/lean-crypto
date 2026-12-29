@@ -42,20 +42,22 @@ impl<const RATE: usize> Update for Shake<RATE> {
     fn update(&mut self, mut data: &[u8]) {
         while !data.is_empty() {
             let take = data.len().min(RATE - self.pos);
-            let (block, rest) = data.split_at(take);
-            let mut offset = 0;
-            while offset < block.len() {
-                if self.pos.is_multiple_of(8) && block.len() - offset >= 8 {
-                    self.state[self.pos / 8] ^= u64::from_le_bytes(
-                        block[offset..offset + 8].try_into().expect("eight bytes"),
-                    );
-                    self.pos += 8;
-                    offset += 8;
-                } else {
-                    self.state[self.pos / 8] ^= u64::from(block[offset]) << (8 * (self.pos % 8));
-                    self.pos += 1;
-                    offset += 1;
-                }
+            let (mut block, rest) = data.split_at(take);
+            let prefix = (8 - self.pos % 8) % 8;
+            let (head, aligned) = block.split_at(prefix.min(block.len()));
+            for &byte in head {
+                self.state[self.pos / 8] ^= u64::from(byte) << (8 * (self.pos % 8));
+                self.pos += 1;
+            }
+            block = aligned;
+            let (words, tail) = block.as_chunks::<8>();
+            for (state, bytes) in self.state[self.pos / 8..].iter_mut().zip(words) {
+                *state ^= u64::from_le_bytes(*bytes);
+            }
+            self.pos += 8 * words.len();
+            for &byte in tail {
+                self.state[self.pos / 8] ^= u64::from(byte) << (8 * (self.pos % 8));
+                self.pos += 1;
             }
             if self.pos == RATE {
                 scalar::permute(&mut self.state);
@@ -96,18 +98,24 @@ impl<const RATE: usize> XofReader for ShakeReader<RATE> {
             }
             let take = output.len().min(RATE - self.pos);
             let (block, rest) = output.split_at_mut(take);
-            let mut offset = 0;
-            while offset < block.len() {
-                if self.pos.is_multiple_of(8) && block.len() - offset >= 8 {
-                    block[offset..offset + 8]
-                        .copy_from_slice(&self.state[self.pos / 8].to_le_bytes());
-                    self.pos += 8;
-                    offset += 8;
-                } else {
-                    block[offset] = (self.state[self.pos / 8] >> (8 * (self.pos % 8))) as u8;
-                    self.pos += 1;
-                    offset += 1;
-                }
+            let prefix = (8 - self.pos % 8) % 8;
+            let count = prefix.min(block.len());
+            let (head, aligned) = block.split_at_mut(count);
+            if count != 0 {
+                let offset = self.pos % 8;
+                head.copy_from_slice(
+                    &self.state[self.pos / 8].to_le_bytes()[offset..offset + count],
+                );
+                self.pos += count;
+            }
+            let (words, tail) = aligned.as_chunks_mut::<8>();
+            for (bytes, state) in words.iter_mut().zip(&self.state[self.pos / 8..]) {
+                *bytes = state.to_le_bytes();
+            }
+            self.pos += 8 * words.len();
+            if !tail.is_empty() {
+                tail.copy_from_slice(&self.state[self.pos / 8].to_le_bytes()[..tail.len()]);
+                self.pos += tail.len();
             }
             output = rest;
         }

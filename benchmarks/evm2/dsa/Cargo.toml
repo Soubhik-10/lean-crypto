@@ -9,6 +9,8 @@ publish = false
 divan.workspace = true
 lean-crypto = { path = "../../../crates/crypto", default-features = false, features = ["ml-dsa", "slh-dsa"] }
 chacha20.workspace = true
+lean-shake = { path = "../../../crates/shake" }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
 
 [[bench]]
 name = "codspeed_dsa"

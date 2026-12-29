@@ -2,6 +2,8 @@ use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
 use divan::{Bencher, black_box};
 use lean_crypto::{Signer, Verifier, ml_dsa, slh_dsa};
 
+mod shake;
+
 const MESSAGE: [u8; 32] = [0x11; 32];
 
 fn ml<P: ml_dsa::MlDsaParams>() -> ml_dsa::SigningKey<P> {
